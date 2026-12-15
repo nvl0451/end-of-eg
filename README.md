@@ -36,6 +36,16 @@ LLM calls (Esc returns).
 | `.claude/skills/ink-studio-pixel-3d/` | The crafted skill for Ink Studio pixel-art scenes & imported characters (`SKILL.md`, case studies, `imported-characters.md`, the pixel-kit source, preview harness scripts, tavern/square reference scenes). |
 | `notes/` | `OPTIMIZATION.md` (the three WebGL performance commits, with patch files), `PLAYTEST.md`, sessions data in `examples/elderglen/sessions/`. |
 | `docs/previews/` | Renders: tavern at 640×360 and 720p, village square, Mira & Bram close-ups, the standalone Tavern scene in the app. |
+| `docs/concept-art/` | The 8 etched dark-fantasy concept pieces for *The End of Elderglen* (title, drowned bell, Elyra's mossy house, the burnt letter, the black horse, Silk at the keyhole, the last guest, the sleeping serpent) — art-direction reference for palette, lighting and story beats; index in `docs/concept-art/README.md`. |
+
+## Concept art
+
+`docs/concept-art/` holds the eight 1254×1254 concept pieces that set the look of the game — dark etched grain, ink
+shadows and one strong coloured light per image (ochre moon, emerald sorcery, amber hearth, green keyhole eye):
+
+![The End of Elderglen](docs/concept-art/01-the-end-of-elderglen.png)
+
+See `docs/concept-art/README.md` for all eight with subjects and original titles.
 
 ## The characters (GLB → Ink Studio scene meshes)
 
