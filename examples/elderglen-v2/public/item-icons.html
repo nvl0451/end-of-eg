@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>End of Eg — Item Icon Catalogue (100)</title>
+<style>
+  :root { --ink: #050406; --stone: #16151d; --stone2: #221b17; --bone: #e8d9b5; --muted: #b39c72; --dim: #8a8172; --brass: #6b4a2c; --crimson: #7a1f28; --mono: "Courier New", Courier, monospace; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: #0a0910; color: var(--bone); font-family: var(--mono); }
+  body { background-image: repeating-linear-gradient(0deg, rgba(255,255,255,.018) 0 2px, transparent 2px 4px); padding: 22px clamp(12px, 3vw, 36px) 40px; }
+  .sheet { max-width: 1340px; margin: 0 auto; }
+  .hd { display: flex; align-items: center; gap: 14px; padding: 12px 14px; margin-bottom: 16px; background: var(--stone); border: 2px solid var(--ink); box-shadow: 0 0 0 2px var(--brass), 0 0 0 4px var(--ink), inset 0 0 0 2px #35333f, inset 0 0 0 4px #0b0a0f, 6px 6px 0 rgba(0,0,0,.55); }
+  .hd svg { width: 40px; height: 40px; flex: 0 0 auto; }
+  .hd h1 { margin: 0; font-family: "Palatino Linotype", "Book Antiqua", Georgia, serif; font-size: 26px; letter-spacing: .08em; text-transform: uppercase; text-shadow: 2px 2px 0 var(--ink); }
+  .hd .sub { display: block; font-family: var(--mono); font-size: 10px; letter-spacing: .16em; color: var(--muted); text-shadow: 1px 1px 0 var(--ink); margin-top: 3px; text-transform: none; }
+  .hd .count { margin-left: auto; text-align: right; font-size: 10px; letter-spacing: .12em; color: var(--muted); line-height: 1.5; }
+  .hd .count b { display: block; font-size: 20px; color: var(--bone); }
+  .bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
+  .bar input { flex: 1 1 240px; max-width: 420px; height: 34px; padding: 6px 9px; background: #07070b; color: #f0e6cc; border: 2px solid var(--ink); border-radius: 0; outline: none; font-family: var(--mono); font-size: 12px; box-shadow: inset 2px 2px 0 #32303d, inset -2px -2px 0 #4c4a5c; }
+  .bar input:focus { border-color: #caa45e; }
+  .tab { height: 30px; padding: 0 11px; background: #1c1a24; color: var(--muted); border: 2px solid var(--ink); border-radius: 0; cursor: pointer; font-family: var(--mono); font-weight: 700; font-size: 10px; letter-spacing: .1em; text-transform: uppercase; box-shadow: inset 2px 2px 0 #3a3847, inset -2px -2px 0 #0b0a10, 2px 2px 0 rgba(0,0,0,.5); }
+  .tab:hover { color: var(--bone); }
+  .tab.on { background: var(--crimson); color: #f8ecd2; box-shadow: inset 2px 2px 0 #c25058, inset -2px -2px 0 #3c0d13, 2px 2px 0 rgba(0,0,0,.5); }
+  .cat { margin: 0 0 8px; display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 5px 9px; background: #2a1d10; color: #e8d9b5; border: 2px solid var(--ink); box-shadow: 2px 2px 0 rgba(0,0,0,.45); font-size: 10px; font-weight: 700; letter-spacing: .18em; text-transform: uppercase; margin-top: 18px; }
+  .cat span:last-child { color: #c9b68c; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); gap: 6px; }
+  .cell { display: flex; align-items: center; gap: 9px; min-width: 0; padding: 6px 8px; background: var(--stone2); border: 2px solid var(--ink); border-radius: 0; box-shadow: inset 2px 2px 0 #0e0a08, inset -2px -2px 0 #463426, 2px 2px 0 rgba(0,0,0,.4); }
+  .cell .art { flex: 0 0 auto; width: 46px; height: 46px; display: flex; align-items: center; justify-content: center; background: #07070c; border: 1px solid var(--ink); box-shadow: inset 2px 2px 0 #000, inset -1px -1px 0 #3a3847; }
+  .cell .art svg { width: 36px; height: 36px; display: block; image-rendering: pixelated; }
+  .cell .txt { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .cell b { font-size: 10.5px; font-weight: 700; line-height: 1.2; color: #f1e4c4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cell em { font-style: normal; font-size: 8px; letter-spacing: .06em; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .empty { padding: 30px 10px; text-align: center; color: var(--dim); font-size: 11px; letter-spacing: .14em; text-transform: uppercase; }
+  .ft { margin-top: 22px; text-align: center; font-size: 9px; letter-spacing: .16em; color: #6f6555; }
+</style>
+</head>
+<body>
+<div class="sheet">
+  <div class="hd">
+    <span id="crest"></span>
+    <h1>Item Icon Catalogue<span class="sub">END OF EG · 100 POPULAR DARK-FANTASY ITEMS · 16×16 PIXEL SPRITES</span></h1>
+    <div class="count"><b>100</b>SPRITES</div>
+  </div>
+  <div class="bar">
+    <input id="q" type="search" placeholder="Search items… (e.g. potion, key, sword)" autocomplete="off" spellcheck="false">
+    <span id="tabs"></span>
+  </div>
+  <div id="out"></div>
+  <div class="ft">SOURCE: item-icons.js · EGItemIcons.find(name, desc) · EGItemIcons.pixelSvg(id)</div>
+</div>
+<script src="item-icons.js"></script>
+<script>
+(function () {
+  var I = window.EGItemIcons;
+  document.getElementById('crest').innerHTML = (I.byId['it_weathered_notebook'] ? I.pixelSvg('it_weathered_notebook') : '');
+  document.querySelector('.count b').textContent = I.items.length;
+  var cats = [];
+  I.items.forEach(function (it) { if (cats.indexOf(it.category) < 0) cats.push(it.category); });
+  var state = { cat: 'all', q: '' };
+  var tabs = document.getElementById('tabs');
+  var labels = { all: 'ALL' };
+  cats.forEach(function (c) { labels[c] = c.toUpperCase(); });
+  tabs.innerHTML = ['all'].concat(cats).map(function (c) { return '<button class="tab' + (c === 'all' ? ' on' : '') + '" data-cat="' + c + '">' + labels[c] + ' ' + (c === 'all' ? I.items.length : I.items.filter(function (i) { return i.category === c; }).length) + '</button>'; }).join(' ');
+  tabs.addEventListener('click', function (ev) {
+    var b = ev.target.closest('.tab'); if (!b) return;
+    state.cat = b.dataset.cat;
+    tabs.querySelectorAll('.tab').forEach(function (t) { t.classList.toggle('on', t === b); });
+    render();
+  });
+  document.getElementById('q').addEventListener('input', function (ev) { state.q = ev.target.value.toLowerCase().trim(); render(); });
+  function render() {
+    var out = '', n = 0;
+    cats.forEach(function (c) {
+      if (state.cat !== 'all' && state.cat !== c) return;
+      var list = I.items.filter(function (it) {
+        if (it.category !== c) return false;
+        if (!state.q) return true;
+        return (it.name + ' ' + it.id + ' ' + (it.keywords || []).join(' ')).toLowerCase().indexOf(state.q) >= 0;
+      });
+      if (!list.length) return;
+      n += list.length;
+      out += '<div class="cat"><span>' + labels[c] + '</span><span>' + list.length + ' ITEM' + (list.length === 1 ? '' : 'S') + '</span></div><div class="grid">';
+      list.forEach(function (it) {
+        out += '<div class="cell" title="' + it.name + '"><span class="art">' + I.pixelSvg(it.id) + '</span><span class="txt"><b>' + it.name + '</b><em>' + it.id + '</em></span></div>';
+      });
+      out += '</div>';
+    });
+    document.getElementById('out').innerHTML = n ? out : '<div class="empty">No items match this search.</div>';
+  }
+  render();
+})();
+</script>
+</body>
+</html>

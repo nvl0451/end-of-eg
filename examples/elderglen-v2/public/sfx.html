@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>End of Eg — Interface Sounds</title>
+<style>
+  :root { --ink: #050406; --stone: #16151d; --stone2: #221b17; --bone: #e8d9b5; --muted: #b39c72; --dim: #8a8172; --brass: #6b4a2c; --crimson: #7a1f28; --mono: "Courier New", Courier, monospace; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: #0a0910; color: var(--bone); font-family: var(--mono); }
+  body { background-image: repeating-linear-gradient(0deg, rgba(255,255,255,.018) 0 2px, transparent 2px 4px); padding: 22px clamp(12px, 3vw, 36px) 44px; }
+  .sheet { max-width: 1180px; margin: 0 auto; }
+  .hd { display: flex; align-items: center; gap: 14px; padding: 12px 14px; margin-bottom: 16px; background: var(--stone); border: 2px solid var(--ink); box-shadow: 0 0 0 2px var(--brass), 0 0 0 4px var(--ink), inset 0 0 0 2px #35333f, inset 0 0 0 4px #0b0a0f, 6px 6px 0 rgba(0,0,0,.55); }
+  .hd svg { width: 42px; height: 42px; flex: 0 0 auto; image-rendering: pixelated; }
+  .hd h1 { margin: 0; font-family: "Palatino Linotype", "Book Antiqua", Georgia, serif; font-size: 26px; letter-spacing: .08em; text-transform: uppercase; text-shadow: 2px 2px 0 var(--ink); }
+  .hd .sub { display: block; font-family: var(--mono); font-size: 10px; letter-spacing: .16em; color: var(--muted); text-shadow: 1px 1px 0 var(--ink); margin-top: 3px; text-transform: none; }
+  .hd .count { margin-left: auto; text-align: right; font-size: 10px; letter-spacing: .12em; color: var(--muted); line-height: 1.5; }
+  .hd .count b { display: block; font-size: 20px; color: var(--bone); }
+  .bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; padding: 10px 12px; background: #141118; border: 2px solid var(--ink); box-shadow: inset 2px 2px 0 #2c2733, inset -2px -2px 0 #07060a; }
+  .bar label { font-size: 10px; letter-spacing: .14em; color: var(--muted); font-weight: 700; }
+  .bar input[type="range"] { width: 140px; accent-color: #b23a42; }
+  .bar .vol { font-size: 10px; color: var(--bone); min-width: 34px; }
+  .bar .st { margin-left: auto; font-size: 9.5px; letter-spacing: .1em; color: #8a8172; }
+  .bar .st b { color: #d9b06a; }
+  .rbtn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 30px; padding: 0 13px; border: 2px solid #050406; border-radius: 0; background: #2b2935; color: #f0e6cc; cursor: pointer; font-family: var(--mono); font-weight: 700; font-size: 10.5px; letter-spacing: .12em; text-transform: uppercase; text-shadow: 1px 1px 0 #050406; box-shadow: inset 2px 2px 0 #5b596d, inset -2px -2px 0 #121118, 3px 3px 0 rgba(0, 0, 0, 0.5); }
+  .rbtn:hover { background: #3a3746; color: #fff6df; }
+  .rbtn:active { transform: translate(2px, 2px); box-shadow: inset 2px 2px 0 #5b596d, inset -2px -2px 0 #121118, 1px 1px 0 rgba(0, 0, 0, 0.5); }
+  .rbtn.primary { background: #7a1f28; color: #f8ecd2; box-shadow: inset 2px 2px 0 #c25058, inset -2px -2px 0 #3c0d13, 3px 3px 0 rgba(0, 0, 0, 0.5); }
+  .rbtn.primary:hover { background: #992b35; }
+  .rbtn.off { background: #15110f; color: #8a7a68; }
+  .cat { margin: 20px 0 8px; display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 5px 9px; background: #2a1d10; color: #e8d9b5; border: 2px solid var(--ink); box-shadow: 2px 2px 0 rgba(0,0,0,.45); font-size: 10px; font-weight: 700; letter-spacing: .18em; text-transform: uppercase; }
+  .cat span:last-child { color: #c9b68c; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 6px; }
+  .snd { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 7px 8px 7px 7px; border: 2px solid var(--ink); border-radius: 0; background: var(--stone2); color: var(--bone); cursor: pointer; text-align: left; box-shadow: inset 2px 2px 0 #0e0a08, inset -2px -2px 0 #463426, 2px 2px 0 rgba(0,0,0,.4); font-family: var(--mono); }
+  .snd:hover { background: #33271d; color: #fff1d4; }
+  .snd:active, .snd.hit { transform: translate(2px, 2px); box-shadow: inset 2px 2px 0 #0e0a08, inset -2px -2px 0 #463426; background: #44321f; }
+  .snd .tri { flex: 0 0 auto; width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; background: #0b0a0f; border: 1px solid var(--ink); color: #d9b06a; font-size: 11px; box-shadow: inset 1px 1px 0 #34323f; }
+  .snd .txt { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .snd b { font-size: 11px; font-weight: 700; letter-spacing: .03em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .snd em { font-style: normal; font-size: 8.5px; letter-spacing: .08em; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .note { margin-top: 18px; padding: 10px 12px; border: 2px solid var(--ink); background: #141118; color: #9a8f7c; font-size: 10px; line-height: 1.6; letter-spacing: .04em; box-shadow: 2px 2px 0 rgba(0,0,0,.4); }
+  .note b { color: #d9b06a; }
+</style>
+</head>
+<body>
+<div class="sheet">
+  <div class="hd">
+    <span id="crest"></span>
+    <h1>Interface Sounds<span class="sub">END OF EG · 24 UI SOUNDS · LATE-80S DARK-FANTASY PALETTE · CLICK ANY ROW TO AUDITION</span></h1>
+    <div class="count"><b id="total">24</b>SOUNDS</div>
+  </div>
+  <div class="bar">
+    <button class="rbtn primary" id="mute" type="button">SOUND: ON</button>
+    <label for="vol">VOLUME</label>
+    <input id="vol" type="range" min="0" max="100" value="75">
+    <span class="vol" id="volv">75%</span>
+    <button class="rbtn" id="all" type="button">PLAY ALL</button>
+    <span class="st" id="st">engine: <b>waiting</b></span>
+  </div>
+  <div id="out"></div>
+  <div class="note"><b>Where they fire:</b> title screen (confirm / continue / checkbox &amp; select toggles / field focus tick) · top bar &amp; keys J, I, L (journal, backpack, log open-close) · journal clue rows (page flip) · backpack slots (pick), CARRY TO ACTION (confirm), READ IN JOURNAL (journal open) · character card &amp; dossier (parchment) · quick-action chips &amp; buttons (click) · Act (seal stamp) · notifications &amp; skill tests (bell / success / failure / achievement / chapter gong) · endings (victory fanfare / defeat knell) · errors (buzz). <b>M</b> mutes/unmutes during play.</div>
+</div>
+<script src="sfx.js"></script>
+<script>
+(function () {
+  var A = window.EGSfx, out = document.getElementById('out');
+  var items = A.list(), groups = [], by = {};
+  items.forEach(function (it) { if (!by[it.group]) { by[it.group] = { label: it.groupLabel, list: [] }; groups.push(it.group); } by[it.group].list.push(it); });
+  document.getElementById('total').textContent = items.length;
+  document.getElementById('crest').innerHTML = (window.EGItemIcons && EGItemIcons.pixelSvg('it_weathered_notebook')) || '';
+  var html = '';
+  groups.forEach(function (g) {
+    html += '<div class="cat"><span>' + by[g].label + '</span><span>' + by[g].list.length + ' SOUNDS</span></div><div class="grid">';
+    by[g].list.forEach(function (it) {
+      html += '<button class="snd" type="button" data-snd="' + it.name + '" title="' + it.file + '"><span class="tri">&#9654;</span><span class="txt"><b>' + it.label + '</b><em>' + it.name + '.wav · gain ' + it.gain + '</em></span></button>';
+    });
+    html += '</div>';
+  });
+  out.innerHTML = html;
+  out.addEventListener('click', function (ev) {
+    var b = ev.target.closest('[data-snd]'); if (!b) return;
+    if (!A.isEnabled()) { A.setEnabled(true); sync(); }
+    A.unlock(); A.play(b.dataset.snd, { force: true });
+    b.classList.add('hit'); setTimeout(function () { b.classList.remove('hit'); }, 110);
+    paint();
+  });
+  var vol = document.getElementById('vol'), volv = document.getElementById('volv'), mute = document.getElementById('mute'), st = document.getElementById('st');
+  vol.value = Math.round(A.getVolume() * 100); volv.textContent = vol.value + '%';
+  vol.addEventListener('input', function () { A.setVolume(Number(vol.value) / 100); volv.textContent = vol.value + '%'; A.unlock(); A.play('tick', { force: true }); });
+  function sync() {
+    var on = A.isEnabled();
+    mute.textContent = on ? 'SOUND: ON' : 'SOUND: OFF'; mute.classList.toggle('off', !on); mute.classList.toggle('primary', on);
+  }
+  mute.addEventListener('click', function () { A.unlock(); A.toggle(); if (A.isEnabled()) A.play('toggle_on', { force: true }); sync(); });
+  sync();
+  document.getElementById('all').addEventListener('click', function () {
+    if (!A.isEnabled()) { A.setEnabled(true); sync(); }
+    A.unlock(); var i = 0;
+    (function step() { if (i >= items.length) return; var it = items[i++]; A.play(it.name, { force: true }); var delay = Math.min(2600, Math.max(420, 520)); setTimeout(step, it.group === 'endings' ? 2400 : 560); })();
+  });
+  function paint() {
+    var s = A.state();
+    st.innerHTML = 'engine: <b>' + (s.ctx === 'running' ? 'running' : s.ctx) + '</b> · decoded <b>' + s.ready + '/' + s.total + '</b>' + (s.failed.length ? ' · failed ' + s.failed.join(',') : '') + (s.recent.length ? ' · last <b>' + s.recent[s.recent.length - 1].name + '</b>' : '');
+  }
+  setInterval(paint, 400); paint();
+})();
+</script>
+</body>
+</html>
