@@ -773,7 +773,7 @@ function helpHtml() {
     </div>
     <h3>Winning, losing and the three threads</h3>
     <ul>
-      <li><b>The Murder.</b> Find clues, then confront the true killer with evidence. At least 4 clues must be found before the engine accepts a solution. Clue categories: suspect, weapon, place — plus false leads and side matters.</li>
+      <li><b>The Murder.</b> Find clues, then confront the true killer with evidence and see that they pay for the crime — arrested, dead, or exiled. At least 4 clues must be found <i>and</i> the killer must actually be punished before the engine records the case as solved; a pile of clues or an accusation alone is not enough. Clue categories: suspect, weapon, place — plus false leads and side matters.</li>
       <li><b>The Gilded Ram.</b> Win a stake in the tavern by out-thinking Bram or Mira's business challenge (step 1), then own it with a second, bigger win (step 2) — or take the hard road: win Lord Harmon's favour and let him name you keeper.</li>
       <li><b>The Village.</b> Unlocks once the murder is solved <i>and</i> the tavern is owned. Then answer the political challenge convincingly to go from contested to controlled.</li>
       <li><b>Game over</b> only comes from real ruin — death, execution, exile, life imprisonment — or when turn 50 arrives. A failed roll is a setback, not the end.</li>
@@ -785,6 +785,7 @@ function helpHtml() {
       <li>Search specific things ("search the well", "check Bram's ledgers", "examine the wine barrels") and name who you are asking — it gives the DM something concrete to rule on.</li>
       <li>Clues are physical: you can only discover one at the place it lies or from the character who holds it.</li>
       <li>Watch <b>trust</b> and <b>wary</b> on each character card. Mask → slip → cracked → revealed: push the right people and they give more away.</li>
+      <li>Provoking characters builds strikes: warnings start at strike 1, they turn enraged and may hunt you from strike 5, and only strike 10 brings lethal retaliation.</li>
       <li>Risky actions roll against your skills (observation, charm, stealth, combat), 0–5 each. Success earns xp; every 3 xp raises a skill. Village suspicion lowers your odds.</li>
     </ul>
     <h3>Keep it cheap</h3>

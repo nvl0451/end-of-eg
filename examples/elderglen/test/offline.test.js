@@ -16,6 +16,9 @@ function mkState(cfg = {}) {
   K.applyBoot(state, boot.boot);
   return state;
 }
+function updateKiller(state, status) {
+  state.characters[state.truth.killer_id].status = status;
+}
 
 // A fake LLM client that behaves like a well-meaning but occasionally overreaching DM.
 function fakeClient(state, script = {}) {
@@ -54,6 +57,28 @@ test('fallback world validates and boots with 6 core + extras from the pool', ()
   assert.ok(DATA.CORE_IDS.includes(state.truth.killer_id));
   for (const id of state.roster.slice(6)) assert.ok(DATA.EXTRA_BY_ID[id], 'extra from pool: ' + id);
   assert.equal(state.characters[state.truth.killer_id].role, 'core');
+  // engine-fixed clue layout: max 2 per location, all six locations used
+  const layout = DATA.clueLayout(state.seed);
+  for (const c of state.clues) assert.equal(c.location, layout[c.id], 'clue ' + c.id + ' follows the deterministic layout');
+  const counts = {};
+  for (const c of state.clues) counts[c.location] = (counts[c.location] || 0) + 1;
+  assert.equal(Object.keys(counts).length, 6, 'all six locations hold at least one clue');
+  assert.ok(Object.values(counts).every(n => n <= DATA.CLUE_MAX_PER_LOCATION), 'no location holds more than 2 clues');
+});
+
+test('deterministic clue layout spreads all nine clues with never more than 2 per location', () => {
+  for (const seed of [1, 2, 3, 7, 77, 99, 1301, 20261215, 20261217, 42424242]) {
+    const layout = DATA.clueLayout(seed);
+    assert.deepEqual(Object.keys(layout), ['c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7', 'c8', 'c9']);
+    const counts = {};
+    for (const loc of Object.values(layout)) {
+      assert.ok(DATA.LOCATION_IDS.includes(loc), 'valid location ' + loc);
+      counts[loc] = (counts[loc] || 0) + 1;
+    }
+    assert.equal(Object.keys(counts).length, 6, 'seed ' + seed + ' uses all six locations');
+    assert.ok(Object.values(counts).every(n => n <= DATA.CLUE_MAX_PER_LOCATION), 'seed ' + seed + ' max 2 per location');
+    assert.deepEqual(DATA.clueLayout(seed), layout, 'layout is deterministic for seed ' + seed);
+  }
 });
 
 test('validateBoot rejects bad worlds with actionable errors', () => {
@@ -65,6 +90,20 @@ test('validateBoot rejects bad worlds with actionable errors', () => {
   assert.equal(res.ok, false);
   assert.ok(res.errors.some(e => /killer_id/.test(e)));
   assert.ok(res.errors.some(e => /9 entries/.test(e)));
+  // moving a clue away from the engine-fixed layout or clustering 3 clues in one place is rejected
+  const raw2 = K.fallbackBoot(config);
+  const layout = DATA.clueLayout(config.seed);
+  const moved = raw2.clues.find(c => c.id === 'c1');
+  moved.location = Object.keys(layout).map(k => layout[k]).find(l => l !== layout.c1);
+  const res2 = K.validateBoot(raw2, config);
+  assert.equal(res2.ok, false);
+  assert.ok(res2.errors.some(e => /engine-fixed clue layout/.test(e)), 'moved clue rejected');
+  const raw3 = K.fallbackBoot(config);
+  const loc = raw3.clues[0].location;
+  for (const c of raw3.clues.slice(0, 3)) c.location = loc;
+  const res3 = K.validateBoot(raw3, config);
+  assert.equal(res3.ok, false);
+  assert.ok(res3.errors.some(e => /no location may hold more than 2 clues/.test(e)), 'three clues in one place rejected');
 });
 
 test('bootWorld uses the DM JSON when valid and the fallback when it is not', async () => {
@@ -101,25 +140,32 @@ test('skill checks are decided by the kernel, not by the DM', () => {
 
 test('clues are only discoverable where they lie or from their holder', () => {
   const state = mkState({ maxChars: 6 });
-  // c5 lies in the herbalist shack (fallback boot) — not in the tavern
-  const bad = K.applyTurn(state, { action: 'search', rolls: K.turnRolls(state, 1), cast: [], dm: { narration: 'x', location: 'tavern', discoveries: ['c5'], journal: [], events: [] } });
+  // c5 cannot be found somewhere other than where the engine placed it
+  const c5 = state.clues.find(c => c.id === 'c5');
+  const elsewhere = DATA.LOCATION_IDS.find(l => l !== c5.location);
+  const bad = K.applyTurn(state, { action: 'search', rolls: K.turnRolls(state, 1), cast: [], dm: { narration: 'x', location: elsewhere, discoveries: ['c5'], journal: [], events: [] } });
   assert.deepEqual(bad.discoveries, []);
   assert.ok(bad.rejected.some(r => /c5 cannot be found/.test(r.reason)));
-  // the tavern holds c2, c6 and c7; a third discovery is dropped as over the 2-per-turn limit
-  const two = K.applyTurn(state, { action: 'search the tavern', rolls: K.turnRolls(state, 2), cast: [], dm: { narration: 'x', location: 'tavern', discoveries: ['c2', 'c6', 'c7'], journal: [], events: [] } });
-  assert.deepEqual(two.discoveries, ['c2', 'c6']);
+  // a location holding two clues yields at most two discoveries per turn; a third listed clue is dropped
+  const counts = {};
+  for (const c of state.clues) counts[c.location] = (counts[c.location] || 0) + 1;
+  const loc = Object.keys(counts).find(l => counts[l] === 2);
+  const here = state.clues.filter(c => c.location === loc).map(c => c.id);
+  const other = state.clues.find(c => c.location !== loc).id;
+  const two = K.applyTurn(state, { action: 'search ' + loc, rolls: K.turnRolls(state, 2), cast: [], dm: { narration: 'x', location: loc, discoveries: [...here, other], journal: [], events: [] } });
+  assert.deepEqual(two.discoveries, here);
   assert.ok(two.rejected.some(r => /at most 2 clues/.test(r.reason)));
   assert.equal(state.cluesFound.length, 2);
   assert.equal(K.progress(state).murder, 'partial');
   // a held clue can be received from its holder once the player is with them
-  state.clues[8].holder = 'rebel_boss'; // the Boss keeps c9 in the forest
+  state.clues[8].location = 'forest'; state.clues[8].holder = 'rebel_boss'; // the Boss keeps c9 in the forest
   const r1 = K.applyTurn(state, { action: 'ask the boss', rolls: K.turnRolls(state, 3), cast: [], dm: { narration: 'x', location: 'tavern', visible: ['rebel_boss'], discoveries: ['c9'], journal: [], events: [] } });
   assert.deepEqual(r1.discoveries, [], 'holder must be in the same place');
   const r2 = K.applyTurn(state, { action: 'go to the forest and ask the boss', rolls: K.turnRolls(state, 4), cast: [], dm: { narration: 'x', location: 'forest', visible: ['rebel_boss'], discoveries: ['c9'], journal: [], events: [] } });
   assert.deepEqual(r2.discoveries, ['c9']);
 });
 
-test('progress gating: village requires solved murder + owned tavern; murder needs 4 clues', () => {
+test('progress gating: village requires solved murder + owned tavern; murder needs 4 clues and a punished killer', () => {
   const state = mkState({ maxChars: 6 });
   const dm = extra => ({ narration: 'x', journal: [], events: [], ...extra });
   // early murder_solved with no clues is rejected
@@ -133,20 +179,35 @@ test('progress gating: village requires solved murder + owned tavern; murder nee
   // tavern step is unlocked
   K.applyTurn(state, { action: 'biz', rolls: K.turnRolls(state, 3), cast: [], dm: dm({ deltas: { tavern_step: 1 } }) });
   assert.equal(K.progress(state).tavern, 'partial');
-  // gather 4 clues, then solve
-  const plan = [[4, 'herbalist_shack', ['c5']], [5, 'stables', ['c4']], [6, 'forest', ['c9']], [7, 'tavern', ['c7']]];
-  for (const [n, loc, ids] of plan) K.applyTurn(state, { action: 'search', rolls: K.turnRolls(state, n), cast: [], dm: dm({ location: loc, discoveries: ids }) });
+  // gather 4 clues across the deterministic layout
+  const groups = {};
+  for (const c of state.clues.slice(0, 4)) (groups[c.location] = groups[c.location] || []).push(c.id);
+  let turnNo = 4;
+  for (const [loc, ids] of Object.entries(groups)) {
+    const res = K.applyTurn(state, { action: 'search', rolls: K.turnRolls(state, turnNo++), cast: [], dm: dm({ location: loc, discoveries: ids }) });
+    if (!res.discoveries.length) throw new Error('expected clues at ' + loc + ': ' + JSON.stringify(res.rejected));
+  }
   assert.equal(state.cluesFound.length, 4);
-  K.applyTurn(state, { action: 'accuse', rolls: K.turnRolls(state, 8), cast: [], dm: dm({ events: [{ kind: 'murder_solved', text: 'The killer confesses.' }] }) });
+  // clues + accusation alone are not enough while the true killer stays alive and free
+  r = K.applyTurn(state, { action: 'accuse', rolls: K.turnRolls(state, 8), cast: [], dm: dm({ events: [{ kind: 'murder_solved', text: 'The killer confesses.' }] }) });
+  assert.equal(state.flags.murderSolved, false);
+  assert.ok(r.rejected.some(x => /paid for the crime/.test(x.reason)));
+  const killerId = state.truth.killer_id;
+  // fleeing is not paying either
+  r = K.applyTurn(state, { action: 'the killer runs', rolls: K.turnRolls(state, 9), cast: [], dm: dm({ deltas: { status: { [killerId]: 'fled' } }, events: [{ kind: 'murder_solved', text: 'solved' }] }) });
+  assert.equal(state.flags.murderSolved, false);
+  // once the killer is arrested, the engine closes the case deterministically (even without a DM event)
+  r = K.applyTurn(state, { action: 'the guards arrest the killer', rolls: K.turnRolls(state, 10), cast: [], dm: dm({ deltas: { status: { [killerId]: 'arrested' } } }) });
   assert.equal(state.flags.murderSolved, true);
   assert.equal(K.progress(state).murder, 'solved');
+  assert.ok(r.events.some(e => e.kind === 'murder_solved'));
   // tavern still partial -> village stays locked
-  r = K.applyTurn(state, { action: 'politics', rolls: K.turnRolls(state, 9), cast: [], dm: dm({ deltas: { village_step: 1 } }) });
+  r = K.applyTurn(state, { action: 'politics', rolls: K.turnRolls(state, 11), cast: [], dm: dm({ deltas: { village_step: 1 } }) });
   assert.equal(state.villageStep, 0);
   // own the tavern -> unlock -> village proceeds
-  K.applyTurn(state, { action: 'biz', rolls: K.turnRolls(state, 10), cast: [], dm: dm({ deltas: { tavern_step: 1 } }) });
+  K.applyTurn(state, { action: 'biz', rolls: K.turnRolls(state, 12), cast: [], dm: dm({ deltas: { tavern_step: 1 } }) });
   assert.equal(K.progress(state).tavern, 'owned');
-  r = K.applyTurn(state, { action: 'politics', rolls: K.turnRolls(state, 11), cast: [], dm: dm({ deltas: { village_step: 1 } }) });
+  r = K.applyTurn(state, { action: 'politics', rolls: K.turnRolls(state, 13), cast: [], dm: dm({ deltas: { village_step: 1 } }) });
   assert.equal(state.villageStep, 1);
   assert.equal(K.progress(state).village, 'contested');
   assert.equal(state.flags.villageUnlocked, true);
@@ -246,24 +307,25 @@ test('kernel rolls are deterministic for a seed and turn', () => {
   assert.ok(K.turnRolls(a, 7).every(r => r >= 1 && r <= 100));
 });
 
-test('ragebait: strikes escalate from warning to enraged to instant lethal retaliation', () => {
+test('ragebait: 10 strikes escalate from warning to enraged, with lethal retaliation only on strike 10', () => {
   const state = mkState({ maxChars: 6 });
   const dmBase = extra => ({ narration: 'x', journal: [], events: [], ...extra });
-  // strike 1: insult → provoked, tangible threat event, still alive
-  let r = K.applyTurn(state, { action: 'I tell Bram his ale tastes of dishwater and call him a bald thief.', rolls: K.turnRolls(state, 1), cast: [], dm: dmBase({ provocations: [{ npc: 'bram', kind: 'insult', severity: 1, quote: 'call him a bald thief', threat: 'Bram\'s hand closes on a bottle. "Say that again."' }] }) });
-  assert.equal(r.provocationSummary ? 1 : 1, 1);
-  assert.equal(state.characters.bram.strikes, 1);
-  assert.equal(state.characters.bram.mode, 'provoked');
-  assert.ok(r.threats.some(t => t.npc === 'bram'));
-  assert.ok(r.events.some(e => e.kind === 'threat' && /Say that again/.test(e.text)));
-  assert.equal(state.phase, 'playing');
-  // strike 2: enraged + hunting → the hunter shadows the player (tavern is where the player is)
-  r = K.applyTurn(state, { action: 'I keep mocking him: "A bald thief who waters the beer."', rolls: K.turnRolls(state, 2), cast: [], dm: dmBase({ location: 'tavern', provocations: [{ npc: 'bram', kind: 'taunt', severity: 1, quote: 'A bald thief who waters the beer' }] }) });
-  assert.equal(state.characters.bram.strikes, 2);
-  assert.equal(state.characters.bram.mode, 'enraged');
-  assert.equal(state.phase, 'playing');
-  // strike 3: lethal retaliation — instant kill, fourth wall flag, ending phase
-  r = K.applyTurn(state, { action: 'One more word, you thieving barkeep.', rolls: K.turnRolls(state, 3), cast: [], dm: dmBase({ provocations: [{ npc: 'bram', kind: 'humiliation', severity: 2, quote: 'you thieving barkeep', threat: 'Bram picks up the cleaver.' }] }) });
+  const quote = 'bald thief who waters the beer';
+  for (let n = 1; n <= DATA.MAX_STRIKES - 1; n++) {
+    const r = K.applyTurn(state, { action: `I keep mocking Bram: "${quote}."`, rolls: K.turnRolls(state, n), cast: [], dm: dmBase({ location: 'tavern', provocations: [{ npc: 'bram', kind: 'taunt', severity: 1, quote, threat: 'Bram\'s hand closes on a bottle. "Say that again."' }] }) });
+    assert.equal(state.characters.bram.strikes, n);
+    assert.equal(state.phase, 'playing', 'still alive after strike ' + n);
+    assert.equal(r.retaliation.length, 0, 'no lethal retaliation before strike 10');
+    if (n === 1) {
+      assert.equal(state.characters.bram.mode, 'provoked');
+      assert.ok(r.threats.some(t => t.npc === 'bram'));
+      assert.ok(r.events.some(e => e.kind === 'threat' && /Say that again/.test(e.text)));
+    }
+    if (n >= DATA.ENRAGED_STRIKES) assert.equal(state.characters.bram.mode, 'enraged', 'enraged from strike ' + DATA.ENRAGED_STRIKES);
+  }
+  // strike 10: lethal retaliation — instant kill, fourth wall flag, ending phase
+  const r = K.applyTurn(state, { action: `I keep mocking Bram: "${quote}."`, rolls: K.turnRolls(state, DATA.MAX_STRIKES), cast: [], dm: dmBase({ location: 'tavern', provocations: [{ npc: 'bram', kind: 'taunt', severity: 1, quote, threat: 'Bram picks up the cleaver.' }] }) });
+  assert.equal(state.characters.bram.strikes, DATA.MAX_STRIKES);
   assert.equal(r.retaliation.length, 1);
   assert.equal(r.retaliation[0].npc, 'bram');
   assert.equal(state.phase, 'ending');
@@ -390,6 +452,11 @@ test('verbatim quote guard: a paraphrase is rejected, an exact span passes, and 
   r = K.applyTurn(state, { action: 'I point at Igan: "Your verses are doggerel, Igan!"', rolls: K.turnRolls(state, 2), cast: [], dm: dmBase({ provocations: [{ npc: 'igan', kind: 'humiliation', severity: 1, quote: 'your verses are doggerel, igan', threat: 'Igan draws.' }] }) });
   assert.equal(state.characters.igan.strikes, 1);
   assert.equal(state.lastRulings.length, 0);
+  // Cyrillic verbatim quotes work too (Unicode-aware normalisation, not ASCII-only)
+  r = K.applyTurn(state, { action: 'Я смеюсь и говорю Браму: «Твоё пиво — ослиная моча, старый вор!»', rolls: K.turnRolls(state, 3), cast: [], dm: dmBase({ provocations: [{ npc: 'bram', kind: 'insult', severity: 1, quote: 'Твоё пиво — ослиная моча, старый вор!', threat: 'Брам сжимает кулаки.' }] }) });
+  assert.equal(state.characters.bram.strikes, 1);
+  assert.equal(r.provocations.length, 1);
+  assert.equal(state.lastRulings.length, 0);
 });
 
 
@@ -427,9 +494,11 @@ test('rage cools over calm turns (enraged slower) and still remembers strikes; s
   assert.ok(ch.rage < 0.8);
   assert.equal(ch.mode, 'provoked');
   assert.equal(ch.strikes, 1, 'strikes are never forgotten — only rage eases');
-  // solving the case: suspicion capped at 0.35, heat drops 2, enraged (strikes < 2) cools to provoked
+  // solving the case: suspicion capped at 0.35, heat drops 2, enraged (strikes < 5) cools to provoked;
+  // the case closes only once the true killer is actually punished (arrested here)
   state.cluesFound = ['c1', 'c2', 'c3', 'c4'];
   state.player.suspicion = 1; state.player.heat = 5;
+  updateKiller(state, 'arrested');
   state.characters.igan.rage = 1; state.characters.igan.strikes = 1; state.characters.igan.mode = 'enraged';
   K.applyTurn(state, { action: 'I present the four clues to the Lord.', rolls: K.turnRolls(state, 4), cast: [], dm: dmBase({ events: [{ kind: 'murder_solved', text: 'The clerk names the killer.' }] }) });
   assert.equal(state.flags.murderSolved, true);

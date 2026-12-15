@@ -148,9 +148,35 @@
   // Friendly names for clue categories
   const CATEGORY_LABEL = { suspect: 'Suspect', weapon: 'Weapon', location: 'Place', false: 'False lead', side: 'Side matter' };
 
+  const MAX_STRIKES = 10;
+  const ENRAGED_STRIKES = Math.ceil(MAX_STRIKES / 2);
+  const CLUE_MAX_PER_LOCATION = 2;
+
+  // Deterministic clue placement: the engine owns where the nine clues lie (max 2 per location, all six
+  // locations used) so the DM cannot cluster three clues in one place or move them around.
+  function clueLayout(seed) {
+    const order = LOCATION_IDS.slice();
+    let a = ((Number(seed) || 0) >>> 0) ^ 0x9e3779b9;
+    const next = () => {
+      a = (a + 0x6d2b79f5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    for (let i = order.length - 1; i > 0; i--) {
+      const j = Math.floor(next() * (i + 1));
+      [order[i], order[j]] = [order[j], order[i]];
+    }
+    // Slots: c1..c3 at three distinct places, c4..c6 at the other three, c7..c9 back at the first three.
+    // Every location gets 1 or 2 clues, never more than CLUE_MAX_PER_LOCATION.
+    const slots = [...order.slice(0, 3), ...order.slice(3, 6), ...order.slice(0, 3)];
+    return Object.fromEntries(slots.map((loc, i) => ['c' + (i + 1), loc]));
+  }
+
   return {
     LOCATIONS, LOCATION_IDS, locationName, CORE, EXTRAS, CORE_IDS, CORE_BY_ID, EXTRA_BY_ID, DEFAULT_EXTRA_ORDER,
     SKILLS, DIFFICULTY_BASE, CHECK_SKILLS, MODEL, CATEGORY_LABEL,
+    MAX_STRIKES, ENRAGED_STRIKES, CLUE_MAX_PER_LOCATION, clueLayout,
     MAX_CHARS: 15, MIN_CHARS: 6, MAX_TURNS: 50, TURNS_PER_CHAPTER: 10
   };
 });

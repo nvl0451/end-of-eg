@@ -36,9 +36,12 @@ A playable port of **Elderglen** (the LLM-run murder-mystery RPG originally buil
 2. **Dungeon Master / orchestrator** (`lib/dm.js`, `lib/prompts.js`). One separate call receives your action, the full hidden truth, the nine-clue map, the cast table, recent events, the engine's **dice packet** and every character proposal. It accepts, bends or rejects proposals, decides what is visible, awards clue discoveries, and returns structured JSON (narration, NPC replies, journal, deltas, events, suggestions, threads, DM notes). Character proposals are *input, not fact* — the DM is the single ruling authority.
 3. **Deterministic kernel** (`lib/kernel.js`). The engine owns all truth and numbers:
    - dice rolls are seeded and computed by the kernel; the DM only picks which skill/difficulty/roll index to use, and the kernel recomputes success from your skill and village suspicion;
+   - clue placement is engine-owned: `clueLayout(seed)` fixes which of the six locations holds each of the nine clues (all six locations used, never more than 2 clues in one place); the boot prompt receives that map and the validator rejects any boot that moves a clue or clusters 3+ clues in one location;
    - trust/suspicion/heat/publicity deltas are clamped; progress steps are gated;
    - a clue can only be discovered at its location or from the character who holds it (max 2 per turn);
-   - `murder_solved` requires at least 4 clues; village progress requires the murder solved **and** the tavern owned;
+   - `murder_solved` requires at least 4 clues **and** the true killer punished — arrested, dead, or exiled. Collecting clues or naming a free killer is not enough; once the killer has paid, the engine closes the case deterministically;
+   - village progress requires the murder solved **and** the tavern owned;
+   - ragebait strikes run to 10: strike 1 provokes, enraged/hunting begins at strike 5, and only strike 10 is lethal retaliation;
    - character memory, journal, private notes, chapters and saves are applied here.
 4. **Chapter interludes** every 10 turns and an **epilogue** at turn 50 or on game over (`lib/dm.js`).
 
@@ -56,6 +59,7 @@ A playable port of **Elderglen** (the LLM-run murder-mystery RPG originally buil
 ### Limits and controls
 
 - **Cast size 6–15** (6 core + up to 9 from an 18-character archetype pool). Set at start; the roster panel shows everyone, with location, status and revealed notes.
+- **Clue layout**: the nine clues are distributed deterministically from the seed across all six locations, maximum 2 per location; the engine validates the DM's boot against this layout and falls back to its own valid world if the DM breaks it.
 - **Session budget cap** (USD of Go allowance) editable at start and live in the Ledger. Budget hit → turns are refused until you raise it.
 - **Cast mode**: `full` (every living character acts every turn — intended) or `lean` (characters at your location + the killer + a rotating handful; about two thirds fewer character calls).
 - **Tone**: forgiving / standard / hardboiled modifies skill-check odds; **seed** makes the kernel's rolls reproducible.
@@ -68,7 +72,7 @@ A playable port of **Elderglen** (the LLM-run murder-mystery RPG originally buil
 - **Tavern scene** button on the start screen opens just the Gilded Ram — Mira and Bram going about their routines (Mira waiting tables and warming at the hearth, Bram minding the bar) — with no game UI and no LLM calls; Esc returns to the menu.
 - **Click a location tab** to preview its diorama; your input is pre-filled with the move (`Go to the forest and …`). The stage always returns to where you actually are after a turn.
 - **Right side**: who is in the room (portraits, mask→slip→cracked→revealed tier, trust and wariness meters, latest memory), the investigation (murder/tavern/village progress pips, nine clue slots, skills 0–5, suspicion/heat/renown), the whole cast, and the chronicle.
-- **Win threads**: solve the murder (≥4 clues + confronting the true killer), own the Gilded Ram (two business wins, or Lord Harmon's hard path), then control the village (unlocked by both, political challenge). **Game over** only from genuine ruin or turn 50.
+- **Win threads**: solve the murder (≥4 clues **and** the killer punished — arrested, dead, or exiled), own the Gilded Ram (two business wins, or Lord Harmon's hard path), then control the village (unlocked by both, political challenge). **Game over** only from genuine ruin or turn 50.
 - **Guide** (top bar) holds full rules, tips and a spoiler-gated "DM's private ledger" that reveals the hidden truth, the clue map and each turn's accepted/rejected character proposals.
 
 ### Mira & Bram: from the Tripo GLB to native Ink Studio characters

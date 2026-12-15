@@ -2,7 +2,7 @@
 // The LLMs (Dungeon Master + character agents) only propose; this file decides what is true.
 'use strict';
 const DATA = require('./data.js');
-const { LOCATION_IDS, LOCATIONS, CORE, CORE_IDS, CORE_BY_ID, EXTRA_BY_ID, EXTRAS, DEFAULT_EXTRA_ORDER, SKILLS, MODEL } = DATA;
+const { LOCATION_IDS, LOCATIONS, CORE, CORE_IDS, CORE_BY_ID, EXTRA_BY_ID, EXTRAS, DEFAULT_EXTRA_ORDER, SKILLS, MODEL, MAX_STRIKES, ENRAGED_STRIKES, CLUE_MAX_PER_LOCATION, clueLayout } = DATA;
 
 // ---------- small utils ----------
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -100,6 +100,10 @@ const murderStatus = s => (s.flags.murderSolved ? 'solved' : s.cluesFound.length
 const tavernStatus = s => ['not_owned', 'partial', 'owned'][clamp(s.tavernStep, 0, 2)];
 const villageStatus = s => ['unstable', 'contested', 'controlled'][clamp(s.villageStep, 0, 2)];
 const progress = s => ({ murder: murderStatus(s), tavern: tavernStatus(s), village: villageStatus(s) });
+// The murder is solved only when the true killer has actually paid for it: arrested, dead, or exiled.
+// Finding clues or merely accusing the killer is not enough.
+const JUSTICE_STATUSES = ['dead', 'arrested', 'exiled'];
+const killerPunished = s => !!(s.truth && s.characters && s.characters[s.truth.killer_id] && JUSTICE_STATUSES.includes(s.characters[s.truth.killer_id].status));
 
 function activeCharacters(state) {
   return state.roster.map(id => state.characters[id]).filter(c => c && c.status === 'alive');
@@ -187,6 +191,16 @@ function validateBoot(raw, config) {
   if (!clues.slice(0, 3).some(c => c.definitive)) clues[0].definitive = true;
   if (clues.slice(3, 6).every(c => c.definitive)) warnings.push('false leads should not be marked definitive');
   clues.forEach((c, i) => { if (i >= 3 && i < 6) c.definitive = false; });
+  // Deterministic clue locations: the engine fixes the map from the seed and rejects any boot that moves a clue
+  // or clusters more than CLUE_MAX_PER_LOCATION clues in one place.
+  const layout = clueLayout(config.seed ?? 1);
+  clues.forEach(c => {
+    const expected = layout[c.id];
+    if (c.location !== expected) errors.push('clue ' + c.id + ' must lie at ' + expected + ' (engine-fixed clue layout for this seed), not ' + c.location);
+  });
+  const locCounts = {};
+  for (const c of clues) locCounts[c.location] = (locCounts[c.location] || 0) + 1;
+  for (const [loc, n] of Object.entries(locCounts)) if (n > CLUE_MAX_PER_LOCATION) errors.push('location ' + loc + ' was given ' + n + ' clues; no location may hold more than ' + CLUE_MAX_PER_LOCATION + ' clues');
   // --- core npc secrets/agendas
   const npcRows = arr(b.npcs);
   const npcs = {};
@@ -196,7 +210,12 @@ function validateBoot(raw, config) {
     if (!npcs[id].secret) errors.push('npcs entry for ' + id + ' needs a secret');
     if (!npcs[id].agenda) errors.push('npcs entry for ' + id + ' needs an agenda');
   }
-  if (killer && npcs[killer] && !/kill|murder|poison|stab|blow|blade|nightshade|drown|fire|strangl|snake|well|hammer/i.test(npcs[killer].secret)) warnings.push('the killer\'s secret does not mention the murder');
+  if (killer && npcs[killer] && !/kill|murder|poison|stab|blow|blade|nightshade|drown|fire|strangl|snake|well|hammer|slay|slain|dead|death|уби|умертв|зарез|отрав|труп|кинжал|нож|смерт|утоп|повесил|заколол|расправ|яд|сразил|прикончил/i.test(npcs[killer].secret)) {
+    // Deterministic repair: the killer's own secret must always describe the murder, whatever language the boot is in.
+    const ru = /[а-яё]/i.test(npcs[killer].secret + ' ' + secret.motive + ' ' + secret.method);
+    npcs[killer].secret = str((ru ? 'Убийца ' + mask.alias + ': ' : 'Killed ' + mask.alias + ': ') + secret.motive + ' ' + secret.method, 240);
+    warnings.push('the killer\'s secret did not mention the murder — engine rewrote it from the true motive and method');
+  }
   // --- extras
   const extraCount = config.maxChars - CORE_IDS.length;
   const extrasIn = arr(b.extras).filter(e => isObj(e) && EXTRA_BY_ID[e.id] && !CORE_IDS.includes(e.id));
@@ -247,17 +266,19 @@ function fallbackBoot(config) {
   const motives = { lord_harmon: 'The dead knew what he did to the old village charter.', lady_harmon: 'The dead was carrying her letters to the Lord.', elyra: 'The dead was buying her remedies to poison someone she loved.', igan: 'The dead held his debt ledger and laughed.', bram: 'The dead was going to take the tavern for the Lord.', mira: 'The dead was going to take her out of Elderglen — or take everything from her father.' };
   const methods = { lord_harmon: 'A quiet blade in the dark, done with a soldier\'s economy.', lady_harmon: 'A sweet cordial laced with tincture of foxglove.', elyra: 'A tincture that stops the heart and leaves no trace.', igan: 'A ledger-weight blow to the temple by the stable wall.', bram: 'A cellar fall made to look like an accident.', mira: 'A bottle of the Gilded Ram\'s best, spiked with nightshade.' };
   const clues = [
-    { id: 'c1', category: 'suspect', fragment: 'Silk thread snagged on a splinter, too fine for a commoner.', detail: 'Expensive silk from a castle wardrobe — someone who wears noble cloth was there.', implicates: ['lady_harmon', 'lord_harmon'], location: 'lord_castle', holder: null, definitive: false },
-    { id: 'c2', category: 'weapon', fragment: 'A knife from the tavern kitchen, wiped but not clean.', detail: 'The blade smells of elderflower and lamp oil; it belongs to the Gilded Ram.', implicates: ['mira', 'bram'], location: 'tavern', holder: null, definitive: false },
-    { id: 'c3', category: 'location', fragment: 'Scuffed boot prints near the scene, pacing back and forth.', detail: 'The prints are small and elegant, made by someone who hesitated before striking.', implicates: ['lady_harmon', 'mira'], location: 'village_square', holder: null, definitive: false },
-    { id: 'c4', category: 'false', fragment: 'A crumpled love poem signed with an I.', detail: 'Igan\'s clumsy verse for Mira — embarrassing, but it proves nothing.', implicates: ['igan'], location: 'stables', holder: null, definitive: false },
-    { id: 'c5', category: 'false', fragment: 'A dried bundle of herbs tied with red thread.', detail: 'A common remedy for coughs, sold openly by Elyra.', implicates: ['elyra'], location: 'herbalist_shack', holder: null, definitive: false },
-    { id: 'c6', category: 'false', fragment: 'A tavern chit for three ales, unpaid.', detail: 'Somebody was drinking at the Gilded Ram the night of the murder. Half the village was.', implicates: ['bram', 'mira'], location: 'tavern', holder: null, definitive: false },
-    { id: 'c7', category: 'side', fragment: 'Bram\'s account book: a page torn out right where the debt is largest.', detail: 'Bram owes someone a sum he cannot pay — and the creditor has been asking.', implicates: ['bram'], location: 'tavern', holder: null, definitive: false },
-    { id: 'c8', category: 'side', fragment: 'A writ from the castle naming the tavern as forfeit on default.', detail: 'The Lord means to take the Gilded Ram if the debt goes unpaid.', implicates: ['lord_harmon', 'bram'], location: 'lord_castle', holder: null, definitive: false },
-    { id: 'c9', category: 'side', fragment: 'A signed pledge from the rebel Boss to the village\'s poor.', detail: 'If the tavern falls, the rebels have promised the village a new deal.', implicates: [], location: 'forest', holder: null, definitive: false }
+    { id: 'c1', category: 'suspect', fragment: 'Silk thread snagged on a splinter, too fine for a commoner.', detail: 'Expensive silk from a castle wardrobe — someone who wears noble cloth was there.', implicates: ['lady_harmon', 'lord_harmon'], holder: null, definitive: false },
+    { id: 'c2', category: 'weapon', fragment: 'A kitchen knife wiped but not clean, stamped with the Ram\'s mark.', detail: 'The blade smells of elderflower and lamp oil; it belongs to the Gilded Ram.', implicates: ['mira', 'bram'], holder: null, definitive: false },
+    { id: 'c3', category: 'location', fragment: 'Scuffed boot prints, pacing back and forth, too small for a guard.', detail: 'The prints are small and elegant, made by someone who hesitated before striking.', implicates: ['lady_harmon', 'mira'], holder: null, definitive: false },
+    { id: 'c4', category: 'false', fragment: 'A crumpled love poem signed with an I.', detail: 'Igan\'s clumsy verse for Mira — embarrassing, but it proves nothing.', implicates: ['igan'], holder: null, definitive: false },
+    { id: 'c5', category: 'false', fragment: 'A dried bundle of herbs tied with red thread.', detail: 'A common remedy for coughs, sold openly by Elyra.', implicates: ['elyra'], holder: null, definitive: false },
+    { id: 'c6', category: 'false', fragment: 'A tavern chit for three ales, unpaid.', detail: 'Somebody was drinking at the Gilded Ram the night of the murder. Half the village was.', implicates: ['bram', 'mira'], holder: null, definitive: false },
+    { id: 'c7', category: 'side', fragment: 'A page torn from Bram\'s account book, right where the debt is largest.', detail: 'Bram owes someone a sum he cannot pay — and the creditor has been asking.', implicates: ['bram'], holder: null, definitive: false },
+    { id: 'c8', category: 'side', fragment: 'A writ from the castle naming the tavern as forfeit on default.', detail: 'The Lord means to take the Gilded Ram if the debt goes unpaid.', implicates: ['lord_harmon', 'bram'], holder: null, definitive: false },
+    { id: 'c9', category: 'side', fragment: 'A signed pledge from the rebel Boss to the village\'s poor.', detail: 'If the tavern falls, the rebels have promised the village a new deal.', implicates: [], holder: null, definitive: false }
   ];
   clues[0].definitive = true; clues[1].definitive = true; clues[2].definitive = true;
+  const layout = clueLayout(config.seed ?? 1);
+  for (const c of clues) c.location = layout[c.id];
   return {
     dm: { name: config.godEntity || 'The Whisper', curse: 'paranoia', tone: 'dark and wry', whispered_doom: 'Rain drums on the roof of the Gilded Ram, and the village of Elderglen is already lying to you. A body was found this morning, and every smile in the room knows something it will not say. Start at the tavern; the ale is cheap and the tongues are loose.' },
     mask: { ...v, found_at: 'village_square', hidden_detail: 'There is a second, older wound that did not kill them — a warning they did not heed.' },
@@ -399,10 +420,6 @@ function applyTurn(state, { action, dm, cast, rolls }) {
       const ch = state.characters[id];
       const status = ['alive', 'dead', 'arrested', 'fled', 'exiled'].includes(st) ? st : null;
       if (!ch || !status || status === ch.status) continue;
-      const solvingNow = arr(out.events).some(e => isObj(e) && e.kind === 'murder_solved');
-      if (ch.id === state.truth.killer_id && status !== 'alive' && !state.flags.murderSolved && !solvingNow) {
-        if (!events.some(e => /death|arrest|flight|guilt|justi/i.test(e.text))) notes.push(id + ' was removed before the murder was solved; recorded as ' + status + '.');
-      }
       ch.status = status;
       if (!events.some(e => e.text.toLowerCase().includes(ch.name.toLowerCase().split(' ')[0]))) events.push({ kind: 'status', text: ch.name + ' is ' + status + '.' });
     }
@@ -434,12 +451,13 @@ function applyTurn(state, { action, dm, cast, rolls }) {
   if (isObj(deltas.rage)) for (const [id, v] of Object.entries(deltas.rage)) { const ch = state.characters[id]; if (ch && ch.status === 'alive') ch.rage = round(clamp(ch.rage + clamp(num(v, 0), -0.4, 0.4), 0, 1), 2); }
   if (isObj(deltas.mode)) for (const [id, m] of Object.entries(deltas.mode)) {
     const ch = state.characters[id]; if (!ch || ch.status !== 'alive' || !['calm', 'provoked', 'enraged', 'hunting'].includes(m)) continue;
-    if (m === 'hunting' && ch.rage < 0.7 && ch.strikes < 2) { rejected.push({ kind: 'mode', reason: id + ' cannot hunt yet (rage ' + ch.rage + ', strikes ' + ch.strikes + ')' }); continue; }
+    if (m === 'hunting' && ch.rage < 0.7 && ch.strikes < ENRAGED_STRIKES) { rejected.push({ kind: 'mode', reason: id + ' cannot hunt yet (rage ' + ch.rage + ', strikes ' + ch.strikes + '/' + MAX_STRIKES + ')' }); continue; }
     ch.mode = m;
   }
   // provocations: one strike per NPC per turn; the engine owns the escalation math.
   // The DM must quote the player's own words as evidence — a provocation whose quote is not in the action is ignored.
-  const norm = t => ' ' + String(t || '').toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/[^a-z0-9']+/g, ' ').trim() + ' ';
+  // Unicode-aware so verbatim quotes work in Russian and other non-Latin languages, not only ASCII.
+  const norm = t => ' ' + String(t || '').toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/[^\p{L}\p{N}']+/gu, ' ').trim() + ' ';
   const actionNorm = norm(action);
   const quoteInAction = q => { const nq = norm(q).trim(); return nq.length >= 3 && actionNorm.includes(' ' + nq + ' '); };
   const provokedNow = new Set();
@@ -451,7 +469,7 @@ function applyTurn(state, { action, dm, cast, rolls }) {
     const kind = THREAT_KINDS.includes(p.kind) ? p.kind : 'other';
     const doubled = state.player.suspicion >= 0.85 && sev >= 2;
     ch.rage = round(clamp(ch.rage + sev * 0.2 * (doubled ? 2 : 1), 0, 1), 2);
-    ch.strikes = clamp(ch.strikes + (doubled ? 2 : 1), 0, 3);
+    ch.strikes = clamp(ch.strikes + (doubled ? 2 : 1), 0, MAX_STRIKES);
     provokedNow.add(ch.id);
     provocations.push({ npc: ch.id, kind, severity: sev, doubled, strikes: ch.strikes, rage: ch.rage, quote });
     const line = str(p.threat, 180);
@@ -464,27 +482,27 @@ function applyTurn(state, { action, dm, cast, rolls }) {
     if (!provokedNow.has(ch.id)) {
       const sev = 2;
       ch.rage = round(clamp(ch.rage + (state.player.suspicion >= 0.85 ? 0.5 : 0.25), 0, 1), 2);
-      ch.strikes = clamp(ch.strikes + (state.player.suspicion >= 0.85 ? 2 : 1), 0, 3);
+      ch.strikes = clamp(ch.strikes + (state.player.suspicion >= 0.85 ? 2 : 1), 0, MAX_STRIKES);
       provokedNow.add(ch.id);
       provocations.push({ npc: ch.id, kind: 'retaliate', severity: sev, strikes: ch.strikes, rage: ch.rage });
     }
-    const lethal = ch.strikes >= 2 || ch.rage >= 0.8 || state.player.suspicion >= 0.85 || out.retaliate.lethal === true;
+    const lethal = ch.strikes >= ENRAGED_STRIKES || ch.rage >= 0.8 || state.player.suspicion >= 0.85 || out.retaliate.lethal === true;
     retaliate = { npc: ch.id, reason: str(out.retaliate.reason, 160), lethal };
   }
   // settle modes from rage (hunting is never downgraded silently)
   for (const id of state.roster) {
     const ch = state.characters[id]; if (ch.status !== 'alive' || ch.mode === 'hunting') continue;
-    if (ch.rage >= 0.8 || ch.strikes >= 2) ch.mode = 'enraged';
+    if (ch.rage >= 0.8 || ch.strikes >= ENRAGED_STRIKES) ch.mode = 'enraged';
     else if (ch.rage >= 0.5 || ch.strikes >= 1) ch.mode = 'provoked';
     else ch.mode = 'calm';
   }
-  // lethal retaliation: the third strike, or an earned request against an enraged/hated target, is an instant kill — no roll
+  // lethal retaliation: the MAX_STRIKES-th strike, or an earned request against an enraged/hated target, is an instant kill - no roll
   for (const id of state.roster) {
     const ch = state.characters[id]; if (ch.status !== 'alive') continue;
-    const lethalStrike = ch.strikes >= 3 && provokedNow.has(id);
+    const lethalStrike = ch.strikes >= MAX_STRIKES && provokedNow.has(id);
     const lethalRequest = retaliate && retaliate.npc === id && retaliate.lethal;
     if (lethalStrike || lethalRequest) {
-      const reason = lethalStrike ? 'third provocation — lethal retaliation' : 'lethal retaliation: ' + (retaliate.reason || 'the NPC has had enough');
+      const reason = lethalStrike ? 'strike ' + MAX_STRIKES + ' of ' + MAX_STRIKES + ' — lethal retaliation' : 'lethal retaliation: ' + (retaliate.reason || 'the NPC has had enough');
       retaliationKills.push({ npc: id, name: ch.name, reason, strikes: ch.strikes, rage: ch.rage });
       ch.mode = 'retaliator';
     }
@@ -619,18 +637,31 @@ function applyTurn(state, { action, dm, cast, rolls }) {
 
   // 9) murder solved / game over
   const solvedBefore = state.flags.murderSolved;
+  const killerId = state.truth.killer_id;
+  const killer = state.characters[killerId];
+  const punished = killerPunished(state);
   for (const ev of events) {
     if (ev.kind === 'murder_solved' && !state.flags.murderSolved) {
       if (state.cluesFound.length < 4) { rejected.push({ kind: 'event', reason: 'murder_solved needs at least 4 clues found (' + state.cluesFound.length + ' so far)' }); ev.rejected = true; }
+      else if (!punished) { rejected.push({ kind: 'event', reason: 'murder_solved requires the true killer (' + killer.name + ') to have paid for the crime — arrested, dead, or exiled; clues alone are not enough' }); ev.rejected = true; }
       else { state.flags.murderSolved = true; }
     }
-    if (ev.kind === 'truth' && state.flags.murderSolved) state.flags.truthTold = true;
+  }
+  // Deterministic close: once the killer has paid (arrested/dead/exiled) and 4+ clues are found, the case is solved
+  // even if the DM forgot to emit the event. Merely collecting clues or accusing a free killer never closes it.
+  if (!state.flags.murderSolved && state.cluesFound.length >= 4 && punished) {
+    state.flags.murderSolved = true;
+    events.push({ kind: 'murder_solved', text: killer.name + ' has paid for the murder — the case is solved.' });
+  }
+  if (state.flags.murderSolved && events.some(e => e.kind === 'truth')) state.flags.truthTold = true;
+  if (!state.flags.murderSolved && killer.status !== 'alive') {
+    notes.push(killerId + ' was removed (' + killer.status + ') before the murder was solved (' + state.cluesFound.length + '/4 clues); the case stays open.');
   }
   // closing the case lets the village breathe: suspicion and heat ease, and the merely enraged cool to provoked
   if (!solvedBefore && state.flags.murderSolved) {
     state.player.suspicion = round(Math.min(state.player.suspicion, 0.35), 2);
     state.player.heat = round(clamp(state.player.heat - 2, 0, 5), 1);
-    for (const id of state.roster) { const ch = state.characters[id]; if (ch.status === 'alive' && ch.mode === 'enraged' && ch.strikes < 2) { ch.rage = Math.min(ch.rage, 0.5); ch.mode = 'provoked'; } }
+    for (const id of state.roster) { const ch = state.characters[id]; if (ch.status === 'alive' && ch.mode === 'enraged' && ch.strikes < ENRAGED_STRIKES) { ch.rage = Math.min(ch.rage, 0.5); ch.mode = 'provoked'; } }
     events.push({ kind: 'other', text: 'The case is solved — the village exhales, and its temper cools.' });
   }
   const overEvent = events.find(e => e.kind === 'game_over');
@@ -671,7 +702,7 @@ function applyTurn(state, { action, dm, cast, rolls }) {
 
   // 12) narration + log
   let narration = str(out.narration, 900) || '(The village holds its breath.)';
-  if (retaliationKills.length) narration += '\n\n' + retaliationKills[0].name + ' moves before your grin can widen. No roll. No save. That was strike three.';
+  if (retaliationKills.length) narration += '\n\n' + retaliationKills[0].name + ' moves before your grin can widen. No roll. No save. That was strike ' + MAX_STRIKES + '.';
   else if (state.deathmatch && !state.deathmatch.active && state.deathmatch.result === 'lost' && state.deathmatch.endedTurn === turn) narration += '\n\nThe floor comes up to meet you, and the deathmatch is over.';
   const summary = str(out.summary || narration.split(/(?<=[.!?])\s+/).slice(0, 2).join(' '), 300);
   state.log.push({ turn, action, location: state.player.location, narration, npcResponses, journal: addedJournal, visible, events, skillCheck, discoveries, rejected, debug, notes, threads: arr(out.threads).map(t => str(t, 120)).filter(Boolean).slice(0, 4), suggestions: arr(out.suggestions).map(t => str(t, 80)).filter(Boolean).slice(0, 4), characterActs: arr(cast).filter(c => c && state.characters[c.id] && c.action).map(c => ({ id: c.id, action: str(c.action, 140) })).slice(0, 15), provocations, threats, retaliation: retaliationKills[0] || null, itemsGained, deathmatch: dmRound, deathmatchState: state.deathmatch ? { active: !!state.deathmatch.active, opponent: state.deathmatch.opponent, playerHp: state.deathmatch.playerHp, opponentHp: state.deathmatch.opponentHp, round: state.deathmatch.round, result: state.deathmatch.result || null, stakes: state.deathmatch.stakes || '' } : null });
@@ -725,7 +756,7 @@ function detectiveBoard(state) {
 
 module.exports = {
   clamp, isObj, str, num, arr, round, hash32, rng, pick,
-  normalizeLocation, clampConfig, createState, progress, murderStatus, tavernStatus, villageStatus,
+  normalizeLocation, clampConfig, createState, progress, murderStatus, tavernStatus, villageStatus, killerPunished, JUSTICE_STATUSES,
   activeCharacters, isPresent, presentIds, skillChance, turnRolls, addXp,
   validateBoot, fallbackBoot, applyBoot, applyTurn, publicView, detectiveBoard, defaultSuggestions, defaultExtras
 };
