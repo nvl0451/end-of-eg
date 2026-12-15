@@ -1,0 +1,12 @@
+# secrets & local state
+.env
+.env.*
+!.env.example
+examples/elderglen/.env.local
+.DS_Store
+
+# tooling
+node_modules/
+*.log
+/out/
+/tmp/

@@ -1,0 +1,662 @@
+From 83e034fbef5d683472269b57b6df84a4abfcd3ea Mon Sep 17 00:00:00 2001
+From: andrew k <neoevil25@gmail.com>
+Date: Tue, 15 Dec 2026 06:15:44 +0500
+Subject: [PATCH 3/3] Perf: specialized patterned resolve, depth-packed owner
+ map, point sprites and upscale
+
+---
+ docs/browser-renderer.md |  27 ++++++--
+ src/webgl/pipeline.mjs   |  14 ++--
+ src/webgl/renderer.mjs   | 131 ++++++++++++++++++++++++++++++++-----
+ src/webgl/shaders.mjs    | 138 ++++++++++++++++++++++++++++++++++-----
+ 4 files changed, 263 insertions(+), 47 deletions(-)
+
+diff --git a/docs/browser-renderer.md b/docs/browser-renderer.md
+index 1e7b2ec5..37f4bb82 100644
+--- a/docs/browser-renderer.md
++++ b/docs/browser-renderer.md
+@@ -80,9 +80,14 @@ sorted path automatically. Each splat quad is also bounded to the ellipse
+ where the fragment shader can still draw (weight 0.38 for crisp solids, 0.5 in
+ opaque mode, 0.004 otherwise) instead of always spanning 3 sigma.
+ 
+-Opaque frames with per-pixel materials (`look.pixel` + `world.pix`) write the
+-owner map into the geometry pass's third attachment and skip the separate owner
+-pass entirely. CPU culling runs before the opaque draw: behind-camera,
++Opaque frames with per-pixel materials (`look.pixel` + `world.pix`) pack the
++solid-splat owner code into the geometry pass's depth attachment (green, blue
++and alpha bytes alongside the quantized depth in red) and skip the separate
++owner pass and its third geometry attachment. The patterned pixel resolve reads
++that attachment directly, decodes out-of-range background/surface codes as no
++owner, specializes away unused pattern kinds and look features for the world,
++and uses the compiled palette lookup table for nearest-colour matching. CPU
++culling runs before the opaque draw: behind-camera,
+ off-screen, hidden (`y < -30`), negligible-alpha and subpixel splats are
+ rejected, and the visible index buffer / order is cached while the view and
+ splat data are unchanged. Frame controls: `cull: false` disables it,
+@@ -90,7 +95,14 @@ splat data are unchanged. Frame controls: `cull: false` disables it,
+ `supportRadius` (sigma, default 3) tune the thresholds. `patterned: false`
+ forces the non-patterned resolve for profiling, `edges: false` skips edge
+ sprites, `lightShape: false` uses the 3×3 light neighbourhood, and
+-`spriteSurfaces: false` skips painted surface faces.
++`spriteSurfaces: false` skips painted surface faces. `points: false` forces the
++instanced quad splat path; the default opaque path draws one `GL_POINTS`
++sprite per visible splat when the device supports point sizes of at least 64
++px. Worlds made only of static kind-0 dabs without bones, lamps, growth or
++other dynamic features compile a smaller vertex shader with those code paths
++removed. `frame.outputWidth`/`frame.outputHeight` let a frame render the scene
++internally at `width`×`height` and nearest-upscale it to the canvas drawing
++buffer; omit them to keep the canvas at the frame size.
+ 
+ Frame profiling is opt-in: pass `profile: true` and an `onProfile(report)`
+ callback to receive `splats`, `visibleSplats`, `submittedSplats`,
+@@ -100,8 +112,9 @@ callback to receive `splats`, `visibleSplats`, `submittedSplats`,
+ asynchronous disjoint-discarded queries and never blocks the CPU. The WebGL
+ context requests `antialias: false`, `alpha: false`, `depth: true`,
+ `stencil: false`, `preserveDrawingBuffer: false` and
+-`powerPreference: 'high-performance'`; canvas dimensions are always the
+-explicit frame `width`/`height` (never devicePixelRatio).
++`powerPreference: 'high-performance'`; canvas dimensions are the explicit
++`outputWidth`/`outputHeight` (defaulting to the frame `width`/`height`, never
++devicePixelRatio).
+ 
+ | Frame control | Effect |
+ | --- | --- |
+@@ -115,6 +128,8 @@ explicit frame `width`/`height` (never devicePixelRatio).
+ | `opaque` | Sort-free, depth-tested, unblended raster for solid hard-cut worlds. Falls back to the sorted path when a frame needs blending or ordered layers. |
+ | `cull`, `minProjectedRadius`, `minAlpha`, `supportRadius` | CPU frustum/opacity/subpixel culling thresholds for the opaque path and the advertised Gaussian support radius (sigma). |
+ | `patterned`, `edges`, `lightShape`, `spriteSurfaces` | Independent feature switches for profiling: per-pixel material patterns, edge sprites, 7×7 light shaper, painted surface faces. |
++| `points` | Draw opaque splats as `GL_POINTS` sprites (default) or instanced quads (`false`). |
++| `outputWidth`, `outputHeight` | Canvas drawing-buffer size when the scene is rendered at a different `width`/`height` and nearest-upscaled to it. |
+ | `profile`, `onProfile` | Opt-in frame report: splat counts, sort/cull/upload/CPU timings, draw calls and asynchronous GPU timer results. |
+ | `paletteRemap` | Override a world's [palette remap](pixel-look.md#palette-remaps), or pass `false` to disable it. |
+ | `colorCurves` | Override a world's [scene color curves](pixel-look.md#color-ramps-and-channel-curves), or pass `false` to disable them. |
+diff --git a/src/webgl/pipeline.mjs b/src/webgl/pipeline.mjs
+index caf9b675..e7ec67e8 100644
+--- a/src/webgl/pipeline.mjs
++++ b/src/webgl/pipeline.mjs
+@@ -17,6 +17,7 @@ export function createSplatPipeline(gl, { ascii, specialize = true, sampleCovera
+     let plain, plainUnavailable = false, subset, shared, projection;
+     let disposed = false;
+     let orderCapacity = 0, orderCount = 0, hasReferences = false;
++    let points = false;
+     const vao = resources.allocate('VertexArray');
+     gl.bindVertexArray(vao);
+     const cornerBuffer = resources.allocate('Buffer');
+@@ -71,7 +72,7 @@ export function createSplatPipeline(gl, { ascii, specialize = true, sampleCovera
+       programFor(features) {
+         check();
+         if (features?.water || features?.portal || features?.instances || features?.contributions ||
+-            features?.marks || features?.engraving || features?.footprints || features?.masked || features?.layeredGlass || features?.materialStyles || features?.environment || features?.relighting || features?.optical || features?.cutaway || features?.spriteReconstruction || features?.facingColors || features?.splatPaint || features?.depthMeshProxy || features?.gaussianProxy || features?.coverageVote || features?.coverageFilter || features?.gaussianMaterials || features?.surfaceOrder || features?.gaussianFilter || features?.pbr || features?.gaussianDegree !== undefined || features?.opaqueOwner) {
++            features?.marks || features?.engraving || features?.footprints || features?.masked || features?.layeredGlass || features?.materialStyles || features?.environment || features?.relighting || features?.optical || features?.cutaway || features?.spriteReconstruction || features?.facingColors || features?.splatPaint || features?.depthMeshProxy || features?.gaussianProxy || features?.coverageVote || features?.coverageFilter || features?.gaussianMaterials || features?.surfaceOrder || features?.gaussianFilter || features?.pbr || features?.gaussianDegree !== undefined || features?.ownerInDepth || features?.staticSplats || features?.pointMode) {
+           const footprints = Boolean(features.footprints),engraving=Boolean(features.engraving);
+           const water = Boolean(features.water), portal = Boolean(features.portal);
+           const airPockets = Boolean(features.airPockets), layered = Boolean(features.layered), atlas = Boolean(features.atlas);
+@@ -84,16 +85,18 @@ export function createSplatPipeline(gl, { ascii, specialize = true, sampleCovera
+             64 * contributions + 128 * masked + 256 * textured + 512 * layeredGlass + 1024 * materialStyles +
+             2048 * environment + 4096 * relighting + 8192 * optical + 16384 * Boolean(features.cutaway)+32768*emitterFog+65536*footprints+131072*engraving + 262144*Boolean(features.spriteReconstruction) + 524288*Boolean(features.facingColors) +
+             1048576 * ((features.gaussianDegree ?? -1) + 1) + 8388608 * Boolean(features.splatPaint) + 16777216 * Boolean(features.gaussianProxy) + 33554432 * Boolean(features.coverageVote) + 67108864 * Boolean(features.gaussianMaterials) + 134217728 * Boolean(features.surfaceOrder) + 268435456 * Boolean(features.depthMeshProxy) + 536870912 * Boolean(features.marks) + 1073741824 * Boolean(features.coverageFilter) + 2147483648 * Boolean(features.gaussianFilter) + 4294967296 * Boolean(features.pbr) +
+-            8589934592 * Boolean(features.pbrSpecularSampling) + 17179869184 * Boolean(features.pbrBands) + 34359738368 * Boolean(features.opaqueOwner);
++            8589934592 * Boolean(features.pbrSpecularSampling) + 17179869184 * Boolean(features.pbrBands) + 34359738368 * Boolean(features.ownerInDepth) + 68719476736 * Boolean(features.staticSplats) + 137438953472 * Boolean(features.pointMode);
+           if (!variants.has(key)) {
+             const shader = splatShaderSources(ascii, sampleCoverage, { water, airPockets, layered, atlas, portal, instances,
+               pbr: features.pbr ? (features.pbrSpecularSampling ? '#define INK_PBR_FOOTPRINT\n' : '') +
+                 (features.pbrBands ? '#define INK_PBR_BANDS\n' : '')+pbrGLSL : undefined,
+-              contributions, masked, textured, layeredGlass, coverageRules, materialStyles, environment,emitterFog, relighting, optical, stableDetail, airflow, footprints, footprintGLSL, screenPrintGLSL, engraving, marks:features.marks, opaqueOwner:features.opaqueOwner, facingColors:features.facingColors, gaussianDegree: features.gaussianDegree, splatPaint: features.splatPaint, gaussianProxy:features.gaussianProxy, depthMeshProxy:features.depthMeshProxy, gaussianMaterials:features.gaussianMaterials, gaussianFilter:features.gaussianFilter, surfaceOrder:features.surfaceOrder, coverageVote: features.coverageVote, coverageFilter:features.coverageFilter, spriteReconstruction:features.spriteReconstruction ? spriteReconstructionGLSL : undefined, cutaway:features.cutaway ? cutaway : undefined });
+-            variants.set(key, resources.program(shader.vertex, shader.fragment));
++              contributions, masked, textured, layeredGlass, coverageRules, materialStyles, environment,emitterFog, relighting, optical, stableDetail, airflow, footprints, footprintGLSL, screenPrintGLSL, engraving, marks:features.marks, ownerInDepth:features.ownerInDepth, staticSplats:features.staticSplats, pointMode:features.pointMode, facingColors:features.facingColors, gaussianDegree: features.gaussianDegree, splatPaint: features.splatPaint, gaussianProxy:features.gaussianProxy, depthMeshProxy:features.depthMeshProxy, gaussianMaterials:features.gaussianMaterials, gaussianFilter:features.gaussianFilter, surfaceOrder:features.surfaceOrder, coverageVote: features.coverageVote, coverageFilter:features.coverageFilter, spriteReconstruction:features.spriteReconstruction ? spriteReconstructionGLSL : undefined, cutaway:features.cutaway ? cutaway : undefined });
++            const vp = resources.program(shader.vertex, shader.fragment); variants.set(key, vp);
+           }
++          points = Boolean(features.pointMode);
+           return variants.get(key);
+         }
++        points = false;
+         if (features?.sharedContours && !ascii) {
+           if (shared === undefined) {
+             try {
+@@ -149,7 +152,8 @@ export function createSplatPipeline(gl, { ascii, specialize = true, sampleCovera
+           throw new RangeError('Invalid splat draw count');
+         if (!count) return;
+         gl.bindVertexArray(geometry);
+-        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
++        if (points) gl.drawArraysInstanced(gl.POINTS, 0, 1, count);
++        else gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
+       },
+       get count() { return orderCount; },
+       projectContours() {
+diff --git a/src/webgl/renderer.mjs b/src/webgl/renderer.mjs
+index a901224a..30e0a3d4 100644
+--- a/src/webgl/renderer.mjs
++++ b/src/webgl/renderer.mjs
+@@ -131,6 +131,8 @@ function createBackend(gl, toolkit, { specialize, reuseOrder, simpleOnly, opaque
+     }
+   } catch { /* draw counting is optional */ }
+   const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
++  const pointSizeRange = gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE);
++  const maxPointSize = Number(pointSizeRange?.[1] ?? pointSizeRange ?? 1);
+   const resources = createResources(gl);
+   const sampleCoverage = toolkit.KIT?.procedural?.sampleCoverage;
+   const coverageRules = toolkit.ContributionRules ?? toolkit.KIT?.procedural?.contributionRules;
+@@ -181,7 +183,11 @@ function createBackend(gl, toolkit, { specialize, reuseOrder, simpleOnly, opaque
+     const materialControls=createMaterialControls(gl,resources,targets,maxSize,toolkit);
+     const skyPrograms = new Map();
+     const dryGeometry = target(2), dryContours = target(2), plainOwner = target(), key = target(1, { integer: true });
+-    let opaqueOwnerGeometry;
++    let upscaleTarget, upscaleProgram;
++    const UPSCALE_FS = `#version 300 es
++precision highp float;
++uniform sampler2D u_src; uniform vec2 u_srcSize, u_outSize; out vec4 o;
++void main(){ ivec2 p = ivec2(floor(gl_FragCoord.xy * u_srcSize / u_outSize)); o = vec4(texelFetch(u_src, clamp(p, ivec2(0), ivec2(u_srcSize) - 1), 0).rgb, 1.0); }`;
+     const wetVariants = new Map(), filteredTargets = new Map();
+     let halfColor;
+     let graphOwnership, normalOwner, wetGeometry, wetContours, waterTexture, packedWater, maskOwner, glassBoundary, dryGlassGeometry, wetGlassGeometry;
+@@ -241,6 +247,41 @@ function createBackend(gl, toolkit, { specialize, reuseOrder, simpleOnly, opaque
+       };
+     }
+     let post, simpleUnavailable = false, keyProgram, copy, spriteProgram, spriteEnvProgram, spriteLayer, spriteTable, anchors;
++    const patternedSourceCache = new Map();
++    let patternedKeyPrograms, patternedResolvePrograms;
++    let staticScan = null;
++    function canStaticSplats(world, frame, opaque, patterned, bodyCount, waterScene, layeredGlass, marks, engraving, section, meshLayers, spriteRows, spriteMask, emitterFrame) {
++      if (!opaque || !patterned || waterScene || layeredGlass || marks || engraving || section || meshLayers?.length || spriteRows?.length || spriteMask || emitterFrame) return false;
++      if (frame.portal !== undefined || frame.fade !== undefined || frame.cutaway !== undefined) return false;
++      if (world.anim?.bones?.length || world.anim?.lamps?.length || world.moving?.length || world.grow) return false;
++      if (staticScan && staticScan.data === world.data && staticScan.count === world.count) return staticScan.ok;
++      let ok = true;
++      const data = world.data, count = world.count;
++      for (let i = 0, o = 11; i < count; i++, o += 16) {
++        const kraw = Math.round(data[o]);
++        if ((kraw % 16) !== 0 || (kraw & 512) || (kraw & 1024) || (kraw & 2048)) { ok = false; break; }
++      }
++      staticScan = { data, count, ok };
++      return ok;
++    }
++    let glassScan = null;
++    function hasGlassSplats(world) {
++      if (glassScan && glassScan.data === world.data && glassScan.count === world.count) return glassScan.has;
++      let has = false;
++      for (let i = 0, o = 11; i < world.count; i++, o += 16) if (Math.round(world.data[o]) & 256) { has = true; break; }
++      if (world.opticalSplats) has = true;
++      glassScan = { data: world.data, count: world.count, has };
++      return has;
++    }
++    function patternedSources(key, options) {
++      let cached = patternedSourceCache.get(key);
++      if (!cached) {
++        cached = pixelSources({ patternMask: options.mask, outlineFeatures: options.outlineFeatures, glassSplats: options.glassSplats, aoLook: options.aoLook, toneLook: options.toneLook, ownerInDepth: options.ownerInDepth, usePaletteLookup: options.usePaletteLookup });
++        if (options.usePaletteLookup) cached.POST_FS = cached.POST_FS.replace('#version 300 es', '#version 300 es\n#define INK_PALETTE_LOOKUP');
++        patternedSourceCache.set(key, cached);
++      }
++      return cached;
++    }
+     let lastWorld, lastData, lastCount, lastOutput, lastDetail, lastEnvironment, lastStaged, lastDiffuseRamps, fineValues, materials, anchorCount = 0;
+     let packed = empty, historyValid = false, previousVP, previousPalette, previousDetailRanges, previousSection, lastQualityKey;
+     let toneKey, tone, uploadedTone, sorted, instanceDraw, expandInstances, lastInstances;
+@@ -804,7 +845,6 @@ function createBackend(gl, toolkit, { specialize, reuseOrder, simpleOnly, opaque
+         gl.depthFunc(gl.LEQUAL);
+         gl.depthMask(true);
+         gl.colorMask(true, true, true, true);
+-        if (options.u_opaqueOwner) gl.clearBufferfv(gl.COLOR, 2, zero);
+         gl.clearBufferfv(gl.DEPTH, 0, [1]);
+       }
+       const surfaces = options.surfaces, previews = options.scaleSurfaces, spriteRows = options.spriteRows;
+@@ -1385,9 +1425,11 @@ function createBackend(gl, toolkit, { specialize, reuseOrder, simpleOnly, opaque
+       if (rw > maxSize || rh > maxSize ||
+           rw > viewportLimit[0] || rh > viewportLimit[1])
+         throw new RangeError('Ink Studio frame exceeds the WebGL viewport or texture size limit');
++      const outWidth = frame.outputWidth ?? width, outHeight = frame.outputHeight ?? height;
++      const upscaling = !output && (outWidth !== width || outHeight !== height);
+       if (!output) {
+-        if (gl.canvas.width !== width) gl.canvas.width = width;
+-        if (gl.canvas.height !== height) gl.canvas.height = height;
++        if (gl.canvas.width !== outWidth) gl.canvas.width = outWidth;
++        if (gl.canvas.height !== outHeight) gl.canvas.height = outHeight;
+       }
+       const resized = width !== finished.width || height !== finished.height;
+       if (isNew || qualityKey !== lastQualityKey || resized || output !== lastOutput || detail !== lastDetail || !damping || waterScene !== lastWater ||
+@@ -1746,12 +1788,9 @@ function createBackend(gl, toolkit, { specialize, reuseOrder, simpleOnly, opaque
+           !wantsEmitters && !wantsRelight && !wantsShot && !opticalMaterials && !materialPalette && !pbr && !(meshLayers.length || brickLayers.length || decals?.length || spriteMask || spriteRows?.length || emitterFrame?.display || world.scalePreviews)) {
+         mrtOwner = !(meshLayers.length || brickLayers.length || decals?.length || spriteMask || spriteRows?.length || emitterFrame?.display);
+       }
+-      if (mrtOwner) {
+-        opaqueOwnerGeometry ??= target(3);
+-        geometry = opaqueOwnerGeometry;
+-        geometry.resize(rw, rh);
+-        drawOwnership = false;
+-      }
++      if (mrtOwner) drawOwnership = false;
++      const staticSplats = canStaticSplats(world, frame, opaque, patterned, null, waterScene, layeredGlass, marks, engraving, section, meshLayers, spriteRows, spriteMask, emitterFrame);
++      const pointMode = opaque && mrtOwner && frame.points !== false && maxPointSize >= 64;
+       orderFor(world, frame, camera, time, isNew, plan, width, height, scale, tolerance, histories, source, rainClocks, rainWind,
+         selection, spriteMask, curvePlan?.rows, !plan && !engraved && !localOrder && geometryData === world.data ? geometryData : undefined, opaque);
+       if (patterned) {
+@@ -1778,6 +1817,14 @@ function createBackend(gl, toolkit, { specialize, reuseOrder, simpleOnly, opaque
+         } else pattern.bind();
+       }
+ 
++      let patternMask = 0, patternSpecial = false, lookKey = '', lookOptions = null;
++      if (patterned) {
++        const kinds = materials?.gpu?.kinds;
++        if (kinds) {
++          for (let i = 0; i < kinds.length; i++) { const kind = Math.round(kinds[i]); if (kind > 0 && kind <= 10) patternMask |= 1 << kind; }
++          patternSpecial = true;
++        }
++      }
+       const { colorGrade } = paletteFrame;
+       let grade = null;
+       if (needsGrade) {
+@@ -1785,6 +1832,24 @@ function createBackend(gl, toolkit, { specialize, reuseOrder, simpleOnly, opaque
+         for (let i = 0, n = Math.min(palCount * 3, paletteFrame.grade.length); i < n; i++)
+           grade[i] = paletteFrame.grade[i];
+       }
++      if (patternSpecial) {
++        const pixelOutlineLook = look.outline === true ? {} : look.outline;
++        const linesLook = outline && look.lines;
++        const edgeLook = outline && (world.outline?.edge ?? 0) > 0;
++        const outlineFeatures = !!(pixelOutlineLook || linesLook || edgeLook);
++        const glassSplats = hasGlassSplats(world);
++        const aoLook = !!(world.ao && (world.ao.k ?? 0.5) > 0);
++        const toneLook = !!(frameTone || grade || (raw ? false : frame.tone ?? look.tone));
++        const usePaletteLookup = !!(paletteLookup && palCount >= paletteLookup.minColors);
++        lookOptions = { mask: patternMask, outlineFeatures, glassSplats, aoLook, toneLook, ownerInDepth: mrtOwner, usePaletteLookup };
++        lookKey = [patternMask, +outlineFeatures, +glassSplats, +aoLook, +toneLook, +mrtOwner, +usePaletteLookup].join('|');
++        if (usePaletteLookup) {
++          const stable = lookupColors?.length === palCount && lookupColors.every((c, i) => c === world.pal[i]);
++          if (!stable) { lookupColors = world.pal.slice(0, palCount); lookupTable = null; }
++          bindPaletteLookup ??= paletteLookup.webgl(gl, resources.allocate('Texture'), paletteLookupUnit);
++          bindPaletteLookup(lookupTable ??= paletteLookup.compile(lookupColors));
++        }
++      }
+       if (masked) bindMaskSites(world,dirty);
+       if (constraints?.textured) textureUnit(14,maskTexture);
+       if (constraints && (coverage || masked)) {
+@@ -1856,7 +1921,7 @@ function createBackend(gl, toolkit, { specialize, reuseOrder, simpleOnly, opaque
+         water: !!wet, airPockets: wet?.airPockets, layered: wet?.layered, atlas: wet?.atlas, portal: plane !== zero || !!cover,
+         gaussianDegree: gaussianUniforms ? harmonics.degree : undefined, gaussianFilter:!!gaussianProfile, splatPaint: !!splatPaint, gaussianProxy:!!proxy, depthMeshProxy:!!depthProxy, gaussianMaterials:!!gaussianMaterial, coverageVote:!!vote, coverageFilter:!!filterBuffers?.centerMatte, surfaceOrder:!!ordering,
+         instances: !!plan, contributions:coverage && !!constraints, masked, textured:constraints?.textured, layeredGlass,
+-        engraving:engraved, marks:!!marks, footprints, materialStyles, opaqueOwner:mrtOwner, facingColors:facing && facingAPI, environment:env?.media,emitterFog:!!env?.lit, relighting, optical:opticalMaterials, cutaway:!!section, spriteReconstruction:!!spriteMask
++        engraving:engraved, marks:!!marks, footprints, materialStyles, ownerInDepth:mrtOwner, staticSplats, pointMode, facingColors:facing && facingAPI, environment:env?.media,emitterFog:!!env?.lit, relighting, optical:opticalMaterials, cutaway:!!section, spriteReconstruction:!!spriteMask
+       });
+       shader.bindFilterRows = filterBuffers?.centerMatte ? filterBuffers.bindRows : undefined;
+       shader.footprints=footprints;
+@@ -1894,6 +1959,7 @@ function createBackend(gl, toolkit, { specialize, reuseOrder, simpleOnly, opaque
+         ] }),
+         u_preserveSceneY: !!world.gltfParts, u_crisp: +!raw, u_splatCoverage: splatCoverage, u_dilate: raw ? 0.3 : 0.15, u_near: camera.clipNear,
+         u_support: Math.max(1, Number(frame.supportRadius ?? 3) || 3),
++        ...(pointMode ? { u_pointMax: maxPointSize } : {}),
+         u_paintMarker: paint?.marker ?? 0, u_afterimageStart: trailStart,
+         ...footprintUniforms,...engravingUniforms,...marks?.uniforms,
+         u_screenPrintOn:frame.screenPrint!==false,
+@@ -1930,7 +1996,7 @@ function createBackend(gl, toolkit, { specialize, reuseOrder, simpleOnly, opaque
+           indices, surfaceFrame: { ...surfaceFrame, lighting: undefined } });
+         textureUnit(13,glassBoundary.textures[0]);
+       }
+-      drawGeometry(shader, geometry, rw, rh, { u_idx: 0, u_snap: +(!raw && !colored), u_hard: opaque ? 1 : 0, u_opaqueOwner: mrtOwner,
++      drawGeometry(shader, geometry, rw, rh, { u_idx: 0, u_snap: +(!raw && !colored), u_hard: opaque ? 1 : 0,
+         contourStage: shader.sharedContours && 2,
+         u_materialGridScale: samples, background, tangent, proxy, lookGrid:coverage&&[width,height],layeredGlass,surfaces,scaleSurfaces,spriteRows,spriteGrid:[width/rw,height/rh],surfaceFrame }, water, wet, env);
+       if (colored)
+@@ -2100,7 +2166,7 @@ function createBackend(gl, toolkit, { specialize, reuseOrder, simpleOnly, opaque
+       textureUnit(2, geometry.textures[1]);
+       textureUnit(5, paintOnPatterns ? paintOverlay.textures[0] : contours.textures[0]);
+       textureUnit(6, paintOnPatterns ? paintOverlay.textures[1] : contours.textures[1]);
+-      textureUnit(9, mrtOwner ? geometry.textures[2] : owner.textures[0]);
++      textureUnit(9, owner.textures[0]);
+       const pixelOutline = look.outline === true ? {} : look.outline;
+       const mat = materials?.gpu;
+       const patternedUniforms = patterned ? {
+@@ -2113,10 +2179,15 @@ function createBackend(gl, toolkit, { specialize, reuseOrder, simpleOnly, opaque
+         u_patK4: mat.kinds, u_patP: mat.params, u_rmp4: mat.ramps, u_rmpN4: mat.lens, u_detail: world.detail || 12
+       } : {};
+       if (patterned) {
+-        keyProgram ??= program(sources.KEY_FS);
++        let keyProg = keyProgram;
++        if (patternSpecial) {
++          patternedKeyPrograms ??= new Map();
++          keyProg = patternedKeyPrograms.get(lookKey);
++          if (!keyProg) { keyProg = program(patternedSources(lookKey, lookOptions).KEY_FS); patternedKeyPrograms.set(lookKey, keyProg); }
++        } else keyProgram ??= program(sources.KEY_FS);
+         textureUnit(15, null);
+         pattern.bind();
+-        fullscreen(keyProgram, key.framebuffer, width, height, { u_pixOn: 1, ...patternedUniforms });
++        fullscreen(keyProg, key.framebuffer, width, height, { u_pixOn: 1, ...patternedUniforms });
+       }
+       textureUnit(15, key.textures[0]);
+       const sprites = patterned && anchorCount > 0 && frame.edges !== false;
+@@ -2141,7 +2212,8 @@ function createBackend(gl, toolkit, { specialize, reuseOrder, simpleOnly, opaque
+         artPixelFinish ??= createArtPixelFinish(gl, { target, textureUnit, fullscreen, copy });
+         artPixelFinish.buffer.resize(width, height);
+       }
+-      const presentation = finishArt ? artPixelFinish.buffer.framebuffer : output;
++      if (upscaling) { upscaleTarget ??= target(); upscaleTarget.resize(width, height); }
++      const presentation = finishArt ? artPixelFinish.buffer.framebuffer : upscaling ? upscaleTarget.framebuffer : output;
+       const destination = damping ? finished.framebuffer : presentation;
+       if (scopedCleanup) {
+         if (uploadedDetailFlags !== detail.flags) {
+@@ -2176,7 +2248,11 @@ function createBackend(gl, toolkit, { specialize, reuseOrder, simpleOnly, opaque
+           if (masked) textureUnit(7, owner.textures[1]);
+         }
+       } else if (wet) resolve = wet.post ??= program(wet.sources.POST_FS);
+-      else {
++      else if (patterned && patternSpecial) {
++        patternedResolvePrograms ??= new Map();
++        resolve = patternedResolvePrograms.get(lookKey);
++        if (!resolve) { resolve = program(patternedSources(lookKey, lookOptions).POST_FS); patternedResolvePrograms.set(lookKey, resolve); }
++      } else {
+         const needsFull = patterned || glass || world.ao || frameTone || grade;
+         resolve = colored && lookupResolve(needsFull, world.pal, palCount) || resolveProgram(needsFull);
+       }
+@@ -2204,7 +2280,7 @@ function createBackend(gl, toolkit, { specialize, reuseOrder, simpleOnly, opaque
+           u_constraintMap: constraintMap, u_constraintMask: maskAt, u_constraintLab: constraintLab, u_constraintPairs: constraintPairs,u_constraintAnchor:constraintAnchor,u_maskOwner: 7 } : {}),
+         ...(markOutput && {...marks.uniforms,u_markWorld:25,u_markRest:30}),
+         u_scene: 1, u_depth: 2, u_crispScene: 5, u_crispDepth: 6, u_keyTex: 15,
+-        ...(resolve.u.u_pixelPaletteLookup && { u_pixelPaletteLookup: paletteLookupUnit, u_usePixelPaletteLookup: true }),
++        ...((resolve.u.u_pixelPaletteLookup || (patternSpecial && lookOptions?.usePaletteLookup)) && { u_pixelPaletteLookup: paletteLookupUnit, u_usePixelPaletteLookup: true }),
+         u_pixOn: +patterned, u_keyOn: +patterned, u_sprOn: +sprites,
+         u_paintOn: paintOnPatterns,
+         ...(styledPattern && { u_materialStyles: 16 }),
+@@ -2332,6 +2408,17 @@ function createBackend(gl, toolkit, { specialize, reuseOrder, simpleOnly, opaque
+           drawCels(output);
+         }
+       } else drawCels(output);
++      if (upscaling) {
++        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
++        gl.viewport(0, 0, outWidth, outHeight);
++        gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.colorMask(true, true, true, true); gl.depthMask(false);
++        upscaleProgram ??= program(UPSCALE_FS);
++        gl.bindVertexArray(emptyVao);
++        gl.useProgram(upscaleProgram.p);
++        upscaleProgram.set({ u_src: 0, u_srcSize: [width, height], u_outSize: [outWidth, outHeight] });
++        textureUnit(0, upscaleTarget.textures[0]);
++        gl.drawArrays(gl.TRIANGLES, 0, 3);
++      }
+       gl.activeTexture(gl.TEXTURE0);
+       lastWorld = worldIdentity;
+       lastInstances = group;
+@@ -2358,6 +2445,12 @@ function createBackend(gl, toolkit, { specialize, reuseOrder, simpleOnly, opaque
+         countDrawCalls = false;
+         profile.opaque = opaque;
+         profile.mode = opaque ? 'opaque' : (localOrder ? 'local' : 'sorted');
++        profile.staticSplats = typeof staticSplats === 'boolean' ? staticSplats : false;
++        profile.ownerInDepth = !!mrtOwner;
++        profile.patternSpecial = !!patternSpecial;
++        profile.renderSize = [width, height];
++        profile.pointMode = typeof pointMode === 'boolean' ? pointMode : false;
++        profile.maxPointSize = maxPointSize;
+         profile.splats = world.count;
+         profile.visibleSplats = pipeline.count;
+         profile.submittedSplats = pipeline.count;
+@@ -2687,6 +2780,8 @@ export function createRenderer(canvas, { toolkit, specialize = true, reuseOrder
+         throw new TypeError('Draw target must match the frame size and use the renderer WebGL context');
+       if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1)
+         throw new RangeError('Ink Studio frame width and height must be positive integers');
++      for (const key of ['outputWidth', 'outputHeight']) if (frame[key] !== undefined && (!Number.isSafeInteger(frame[key]) || frame[key] < 1))
++        throw new RangeError('Ink Studio frame ' + key + ' must be a positive integer');
+       backend ??= createBackend(gl, toolkit, backendOptions);
+       let captures, effectPixel;
+       const settings = frame.renderGraphCapture === undefined && frame.effectPixel === undefined ? frame : {
+diff --git a/src/webgl/shaders.mjs b/src/webgl/shaders.mjs
+index 12d6579d..1ffff1fc 100644
+--- a/src/webgl/shaders.mjs
++++ b/src/webgl/shaders.mjs
+@@ -35,10 +35,29 @@ uniform highp sampler2D u_relight;
+ vec4 relightAt(int row) { return texelFetch(u_relight, ivec2(row & 511, row >> 9), 0); }
+ `;
+ 
++// Static-scene vertex specialization: drop eco, motion-kind, portal, lid, reveal, season, shadow, blow, cut and lamp
++// paths for worlds whose splats are all still kind-0 dabs with no bones, lamps or growth.
++function specializeStaticVertex(source) {
++  const cut = (text, startMarker, endMarker, keepEnd = true) => {
++    const a = text.indexOf(startMarker);
++    if (a < 0) return text;
++    const b = text.indexOf(endMarker, a + startMarker.length);
++    if (b < 0) return text;
++    return text.slice(0, a) + (keepEnd ? text.slice(b) : text.slice(b + endMarker.length));
++  };
++  source = cut(source, '  if (u_ecoOn > 0.5 && stat && !pv && abs(t0.x) < 80.0', '  bool fabric = (kraw & 6144) == 4096;');
++  source = cut(source, '  if (kind == 1) { alpha *= 0.62', '  if ((flags & 2) != 0 && (kind == 1');
++  source = cut(source, '  if ((flags & 2) != 0 && (kind == 1', '  if ((flags & 32) != 0) {');
++  source = cut(source, '  if ((flags & 32) != 0) {', '  // The portal is not a picture.');
++  source = cut(source, '  // The portal is not a picture.', '  cov *= sc * sc;');
++  source = cut(source, '  if (u_lampN > 0 && (flags & 22) == 0 && alpha >= 1.0) {', '  bool plain = color == color0');
++  return source;
++}
++
+ export function splatShaderSources(ascii, sampleCoverage, {
+   water = false, airPockets = false, layered = false, atlas = false, portal = false, instances = false,
+   contributions = false, masked = false, textured = false, layeredGlass = false, coverageRules, materialStyles = false,
+-  environment = false, emitterFog=false, relighting = false, optical = false, stableDetail, cutaway, airflow, footprints = false, footprintGLSL, engraving=false, marks=false, screenPrintGLSL, spriteReconstruction, opaqueOwner = false, facingColors = false, gaussianDegree, splatPaint = false, gaussianProxy = false, coverageVote = false, coverageFilter = false, gaussianMaterials = false, surfaceOrder = false, depthMeshProxy = false, gaussianFilter = false, pbr, sharedContours = false
++  environment = false, emitterFog=false, relighting = false, optical = false, stableDetail, cutaway, airflow, footprints = false, footprintGLSL, engraving=false, marks=false, screenPrintGLSL, spriteReconstruction, ownerInDepth = false, staticSplats = false, pointMode = false, facingColors = false, gaussianDegree, splatPaint = false, gaussianProxy = false, coverageVote = false, coverageFilter = false, gaussianMaterials = false, surfaceOrder = false, depthMeshProxy = false, gaussianFilter = false, pbr, sharedContours = false
+ } = {}) {
+   if (footprints && typeof footprintGLSL !== 'string') throw new Error('Footprint shaders need SplatFootprints.glsl');
+   const coverageStride = coverageRules?.coverageStride ?? 4;
+@@ -56,7 +75,7 @@ export function splatShaderSources(ascii, sampleCoverage, {
+   const textMask = `
+   v_as = (flags & 128) != 0 ? 1.0 : 0.0; v_ast = v_as > 0.5 ? float(((kraw >> 12) & 1) | (((kraw >> 14) & 1) << 1)) : 0.0;
+   for (int i = 0; i < 4; i++) { if (i >= u_azn) break; vec4 z4 = u_az[i]; float zm = clamp(0.5 + (z4.w - distance(pos, z4.xyz)) / (2.0 * u_asoft), 0.0, 1.0); if (zm > v_as) { v_as = zm; v_ast = u_azst; } }`;
+-  const SPLAT_VS = `#version 300 es
++  let SPLAT_VS = `#version 300 es
+ precision highp float; precision highp int;
+ uniform highp sampler2D u_data;
+ ${facingColors ? facingColors.splatVertexGLSL : ''}
+@@ -104,6 +123,7 @@ layout(location=1) in int a_index;
+ ${instances ? 'layout(location=2) in int a_instance; uniform highp sampler2D u_instances;' : ''}
+ ${footprints ? 'uniform highp sampler2D u_footprintRows,u_footprintParams; flat out vec4 v_footprintMap; flat out vec2 v_footprintStyle, v_footprintZ; flat out vec4 v_footprintPlane;' : ''}
+ out vec2 v_d; out vec3 v_conic; out vec4 v_color; out float v_depth;
++${pointMode ? 'flat out float v_ptSize; uniform float u_pointMax;' : ''}
+ ${pbr ? 'uniform highp sampler2D u_pbrRows;uniform int u_pbrRowCount;flat out vec4 v_pbrRow,v_pbrPigment;flat out vec3 v_pbrCenter;flat out int v_pbrIndex;' : ''}
+ ${gaussianFilter ? `uniform vec4 u_gaussianFilter;
+ flat out vec4 v_gaussianX,v_gaussianY,v_gaussianZ;
+@@ -579,7 +599,7 @@ ${environment ? '  v_envAxial = -cam.z;' : ''}
+   }
+   vec2 extN = ext * 2.0 / u_viewport;
+   if (any(greaterThan(abs(ndc) - extN, vec2(1.0)))) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+-  v_d = a_corner * ext;
++  ${pointMode ? 'v_d = vec2(0.0); float ptSize = min(ceil(2.0 * max(ext.x, ext.y) + 0.5), u_pointMax); v_ptSize = ptSize;' : 'v_d = a_corner * ext;'}
+   ${hitColor}
+   if (${instances ? 'a_instance == 0 && ' : ''}u_fineOn > 0.5 && plain && color == colorF) {   // (a dab that has been recoloured since it was baked, by anything, is drawn plain)
+     ivec2 fq = ivec2((a_index & 511) * 3, row); vec4 f1 = texelFetch(u_fine, fq + ivec2(1, 0), 0), f2 = texelFetch(u_fine, fq + ivec2(2, 0), 0);
+@@ -600,7 +620,7 @@ ${environment ? '  v_envAxial = -cam.z;' : ''}
+   v_gl = (flags & 16) != 0 ? 1.0 : 0.0;   // glass
+   ${textMask}
+ 
+-${ascii ? ascii.vsMain : ''}  gl_Position = vec4(ndc + a_corner * extN, u_geometryDepth ? clip.z/clip.w : 0.0, 1.0);
++${ascii ? ascii.vsMain : ''}  ${pointMode ? `gl_Position = vec4(ndc, u_geometryDepth ? clip.z/clip.w : 0.0, 1.0); gl_PointSize = ptSize;` : 'gl_Position = vec4(ndc + a_corner * extN, u_geometryDepth ? clip.z/clip.w : 0.0, 1.0);'}
+ }`;
+   const SPLAT_FS = `#version 300 es
+ precision highp float; precision highp int;
+@@ -610,7 +630,8 @@ ${surfaceOrder ? surfaceOrderFragment : ''}
+ ${spriteReconstruction ? `flat in int v_spriteLod; uniform vec2 u_spriteLodGrid;
+ ${spriteReconstruction}` : ''}
+ ${footprints ? 'uniform highp sampler2D u_footprintAtlas; uniform float u_footprintColumns; flat in vec4 v_footprintMap; flat in vec2 v_footprintStyle, v_footprintZ; flat in vec4 v_footprintPlane;' : ''}
+-in vec2 v_d; in vec3 v_conic; in vec4 v_color; in float v_depth; flat in int v_coverage;
++${pointMode ? '' : 'in vec2 v_d; '}in vec3 v_conic; in vec4 v_color; in float v_depth; flat in int v_coverage;
++${pointMode ? 'flat in float v_ptSize;' : ''}
+ ${gaussianFilter ? 'uniform vec4 u_gaussianFilter; flat in vec4 v_gaussianX,v_gaussianY,v_gaussianZ; flat in float v_gaussianGain;' : ''}
+ ${stableDetail ? 'flat in float v_detailGeometry, v_detailTexture;' : ''}
+ ${portal ? 'flat in vec3 v_portalDepth; uniform vec4 u_splatPlane, u_portalCoverPlane;' : ''}
+@@ -697,7 +718,8 @@ ${gaussianFilter ? gaussianMath.glslArea : ''}
+ void main(){
+   ${surfaceOrder ? 'gl_FragDepth = gl_FragCoord.z;' : ''}
+   ${spriteReconstruction ? 'if(!spriteGeometry(v_spriteLod,gl_FragCoord.xy*u_spriteLodGrid))discard;' : ''}
+-${ascii ? ascii.fsMain : ''}  float power = -0.5 * (v_conic.x * v_d.x * v_d.x + v_conic.z * v_d.y * v_d.y) - v_conic.y * v_d.x * v_d.y;
++${ascii ? ascii.fsMain : ''}  ${pointMode ? 'vec2 v_d = vec2(gl_PointCoord.x * 2.0 - 1.0, 1.0 - gl_PointCoord.y * 2.0) * (v_ptSize * 0.5);' : ''}
++  float power = -0.5 * (v_conic.x * v_d.x * v_d.x + v_conic.z * v_d.y * v_d.y) - v_conic.y * v_d.x * v_d.y;
+   ${gaussianFilter ? `
+   bool areaSample = u_gaussianFilter.y == 4.0 && v_gaussianX.w > 0.0;
+   if (v_gaussianX.x>0.0 && u_gaussianFilter.y!=4.0) {
+@@ -943,7 +965,8 @@ ${gaussianMaterials ? gaussianMaterialCoverage : ''}
+   o_back = behind ? o : vec4(0.0);
+   o_through = pane.a > 0.0 && !behind ? vec4(0.0,0.0,0.0,a) : vec4(0.0);` : ''}
+   float a2 = ((v_color.a >= 1.0 ${gaussianProxy ? '|| proxyOwnsDepth' : ''}) || opaqueRaster) && v_depth >= 0.0 ? a : 0.0;   // only solid splats write depth (opaque thin splats are kept opaque)
+-  od = vec4(${gaussianProxy ? '(proxyOwnsDepth ? proxyDepth : '+(cutaway ? 'sectionDepth' : 'v_depth')+')' : cutaway ? 'sectionDepth' : 'v_depth'} * a2, v_gl * a * 0.5, v_lit * a2, a2);   // (green: how much glass lies over this pixel, in front of the last solid thing; a solid splat wipes it)
++  ${ownerInDepth ? `float ownerCode = v_ix + 1.0; if (ownerCode >= 65535.0) ownerCode += 1.0;
++  od = vec4(v_depth * a2, mod(ownerCode, 256.0) / 255.0, mod(floor(ownerCode / 256.0), 256.0) / 255.0, floor(ownerCode / 65536.0) / 255.0);` : `od = vec4(${gaussianProxy ? '(proxyOwnsDepth ? proxyDepth : '+(cutaway ? 'sectionDepth' : 'v_depth')+')' : cutaway ? 'sectionDepth' : 'v_depth'} * a2, v_gl * a * 0.5, v_lit * a2, a2);`}   // (green: how much glass lies over this pixel, in front of the last solid thing; a solid splat wipes it)
+   ${surfaceOrder ? `
+   if (u_surfacePeel) {
+     float axial;
+@@ -951,8 +974,9 @@ ${gaussianMaterials ? gaussianMaterialCoverage : ''}
+     od.r = clamp((axial - u_surfaceRange.x) / (u_surfaceRange.y - u_surfaceRange.x), 0.0, 1.0) * a2;
+     return;
+   }` : ''}
+-  ${opaqueOwner ? 'oa = vec4(mod(v_ix + 1.0, 256.0), mod(floor((v_ix + 1.0) / 256.0), 256.0), floor((v_ix + 1.0) / 65536.0), 255.0) / 255.0;' : `oa = ${water ? 'vec4(mark * a, a)' : 'vec4(v_as * a, v_ast * 0.25 * a, 0.0, a)'};`}
++  oa = ${water ? 'vec4(mark * a, a)' : 'vec4(v_as * a, v_ast * 0.25 * a, 0.0, a)'};
+ }`;
++  if (staticSplats) SPLAT_VS = specializeStaticVertex(SPLAT_VS);
+   return { vertex: SPLAT_VS, fragment: SPLAT_FS };
+ }
+ 
+@@ -1127,10 +1151,79 @@ bool constrainPalette(ivec2 p, vec3 inputColor, out vec3 color) {
+ }`;
+ }
+ 
++// Drop resolve code for look features this world does not use (no outlines/lines/edges, no glass splats, no AO, no tone).
++// Unconditional depth neighbour fetches are the main saving: the plain look no longer reads 12 extra depth texels per pixel.
++function specializePlainLook(source, { outlineFeatures = true, glassSplats = true, aoLook = true, toneLook = true, usePaletteLookup = false } = {}) {
++  const cut = (text, startMarker, endMarker, keepEnd = true) => {
++    const a = text.indexOf(startMarker);
++    if (a < 0) return text;
++    const b = text.indexOf(endMarker, a + startMarker.length);
++    if (b < 0) return text;
++    return text.slice(0, a) + (keepEnd ? text.slice(b) : text.slice(b + endMarker.length));
++  };
++  if (!outlineFeatures) {
++    source = cut(source, '  if (u_ol > 0.5 && !lineOff(r) && dc > -0.5) {', '  g_pixed = true;', true);
++    source = source.replace(/\n  float dl = texelFetch\(u_depth, clamp\(p - ivec2\(1, 0\)[^\n]*\n  float du = texelFetch\(u_depth, clamp\(p \+ ivec2\(0, 1\)[^\n]*/, '');
++  }
++  if (!glassSplats) source = cut(source, '  // glass bends what is behind it:', '  // where a diorama asks for it', true);
++  if (!aoLook) source = cut(source, '  // where a diorama asks for it', outlineFeatures ? '  // part lines (a diorama\'s look.lines)' : '  else {', true);
++  if (!outlineFeatures) {
++    source = cut(source, '  // part lines (a diorama\'s look.lines)', '  else {', true);
++    const pa = source.indexOf('vec3 plainAt('), pos = source.indexOf('\n  else {\n', pa);
++    if (pa >= 0 && pos >= 0) source = source.slice(0, pos) + '\n  {\n' + source.slice(pos + '\n  else {\n'.length);
++  }
++  if (!toneLook) source = source.replace(/\n\s*if \(u_toneOn > 0\.5\) return toneAt\(c, artPixel\);/g, '');
++  if (usePaletteLookup) {
++    const a = source.indexOf('  vec3 best = u_pal[0];');
++    const b = source.indexOf('  bool lit = texelFetch', a);
++    if (a >= 0 && b > a) source = source.slice(0, a) + '  int bi = pixelNearest(c, false);\n  vec3 best = u_pal[clamp(bi, 0, 63)];\n' + source.slice(b);
++  }
++  return source;
++}
++
++// Compile-time specialization of the per-pixel pattern cell branches: unused pattern kinds are dropped so the GLSL
++// compiler skips their code and register pressure (e.g. an interior using only masonry + planks).
++function specializePatternKinds(source, mask) {
++  const start = source.indexOf('Cell cellAtL(');
++  if (start < 0) return source;
++  const end = source.indexOf("/* a pattern's detail", start);
++  if (end < 0) return source;
++  const body = source.slice(start, end);
++  function blockEnd(from) {
++    let depth = 0, i = from, line = false, block = false, quote = '';
++    for (; i < body.length; i++) {
++      const c = body[i], n = body[i + 1];
++      if (line) { if (c === '\n') line = false; continue; }
++      if (block) { if (c === '*' && n === '/') { block = false; i++; } continue; }
++      if (quote) { if (c === '\\') { i++; continue; } if (c === quote) quote = ''; continue; }
++      if (c === '/' && n === '/') { line = true; i++; continue; }
++      if (c === '/' && n === '*') { block = true; i++; continue; }
++      if (c === '"' || c === "'") { quote = c; continue; }
++      if (c === '{') depth++;
++      else if (c === '}' && --depth === 0) return i;
++    }
++    return body.length - 1;
++  }
++  let out = '', last = 0, m;
++  const re = /(?:else\s+)?if\s*\(\s*kind\s*==\s*(\d+)\s*\)\s*\{/g;
++  while ((m = re.exec(body))) {
++    if (m.index < last) continue;
++    const kind = Number(m[1]), open = m.index + m[0].length - 1, close = blockEnd(open);
++    out += body.slice(last, m.index);
++    if (mask & (1 << kind)) out += body.slice(m.index, close + 1);
++    else out += (/^else/.test(m[0].trimStart()) ? 'else if (false) {}' : 'if (false) {}');
++    last = close + 1;
++    re.lastIndex = last;
++  }
++  out += body.slice(last);
++  return source.slice(0, start) + out + source.slice(end);
++}
++
+ export function pixelShaderSources(PixelLook, { water = false, airPockets = false, layered = false, atlas = false,
+   paletteConstraints = false, masked = false, contributions = false, layeredGlass = false, materialStyles = false,
+   environment = false, emitterFog=false, relighting = false, packedTone = false, cutaway, facingColors = false,
+-  protectGaps = false, marks = false, patternedResolve = true, coloredResolve = true, paintResolve = true } = {}) {
++  protectGaps = false, marks = false, patternedResolve = true, coloredResolve = true, paintResolve = true, patternMask = 0xFFFF,
++  outlineFeatures = true, glassSplats = true, aoLook = true, toneLook = true, ownerInDepth = false, usePaletteLookup = false } = {}) {
+   const waterPixelGLSL = `
+ uniform highp sampler2D u_waterMask;
+ ivec2 waterPixel(ivec2 p) {
+@@ -1168,7 +1261,7 @@ bool protectedGap(highp sampler2D owners, sampler2D depths, ivec2 p) {
+ `;
+   const POST_VS = `#version 300 es
+ void main(){ vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }`;
+-  const POST_FS = `#version 300 es
++  let POST_FS = `#version 300 es
+ precision highp float;
+ ${paletteConstraints || materialStyles || relighting || protectGaps ? 'precision highp int;' : ''}
+ uniform sampler2D u_scene, u_depth, u_crispScene, u_crispDepth;
+@@ -1202,8 +1295,10 @@ uniform mat4 u_gview; uniform vec3 u_geye, u_gd; uniform vec4 u_gw, u_gcam; unif
+ uniform highp sampler2D u_idxTex, u_pixTex, u_dat; uniform float u_pixOn, u_tanF, u_asp, u_fpG, u_ol, u_olEps, u_olGap, u_ptime, u_portho, u_shape; uniform int u_olK; uniform mat4 u_pview; uniform vec3 u_peye;
+ uniform vec4 u_patK4[8], u_patP[128], u_rmp4[128], u_rmpN4[16]; uniform float u_detail;
+ int jm2(int v) { return v - 2 * int(trunc(float(v) * 0.5)); }   // (v % 2 as script does it, negative for a negative odd v)
+-int dabAt(ivec2 q) { ivec2 s = textureSize(u_idxTex, 0); if (q.x < 0 || q.y < 0 || q.x >= s.x || q.y >= s.y) return -1;
+-  vec4 e = texelFetch(u_idxTex, q, 0) * 255.0; return int(e.r + 0.5) + int(e.g + 0.5) * 256 + int(e.b + 0.5) * 65536 - 1; }
++${ownerInDepth ? `int dabAt(ivec2 q) { ivec2 s = textureSize(u_depth, 0); if (q.x < 0 || q.y < 0 || q.x >= s.x || q.y >= s.y) return -1;
++  vec4 e = texelFetch(u_depth, q, 0) * 255.0; int code = int(e.g + 0.5) + int(e.b + 0.5) * 256 + int(e.a + 0.5) * 65536;
++  return code <= 0 || code >= 16711680 ? -1 : code >= 65536 ? code - 2 : code - 1; }` : `int dabAt(ivec2 q) { ivec2 s = textureSize(u_idxTex, 0); if (q.x < 0 || q.y < 0 || q.x >= s.x || q.y >= s.y) return -1;
++  vec4 e = texelFetch(u_idxTex, q, 0) * 255.0; return int(e.r + 0.5) + int(e.g + 0.5) * 256 + int(e.b + 0.5) * 65536 - 1; }`}
+ vec4 pixA(int i) { return texelFetch(u_pixTex, ivec2((i & 1023) * 2, i >> 10), 0); }
+ vec4 pixB(int i) { return texelFetch(u_pixTex, ivec2((i & 1023) * 2 + 1, i >> 10), 0); }
+ uint hsh(int i, int j, int k, int s) { uint h = uint(i) * 374761393u + uint(j) * 668265263u + uint(k) * 1440662683u + uint(s) * 1274126177u;
+@@ -1217,7 +1312,7 @@ int rampAt(int r, int b) { int x = r * 8 + clamp(b, 0, rlen(r) - 1); return int(
+ int bandOf(int r, float t) { return clamp(int(floor(t * float(rlen(r)))), 0, rlen(r) - 1); }
+ float lvl(float px0, float fp) { return fp > 0.0 ? px0 * exp2(floor(log2(fp / px0) + 0.5)) : px0; }
+ // where this pixel's line of sight meets the plane of dab i, and how big a screen pixel is there
+-vec4 hitOf(ivec2 q, int i, vec3 n) { ivec2 sz = textureSize(u_idxTex, 0);
++vec4 hitOf(ivec2 q, int i, vec3 n) { ivec2 sz = textureSize(${ownerInDepth ? 'u_depth' : 'u_idxTex'}, 0);
+   vec3 v = vec3(((float(q.x) + 0.5) / float(sz.x) * 2.0 - 1.0) * u_tanF * u_asp, ((float(q.y) + 0.5) / float(sz.y) * 2.0 - 1.0) * u_tanF, -1.0);
+   // (orthographic: each line of sight starts at its own point on the picture's plane and all run straight ahead)
+   vec3 o0 = u_portho > 0.5 ? u_peye + transpose(mat3(u_pview)) * vec3(v.xy, 0.0) : u_peye;
+@@ -1462,8 +1557,11 @@ ${environment ? '  baked = envMedia(baked, vec2(p) + 0.5, size, axial);' : ''}
+   // follows the outline: there the three by three is kept, and the two are blended by how much of the big window is surface)
+   bool shp = u_shape > 0.5; float s7 = 0.0, c7 = 0.0;
+   for (int dy = -3; dy <= 3; dy++) for (int dx = -3; dx <= 3; dx++) { bool small = abs(dx) <= 1 && abs(dy) <= 1, wide = shp && ((dx + dy) & 1) == 0; if (!small && !wide) continue;
+-    ivec2 q = p + ivec2(dx, dy); int j = dabAt(q); if (j < 0) continue; vec4 Aj = pixA(j);
+-    if (abs(Aj.x - A.x) > 0.5 || abs(texelFetch(u_depth, q, 0).r - dc) > 0.03) continue;
++${ownerInDepth ? `    ivec2 q = p + ivec2(dx, dy); vec4 qd = texelFetch(u_depth, q, 0) * 255.0;
++    int code = int(qd.g + 0.5) + int(qd.b + 0.5) * 256 + int(qd.a + 0.5) * 65536; if (code <= 0 || code >= 16711680) continue;
++    int j = code >= 65536 ? code - 2 : code - 1; vec4 Aj = pixA(j);
++    if (abs(Aj.x - A.x) > 0.5 || abs(qd.r / 255.0 - dc) > 0.03) continue;` : `    ivec2 q = p + ivec2(dx, dy); int j = dabAt(q); if (j < 0) continue; vec4 Aj = pixA(j);
++    if (abs(Aj.x - A.x) > 0.5 || abs(texelFetch(u_depth, q, 0).r - dc) > 0.03) continue;`}
+     if (small) { sum += Aj.y; cnt += 1.0; }
+     if (wide) { vec4 Bj = pixB(j); if (dot(n, vec3(Aj.w, Bj.x, Bj.y)) >= 0.8) { s7 += Aj.y; c7 += 1.0; } } }
+   float t = cnt > 0.0 ? sum / cnt : A.y;
+@@ -1832,11 +1930,13 @@ int spriteColor(int v) {
+ ` : ''}
+ const ivec2 EOD[4] = ivec2[4](ivec2(0, 1), ivec2(1, 0), ivec2(-1, 0), ivec2(0, -1)), ETD[4] = ivec2[4](ivec2(1, 0), ivec2(0, -1), ivec2(0, 1), ivec2(1, 0));
+ vec4 sprT(int x, int y) { return texelFetch(u_sprTex, ivec2(x, y), 0); }
+-int dabAt(ivec2 q) { ivec2 s = textureSize(u_idxTex, 0); if (q.x < 0 || q.y < 0 || q.x >= s.x || q.y >= s.y) return -1;
+-  vec4 e = texelFetch(u_idxTex, q, 0) * 255.0; return int(e.r + 0.5) + int(e.g + 0.5) * 256 + int(e.b + 0.5) * 65536 - 1; }
++${ownerInDepth ? `int dabAt(ivec2 q) { ivec2 s = textureSize(u_depth, 0); if (q.x < 0 || q.y < 0 || q.x >= s.x || q.y >= s.y) return -1;
++  vec4 e = texelFetch(u_depth, q, 0) * 255.0; int code = int(e.g + 0.5) + int(e.b + 0.5) * 256 + int(e.a + 0.5) * 65536;
++  return code <= 0 || code >= 16711680 ? -1 : code >= 65536 ? code - 2 : code - 1; }` : `int dabAt(ivec2 q) { ivec2 s = textureSize(u_idxTex, 0); if (q.x < 0 || q.y < 0 || q.x >= s.x || q.y >= s.y) return -1;
++  vec4 e = texelFetch(u_idxTex, q, 0) * 255.0; return int(e.r + 0.5) + int(e.g + 0.5) * 256 + int(e.b + 0.5) * 65536 - 1; }`}
+ vec4 pixA(int i) { return texelFetch(u_pixTex, ivec2((i & 1023) * 2, i >> 10), 0); }
+ vec4 pixB(int i) { return texelFetch(u_pixTex, ivec2((i & 1023) * 2 + 1, i >> 10), 0); }
+-vec3 hitAt(ivec2 q, int i, vec3 n) { ivec2 sz = textureSize(u_idxTex, 0);
++vec3 hitAt(ivec2 q, int i, vec3 n) { ivec2 sz = textureSize(${ownerInDepth ? 'u_depth' : 'u_idxTex'}, 0);
+   vec3 v = vec3(((float(q.x) + 0.5) / float(sz.x) * 2.0 - 1.0) * u_tanF * u_asp, ((float(q.y) + 0.5) / float(sz.y) * 2.0 - 1.0) * u_tanF, -1.0);
+   vec3 o0 = u_portho > 0.5 ? u_peye + transpose(mat3(u_pview)) * vec3(v.xy, 0.0) : u_peye;
+   vec3 d = transpose(mat3(u_pview)) * (u_portho > 0.5 ? vec3(0.0, 0.0, -1.0) : v); vec3 c = texelFetch(u_dat, ivec2((i & 511) << 2, i >> 9), 0).xyz;
+@@ -1870,6 +1970,8 @@ void main() {
+   ${environment ? 'color = envMedia(color,gl_FragCoord.xy,u_vp,v_axial);' : ''}
+   o = vec4(color,1.0);` :
+     'o = vec4(float(v), float(v_i.z), float(v_i.w), 255.0) / 255.0;'} }`;
++  if (patternMask !== 0xFFFF) POST_FS = specializePatternKinds(POST_FS, patternMask);
++  if (!outlineFeatures || !glassSplats || !aoLook || !toneLook || usePaletteLookup) POST_FS = specializePlainLook(POST_FS, { outlineFeatures, glassSplats, aoLook, toneLook, usePaletteLookup });
+   const KEY_FS = POST_FS.replace('out vec4 o;', 'out ivec4 o;').replace(/void main\(\)\{[\s\S]*$/, 'void main(){ ivec2 p = ivec2(gl_FragCoord.xy); ivec3 k = keyCalc(p); o = ivec4(k, k.x == -99999 ? 0 : 1); }');
+   return { POST_VS, POST_FS, KEY_FS, CLEAN_FS, COPY_FS, SPR_VS, SPR_FS };
+ }
+-- 
+2.39.3 (Apple Git-146)
+

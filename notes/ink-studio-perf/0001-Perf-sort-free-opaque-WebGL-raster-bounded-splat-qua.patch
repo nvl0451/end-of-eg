@@ -1,0 +1,1105 @@
+From cb23c62d915705d644fb390e2bb46682561e69ac Mon Sep 17 00:00:00 2001
+From: andrew k <neoevil25@gmail.com>
+Date: Tue, 15 Dec 2026 02:53:27 +0500
+Subject: [PATCH 1/3] Perf: sort-free opaque WebGL raster, bounded splat quads,
+ typed splat LOD merge
+
+---
+ docs/browser-renderer.md             |  15 +
+ src/kit/p79-splat-lod.js             | 728 ++++++++++++++++++++++++++-
+ src/webgl/renderer.mjs               |  59 ++-
+ src/webgl/shaders.mjs                |  31 +-
+ tests/procedural-preview-lod.test.js |  35 ++
+ 5 files changed, 848 insertions(+), 20 deletions(-)
+
+diff --git a/docs/browser-renderer.md b/docs/browser-renderer.md
+index 7b78ddf1..34ccef35 100644
+--- a/docs/browser-renderer.md
++++ b/docs/browser-renderer.md
+@@ -66,6 +66,20 @@ resolve shader when per-pixel materials, ambient occlusion, glass beams,
+ tone mapping, and grading are inactive. Pass `reuseOrder: false` to compare
+ sorting or `specialize: false` in auto mode to compare the full resolve.
+ 
++For solid, hard-cut pixel-art worlds an opt-in **sort-free opaque raster** skips
++the CPU depth sort and the order upload entirely. Pass `opaque: true` to
++`createRenderer` (default for its renders) or per frame as `frame.opaque`.
++Splats are drawn once in world order with the depth test on and blending off:
++solid splats are cut at weight 0.5, thin splats are 4×4 ordered-dithered so
++they need no blending, and the palette resolve, patterned pixel look and owner
++pass still run with a depth-tested owner map. `frame.colored` is forced off in
++this mode. Frames that need back-to-front order — glass beams, water, layered
++or soft coverage, coverage vote/filter, temporal history, cutaways, marks,
++meshes/surfaces, curves, instances or an explicit draw order — fall back to the
++sorted path automatically. Each splat quad is also bounded to the ellipse
++where the fragment shader can still draw (weight 0.38 for crisp solids, 0.5 in
++opaque mode, 0.004 otherwise) instead of always spanning 3 sigma.
++
+ | Frame control | Effect |
+ | --- | --- |
+ | `raw` | Show the directly blended RGB instead of the palette resolve. |
+@@ -75,6 +89,7 @@ sorting or `specialize: false` in auto mode to compare the full resolve.
+ | `colored` | Use higher-resolution contours over native-size interiors. On by default for scenes without per-pixel materials. |
+ | `sharedContourProjection` | Use one projection for both Colored Contours grids when the frame uses the basic splat shader. The renderer uses separate projections for scenes with features such as fine textures, mesh surfaces, or depth proxies. |
+ | `outline`, `dither`, `tone` | Control outline and palette treatment. Use `tone: false` to disable an authored tone. |
++| `opaque` | Sort-free, depth-tested, unblended raster for solid hard-cut worlds. Falls back to the sorted path when a frame needs blending or ordered layers. |
+ | `paletteRemap` | Override a world's [palette remap](pixel-look.md#palette-remaps), or pass `false` to disable it. |
+ | `colorCurves` | Override a world's [scene color curves](pixel-look.md#color-ramps-and-channel-curves), or pass `false` to disable them. |
+ | `colorLut` | Override a world's [3D color LUT](pixel-look.md#3d-color-luts), or pass `false` to disable it. |
+diff --git a/src/kit/p79-splat-lod.js b/src/kit/p79-splat-lod.js
+index 7a500e67..a6561188 100644
+--- a/src/kit/p79-splat-lod.js
++++ b/src/kit/p79-splat-lod.js
+@@ -56,9 +56,135 @@
+ 
+   const nativePartition = Symbol('native splat partition');
+ 
+-  function mergeSplats(
+-    input,
+-    {
++  // It covers what the bake asks for: every dab with a covariance, no view directions, no guard, no target bindings, and either
++  // lockSeams false or one group in the slab. canMergeTyped says so; anything else goes to Ink Studio (levels.mjs mergeSlab).
++  //   slab    { n, id Int32 (the dab's own number: a merged dab keeps its first member's), pos Float64 x3, nrm Float64 x3,
++  //             cov Float64 x6 (xx xy xz yy yz zz), col Float64 x3, opa Float64, mat Int32 (dabs merge only within one), prot Uint8 }
++  //   result  the same columns for the dabs left, in slab order, with status, work, and each dab's members: the ids it was merged
++  //           from, in Ink Studio's order, as memIds[memStart[j] .. memStart[j + 1]]
++    const LEAF = 12;
++
++  const allocSlab = n => ({
++    n,
++    id: new Int32Array(n),
++    pos: new Float64Array(n * 3),
++    nrm: new Float64Array(n * 3),
++    cov: new Float64Array(n * 6),
++    col: new Float64Array(n * 3),
++    opa: new Float64Array(n),
++    mat: new Int32Array(n),
++    prot: new Uint8Array(n)
++  });
++  const SLAB_COLUMNS = [
++    ['id', 1],
++    ['pos', 3],
++    ['nrm', 3],
++    ['cov', 6],
++    ['col', 3],
++    ['opa', 1],
++    ['mat', 1],
++    ['prot', 1]
++  ];
++  // the dabs of `src` at `list` (indices), as a new slab
++  function gatherSlab(src, list, count = list.length) {
++    const out = allocSlab(count);
++    for (const [k, w] of SLAB_COLUMNS) {
++      const a = src[k],
++        b = out[k];
++      if (w === 1) for (let j = 0; j < count; j++) b[j] = a[list[j]];
++      else
++        for (let j = 0; j < count; j++) {
++          const s = list[j] * w,
++            d = j * w;
++          for (let c = 0; c < w; c++) b[d + c] = a[s + c];
++        }
++    }
++    return out;
++  }
++  // every buffer of a slab or a result (for a postMessage transfer list)
++  const buffersOf = s => Object.values(s).filter(v => ArrayBuffer.isView(v)).map(v => v.buffer);
++
++  function canMergeTyped(slab, opts = {}) {
++    if (opts.guard !== undefined || (opts.viewDirections && opts.viewDirections.length)) return false;
++    if (opts.lockSeams === false) return true;
++    for (let i = 1; i < slab.n; i++) if (slab.mat[i] !== slab.mat[0]) return false;
++    return true;
++  }
++
++  // ---- sorting indices by a key column, then a tie column (a total order, so any algorithm gives the one order)
++  let sKey = null,
++    sStride = 1,
++    sOff = 0,
++    sTie = null,
++    sTie2 = null;
++  function less(i, j) {
++    const a = sKey[i * sStride + sOff],
++      b = sKey[j * sStride + sOff];
++    if (a !== b) return a < b;
++    if (sTie === null) return i < j;
++    const ta = sTie[i],
++      tb = sTie[j];
++    if (ta !== tb) return ta < tb;
++    return sTie2 === null ? i < j : sTie2[i] < sTie2[j];
++  }
++  function insertion(v, lo, hi) {
++    for (let i = lo + 1; i < hi; i++) {
++      const x = v[i];
++      let j = i - 1;
++      while (j >= lo && less(x, v[j])) {
++        v[j + 1] = v[j];
++        j--;
++      }
++      v[j + 1] = x;
++    }
++  }
++  // Hoare's partition about the median of three: returns p, lo <= p < hi - 1, with v[lo..p] <= pivot <= v[p+1..hi)
++  function partition(v, lo, hi) {
++    const mid = (lo + hi) >>> 1,
++      last = hi - 1;
++    let t;
++    if (less(v[mid], v[lo])) (t = v[mid]), (v[mid] = v[lo]), (v[lo] = t);
++    if (less(v[last], v[lo])) (t = v[last]), (v[last] = v[lo]), (v[lo] = t);
++    if (less(v[last], v[mid])) (t = v[last]), (v[last] = v[mid]), (v[mid] = t);
++    const pivot = v[mid];
++    let i = lo - 1,
++      j = hi;
++    for (;;) {
++      do i++;
++      while (less(v[i], pivot));
++      do j--;
++      while (less(pivot, v[j]));
++      if (i >= j) return j;
++      (t = v[i]), (v[i] = v[j]), (v[j] = t);
++    }
++  }
++  function quick(v, lo, hi) {
++    while (hi - lo > 16) {
++      const p = partition(v, lo, hi);
++      // (the smaller side by recursion, the larger in this loop: the stack stays shallow)
++      if (p + 1 - lo < hi - p - 1) quick(v, lo, p + 1), (lo = p + 1);
++      else quick(v, p + 1, hi), (hi = p + 1);
++    }
++    insertion(v, lo, hi);
++  }
++  // v[lo..hi) so that v[nth] is the one a full sort would put there, with nothing after it before it
++  function select(v, lo, hi, nth) {
++    while (hi - lo > 16) {
++      const p = partition(v, lo, hi);
++      if (nth <= p) hi = p + 1;
++      else lo = p + 1;
++    }
++    insertion(v, lo, hi);
++  }
++  // sorts v[lo..hi) (indices) by key[i * stride + off], then tie[i], then tie2[i] (null: by i)
++  function sortIndex(v, lo, hi, key, stride = 1, off = 0, tie = null, tie2 = null) {
++    (sKey = key), (sStride = stride), (sOff = off), (sTie = tie), (sTie2 = tie2);
++    quick(v, lo, hi);
++    sKey = sTie = sTie2 = null;
++  }
++
++  function mergeTypedColumns(slab, options = {}) {
++    const {
+       target,
+       ratio = 0.5,
+       maxDistance = 0.16,
+@@ -74,8 +200,594 @@
+       maxPairs = 1900000,
+       candidateLimit = 8,
+       guard
+-    } = {}
+-  ) {
++    } = options;
++    const n = slab.n;
++    if (
++      n > 250000 ||
++      (target !== undefined && !integer(target, 0, n)) ||
++      !finite(ratio, 0, 1) ||
++      !finite(maxDistance, 1e-6, 1e4) ||
++      !finite(seamDistance, 1e-6, 1e4) ||
++      !finite(maxRadius, 1e-6, 1e5) ||
++      !finite(minNormal, 0, 0.999999) ||
++      !finite(maxColor, 1e-6, 3) ||
++      !finite(maxError, 0, 1e6) ||
++      !Array.isArray(viewDirections) ||
++      !finite(silhouette, 0, 1) ||
++      typeof lockSeams !== 'boolean' ||
++      !integer(maxSeamPairs, 1, 10000000) ||
++      !integer(maxPairs, 1, 10000000) ||
++      !integer(candidateLimit, 1, 64)
++    )
++      throw new Error('Splat LOD needs bounded samples, error and view controls');
++    if (!canMergeTyped(slab, options)) throw new Error('mergeTyped: views, guards and locked seams between groups are for Ink Studio');
++    const goal = target ?? Math.floor(n * ratio),
++      cap = n + Math.max(0, n - goal),
++      P = new Float64Array(cap * 3),
++      N = new Float64Array(cap * 3),
++      C = new Float64Array(cap * 6),
++      K = new Float64Array(cap * 3),
++      O = new Float64Array(cap),
++      W = new Float64Array(cap),
++      G = new Int32Array(cap), // the group, numbered as first met
++      MAT = new Int32Array(cap),
++      ID = new Int32Array(cap),
++      FI = new Int32Array(cap), // "first": the slab position it stands at
++      LOCK = new Uint8Array(cap),
++      ALIVE = new Uint8Array(cap),
++      PA = new Int32Array(cap).fill(-1),
++      PB = new Int32Array(cap).fill(-1),
++      groupOf = new Map(),
++      work = { pairs: 0, seamPairs: 0, seamUnverified: 0, merged: 0, protected: 0, maxError: 0 };
++    // the projected area of a covariance on its normal (Ink Studio's area())
++    const areaOf = (i, x, y, z) => {
++      const q = i * 6,
++        a = C[q],
++        b = C[q + 1],
++        d = C[q + 2],
++        e = C[q + 3],
++        f = C[q + 4],
++        g = C[q + 5];
++      const projected =
++        x * x * (e * g - f * f) +
++        y * y * (a * g - d * d) +
++        z * z * (a * e - b * b) +
++        2 * (x * y * (d * f - b * g) + x * z * (b * f - d * e) + y * z * (b * d - a * f));
++      return Math.max(Math.sqrt(Math.max(0, projected)), Number.EPSILON * Math.max(a, e, g));
++    };
++    for (let i = 0; i < n; i++) {
++      const p = i * 3,
++        q = i * 6,
++        px = slab.pos[p],
++        py = slab.pos[p + 1],
++        pz = slab.pos[p + 2],
++        nx = slab.nrm[p],
++        ny = slab.nrm[p + 1],
++        nz = slab.nrm[p + 2],
++        r = slab.col[p],
++        gg = slab.col[p + 1],
++        bb = slab.col[p + 2],
++        opacity = slab.opa[i];
++      if (
++        !finite(px, -1e6, 1e6) ||
++        !finite(py, -1e6, 1e6) ||
++        !finite(pz, -1e6, 1e6) ||
++        !finite(nx, -1e6, 1e6) ||
++        !finite(ny, -1e6, 1e6) ||
++        !finite(nz, -1e6, 1e6) ||
++        Math.hypot(nx, ny, nz) < EPS ||
++        !finite(r, 0, 1) ||
++        !finite(gg, 0, 1) ||
++        !finite(bb, 0, 1) ||
++        !finite(opacity, 1e-8, 1)
++      )
++        throw new Error('Splat LOD records need stable IDs, geometry and normalized color');
++      const a = slab.cov[q],
++        b = slab.cov[q + 1],
++        c = slab.cov[q + 2],
++        d = slab.cov[q + 3],
++        e = slab.cov[q + 4],
++        f = slab.cov[q + 5];
++      if (!finite(a, -1e12, 1e12) || !finite(b, -1e12, 1e12) || !finite(c, -1e12, 1e12) || !finite(d, -1e12, 1e12) || !finite(e, -1e12, 1e12) || !finite(f, -1e12, 1e12))
++        throw new Error('Splat covariances need six finite symmetric components');
++      const peak = Math.max(a, d, f),
++        determinant = a * (d * f - e * e) - b * (b * f - e * c) + c * (b * e - d * c);
++      if (
++        a <= 0 ||
++        d <= 0 ||
++        f <= 0 ||
++        a * d < b * b - EPS * peak * peak ||
++        d * f < e * e - EPS * peak * peak ||
++        a * f < c * c - EPS * peak * peak ||
++        determinant < -EPS * peak ** 3
++      )
++        throw new Error('Splat covariance must be positive semidefinite');
++      P[p] = px;
++      P[p + 1] = py;
++      P[p + 2] = pz;
++      const l = Math.hypot(nx, ny, nz);
++      let x = 0,
++        y = 1,
++        z = 0;
++      if (l > 1e-9) (x = nx / l), (y = ny / l), (z = nz / l);
++      N[p] = x;
++      N[p + 1] = y;
++      N[p + 2] = z;
++      C[q] = a;
++      C[q + 1] = b;
++      C[q + 2] = c;
++      C[q + 3] = d;
++      C[q + 4] = e;
++      C[q + 5] = f;
++      K[p] = r;
++      K[p + 1] = gg;
++      K[p + 2] = bb;
++      O[i] = opacity;
++      W[i] = areaOf(i, x, y, z) * opacity;
++      const m = slab.mat[i];
++      let g = groupOf.get(m);
++      if (g === undefined) groupOf.set(m, (g = groupOf.size));
++      G[i] = g;
++      MAT[i] = m;
++      ID[i] = slab.id[i];
++      FI[i] = i;
++      LOCK[i] = slab.prot[i] ? 1 : 0;
++      ALIVE[i] = 1;
++      if (LOCK[i]) work.protected++;
++    }
++    const nGroups = groupOf.size,
++      distanceLimit = maxDistance ** 2,
++      gCount = new Int32Array(nGroups),
++      gStart = new Int32Array(nGroups),
++      gFill = new Int32Array(nGroups),
++      gIdx = new Int32Array(n), // (never more alive than the slab had)
++      // the tree's nodes
++      tCap = Math.max(4, n),
++      tMin = new Float64Array(tCap * 3),
++      tMax = new Float64Array(tCap * 3),
++      tEarliest = new Int32Array(tCap),
++      tFirst = new Int32Array(tCap),
++      tEnd = new Int32Array(tCap),
++      tAxis = new Int8Array(tCap),
++      tSplit = new Float64Array(tCap),
++      tLeft = new Int32Array(tCap),
++      tRight = new Int32Array(tCap),
++      // a node's nearest
++      bestPeer = new Int32Array(candidateLimit + 1),
++      bestDist = new Float64Array(candidateLimit + 1),
++      // the round's candidate pairs
++      eCap = Math.max(1, n * candidateLimit),
++      eA = new Int32Array(eCap),
++      eB = new Int32Array(eCap),
++      eAf = new Int32Array(eCap),
++      eBf = new Int32Array(eCap),
++      eS = new Float64Array(eCap),
++      eOrd = new Int32Array(eCap);
++    // the pairs already met this round: an open table of (lower first + 1, higher first)
++    let hBits = 4;
++    while (1 << hBits < eCap * 2) hBits++;
++    const hMask = (1 << hBits) - 1,
++      hLo = new Int32Array(1 << hBits),
++      hHi = new Int32Array(1 << hBits);
++    let tCount = 0,
++      bn = 0,
++      qi = 0,
++      qx = 0,
++      qy = 0,
++      qz = 0,
++      mergeLimited = false,
++      eN = 0,
++      count = n,
++      active = n;
++
++    function spatialTree(first, end) {
++      const t = tCount++,
++        t3 = t * 3;
++      let x0 = Infinity,
++        y0 = Infinity,
++        z0 = Infinity,
++        x1 = -Infinity,
++        y1 = -Infinity,
++        z1 = -Infinity,
++        earliest = Infinity;
++      for (let i = first; i < end; i++) {
++        const node = gIdx[i],
++          p = node * 3;
++        earliest = Math.min(earliest, FI[node]);
++        x0 = Math.min(x0, P[p]);
++        x1 = Math.max(x1, P[p]);
++        y0 = Math.min(y0, P[p + 1]);
++        y1 = Math.max(y1, P[p + 1]);
++        z0 = Math.min(z0, P[p + 2]);
++        z1 = Math.max(z1, P[p + 2]);
++      }
++      tMin[t3] = x0;
++      tMin[t3 + 1] = y0;
++      tMin[t3 + 2] = z0;
++      tMax[t3] = x1;
++      tMax[t3 + 1] = y1;
++      tMax[t3 + 2] = z1;
++      tEarliest[t] = earliest;
++      tFirst[t] = first;
++      tEnd[t] = end;
++      if (end - first <= LEAF) {
++        tAxis[t] = -1;
++        return t;
++      }
++      let axis = 0;
++      for (let i = 1; i < 3; i++) if (tMax[t3 + i] - tMin[t3 + i] > tMax[t3 + axis] - tMin[t3 + axis]) axis = i;
++      // Ink Studio sorts the whole range by this axis (then by first), halves it, and each half sorts itself again by its own axis.
++      // So only a half that is a leaf keeps this order: the split is found by selection, and leaf halves are then sorted.
++      const middle = (first + end) >>> 1;
++      (sKey = P), (sStride = 3), (sOff = axis), (sTie = FI), (sTie2 = null);
++      select(gIdx, first, end, middle);
++      if (middle - first <= LEAF) quick(gIdx, first, middle);
++      if (end - middle <= LEAF) quick(gIdx, middle, end);
++      tAxis[t] = axis;
++      tSplit[t] = P[gIdx[middle] * 3 + axis];
++      const left = spatialTree(first, middle),
++        right = spatialTree(middle, end);
++      tLeft[t] = left;
++      tRight[t] = right;
++      return t;
++    }
++
++    function closest(t) {
++      const t3 = t * 3;
++      let gap = Math.max(0, tMin[t3] - qx, qx - tMax[t3]),
++        bound = gap * gap;
++      gap = Math.max(0, tMin[t3 + 1] - qy, qy - tMax[t3 + 1]);
++      bound += gap * gap;
++      gap = Math.max(0, tMin[t3 + 2] - qz, qz - tMax[t3 + 2]);
++      bound += gap * gap;
++      if (bound > distanceLimit) return;
++      if (bn === candidateLimit) {
++        const lastD = bestDist[bn - 1];
++        if (bound > lastD || (bound === lastD && tEarliest[t] >= FI[bestPeer[bn - 1]])) return;
++      }
++      const axis = tAxis[t];
++      if (axis < 0) {
++        for (let j = tFirst[t], end = tEnd[t]; j < end; j++) {
++          const peer = gIdx[j];
++          if (peer === qi) continue;
++          const p = peer * 3,
++            dx = P[p] - qx,
++            dy = P[p + 1] - qy,
++            dz = P[p + 2] - qz,
++            distance = dx * dx + dy * dy + dz * dz;
++          if (distance > distanceLimit) continue;
++          let slot = bn;
++          while (slot > 0 && (distance < bestDist[slot - 1] || (distance === bestDist[slot - 1] && FI[peer] < FI[bestPeer[slot - 1]]))) slot--;
++          if (slot >= candidateLimit) continue;
++          for (let k = bn; k > slot; k--) (bestPeer[k] = bestPeer[k - 1]), (bestDist[k] = bestDist[k - 1]);
++          bestPeer[slot] = peer;
++          bestDist[slot] = distance;
++          if (bn < candidateLimit) bn++;
++        }
++        return;
++      }
++      if ((axis === 0 ? qx : axis === 1 ? qy : qz) < tSplit[t]) {
++        closest(tLeft[t]);
++        closest(tRight[t]);
++      } else {
++        closest(tRight[t]);
++        closest(tLeft[t]);
++      }
++    }
++
++    function enqueue(a, b) {
++      if (FI[a] > FI[b]) {
++        const t = a;
++        a = b;
++        b = t;
++      }
++      if (work.pairs >= maxPairs) {
++        mergeLimited = true;
++        return;
++      }
++      work.pairs++;
++      const pa = a * 3,
++        pb = b * 3,
++        d = Math.hypot(P[pa] - P[pb], P[pa + 1] - P[pb + 1], P[pa + 2] - P[pb + 2]),
++        c = Math.hypot(K[pa] - K[pb], K[pa + 1] - K[pb + 1], K[pa + 2] - K[pb + 2]),
++        alignment = N[pa] * N[pb] + N[pa + 1] * N[pb + 1] + N[pa + 2] * N[pb + 2];
++      if (d > maxDistance || c > maxColor || alignment < minNormal) return;
++      const score = (d / maxDistance) ** 2 + 0.45 * (c / maxColor) ** 2 + (0.65 * Math.max(0, 1 - alignment)) / (1 - minNormal);
++      if (score <= maxError) {
++        eA[eN] = a;
++        eB[eN] = b;
++        eAf[eN] = FI[a];
++        eBf[eN] = FI[b];
++        eS[eN] = score;
++        eOrd[eN] = eN;
++        eN++;
++      }
++    }
++
++    // merges a and b into node `count`, or returns false (too wide)
++    function mergePair(a, b) {
++      const pa = a * 3,
++        pb = b * 3,
++        qa = a * 6,
++        qb = b * 6,
++        weight = W[a] + W[b],
++        u = W[a] / weight,
++        v = W[b] / weight,
++        x = P[pa] + (P[pb] - P[pa]) * v,
++        y = P[pa + 1] + (P[pb + 1] - P[pa + 1]) * v,
++        z = P[pa + 2] + (P[pb + 2] - P[pa + 2]) * v,
++        tx = N[pa] * u + N[pb] * v,
++        ty = N[pa + 1] * u + N[pb + 1] * v,
++        tz = N[pa + 2] * u + N[pb + 2] * v,
++        l = Math.hypot(tx, ty, tz);
++      let nx = 0,
++        ny = 1,
++        nz = 0;
++      if (l > 1e-9) (nx = tx / l), (ny = ty / l), (nz = tz / l);
++      const ax = P[pa] - x,
++        ay = P[pa + 1] - y,
++        az = P[pa + 2] - z,
++        bx = P[pb] - x,
++        by = P[pb + 1] - y,
++        bz = P[pb + 2] - z,
++        c0 = u * (C[qa] + ax * ax) + v * (C[qb] + bx * bx),
++        c1 = u * (C[qa + 1] + ax * ay) + v * (C[qb + 1] + bx * by),
++        c2 = u * (C[qa + 2] + ax * az) + v * (C[qb + 2] + bx * bz),
++        c3 = u * (C[qa + 3] + ay * ay) + v * (C[qb + 3] + by * by),
++        c4 = u * (C[qa + 4] + ay * az) + v * (C[qb + 4] + by * bz),
++        c5 = u * (C[qa + 5] + az * az) + v * (C[qb + 5] + bz * bz),
++        size = Math.sqrt(Math.max(c0, c3, c5));
++      if (size > maxRadius) return false;
++      const i = count,
++        p = i * 3,
++        q = i * 6;
++      P[p] = x;
++      P[p + 1] = y;
++      P[p + 2] = z;
++      N[p] = nx;
++      N[p + 1] = ny;
++      N[p + 2] = nz;
++      C[q] = c0;
++      C[q + 1] = c1;
++      C[q + 2] = c2;
++      C[q + 3] = c3;
++      C[q + 4] = c4;
++      C[q + 5] = c5;
++      W[i] = weight;
++      O[i] = Math.min(1, weight / areaOf(i, nx, ny, nz));
++      K[p] = K[pa] + (K[pb] - K[pa]) * v;
++      K[p + 1] = K[pa + 1] + (K[pb + 1] - K[pa + 1]) * v;
++      K[p + 2] = K[pa + 2] + (K[pb + 2] - K[pa + 2]) * v;
++      return true;
++    }
++
++    const order = [];
++    while (!mergeLimited && active > goal) {
++      // the groups, in the order their first live, unlocked dab stands in the nodes
++      gCount.fill(0);
++      order.length = 0;
++      for (let i = 0; i < count; i++) {
++        if (!ALIVE[i] || LOCK[i]) continue;
++        if (gCount[G[i]]++ === 0) order.push(G[i]);
++      }
++      let at = 0;
++      for (const g of order) {
++        gStart[g] = gFill[g] = at;
++        at += gCount[g];
++      }
++      for (let i = 0; i < count; i++) if (ALIVE[i] && !LOCK[i]) gIdx[gFill[G[i]]++] = i;
++      eN = 0;
++      hLo.fill(0);
++      search: for (const g of order) {
++        const len = gCount[g];
++        if (len < 2) continue;
++        const first = gStart[g],
++          end = first + len;
++        tCount = 0;
++        const tree = spatialTree(first, end);
++        for (let j = first; j < end; j++) {
++          qi = gIdx[j];
++          qx = P[qi * 3];
++          qy = P[qi * 3 + 1];
++          qz = P[qi * 3 + 2];
++          bn = 0;
++          closest(tree);
++          const mine = FI[qi];
++          for (let c = 0; c < bn; c++) {
++            const peer = bestPeer[c],
++              theirs = FI[peer],
++              lo = mine < theirs ? mine : theirs,
++              hi = mine < theirs ? theirs : mine;
++            let h = (Math.imul(lo, 73856093) ^ Math.imul(hi, 19349663)) & hMask,
++              seen = false;
++            while (hLo[h] !== 0) {
++              if (hLo[h] === lo + 1 && hHi[h] === hi) {
++                seen = true;
++                break;
++              }
++              h = (h + 1) & hMask;
++            }
++            if (seen) continue;
++            hLo[h] = lo + 1;
++            hHi[h] = hi;
++            enqueue(qi, peer);
++            if (mergeLimited) break search;
++          }
++        }
++      }
++      if (!eN) break;
++      // (the heap's order is total: score, then a's first, then b's; so the pairs sorted are the pairs as it would pop them)
++      sortIndex(eOrd, 0, eN, eS, 1, 0, eAf, eBf);
++      const before = active;
++      for (let k = 0; k < eN && active > goal; k++) {
++        const e = eOrd[k],
++          a = eA[e],
++          b = eB[e];
++        if (!ALIVE[a] || !ALIVE[b]) continue;
++        if (!mergePair(a, b)) continue;
++        ALIVE[a] = ALIVE[b] = 0;
++        const i = count++;
++        ID[i] = ID[a];
++        MAT[i] = MAT[a];
++        G[i] = G[a];
++        LOCK[i] = 0;
++        ALIVE[i] = 1;
++        FI[i] = FI[a];
++        PA[i] = a;
++        PB[i] = b;
++        active--;
++        work.merged++;
++        work.maxError = Math.max(work.maxError, eS[e]);
++      }
++      if (active === before) break;
++    }
++
++    // what is left, by first, each with its members (a's before b's, all the way down)
++    const at = new Int32Array(n).fill(-1);
++    for (let i = 0; i < count; i++) if (ALIVE[i]) at[FI[i]] = i;
++    const out = allocSlab(active),
++      memStart = new Int32Array(active + 1),
++      memIds = new Int32Array(n),
++      stack = [];
++    let j = 0,
++      m = 0;
++    for (let f = 0; f < n; f++) {
++      const i = at[f];
++      if (i < 0) continue;
++      const p = i * 3,
++        q = i * 6,
++        d = j * 3,
++        e = j * 6;
++      out.id[j] = ID[i];
++      for (let c = 0; c < 3; c++) (out.pos[d + c] = P[p + c]), (out.nrm[d + c] = N[p + c]), (out.col[d + c] = K[p + c]);
++      for (let c = 0; c < 6; c++) out.cov[e + c] = C[q + c];
++      out.opa[j] = O[i];
++      out.mat[j] = MAT[i];
++      out.prot[j] = LOCK[i];
++      memStart[j] = m;
++      stack.push(i);
++      while (stack.length) {
++        const node = stack.pop();
++        if (PA[node] >= 0) stack.push(PB[node], PA[node]);
++        else memIds[m++] = ID[node];
++      }
++      j++;
++    }
++    memStart[j] = m;
++    out.memStart = memStart;
++    out.memIds = m === n ? memIds : memIds.slice(0, m);
++    out.status = active <= goal ? 'ok' : mergeLimited ? 'budget' : 'constrained';
++    out.work = work;
++    return out;
++  }
++
++  // Records in, columns out: validate each record as the reference path does, then let the typed merge run.
++  // Returns null when the slab is not eligible (several groups with locked seams, or a sub-1e-9 normal).
++  function mergeInputColumns(input, options) {
++    const n = input.length, slab = allocSlab(n), meta = new Array(n), ids = new Set(), groupIds = new Map();
++    let firstGroup = -1, sameGroup = true;
++    for (let i = 0; i < n; i++) {
++      const raw = input[i] ?? {};
++      const {
++        id = String(i), position, normal, radius, opacity = 1, color, owner = '', material = '', surface = '',
++        target, [nativePartition]: partition, protect = false
++      } = raw;
++      if (
++        !name(id) || !id.length || ids.has(id) || !vector(position) || !vector(normal) || V.len(normal) < EPS ||
++        !vector(color) || !color.every(v => finite(v, 0, 1)) || !finite(opacity, 1e-8, 1) ||
++        ![owner, material].every(label) || !name(surface) || typeof protect !== 'boolean' ||
++        (raw?.covariance === undefined && !finite(radius, 1e-6, 1e5))
++      )
++        throw new Error('Splat LOD records need stable IDs, geometry and normalized color');
++      const binding = target === undefined ? undefined : P.data.freeze(K.authoring.data.clone(TargetSelectors.describe(target)));
++      ids.add(id);
++      const nrm = V.norm(normal), c = raw.covariance === undefined ? covar(nrm, radius) : covariance(raw.covariance);
++      const groupKey = JSON.stringify([owner, material, surface, binding && SplatProvenance.targetKey(binding), partition]);
++      let gid = groupIds.get(groupKey);
++      if (gid === undefined) {
++        gid = groupIds.size;
++        groupIds.set(groupKey, gid);
++        if (firstGroup < 0) firstGroup = gid;
++      }
++      if (gid !== firstGroup) sameGroup = false;
++      const p = i * 3, q = i * 6;
++      slab.id[i] = i;
++      slab.pos[p] = position[0]; slab.pos[p + 1] = position[1]; slab.pos[p + 2] = position[2];
++      // Keep the raw normal: the typed merge normalizes it once, exactly as the reference node builder does.
++      slab.nrm[p] = normal[0]; slab.nrm[p + 1] = normal[1]; slab.nrm[p + 2] = normal[2];
++      slab.cov[q] = c[0]; slab.cov[q + 1] = c[1]; slab.cov[q + 2] = c[2];
++      slab.cov[q + 3] = c[3]; slab.cov[q + 4] = c[4]; slab.cov[q + 5] = c[5];
++      slab.col[p] = color[0]; slab.col[p + 1] = color[1]; slab.col[p + 2] = color[2];
++      slab.opa[i] = opacity;
++      slab.mat[i] = gid;
++      slab.prot[i] = protect ? 1 : 0;
++      meta[i] = { id, owner, material, surface, binding };
++    }
++    if (!(options.lockSeams === false || sameGroup)) return null;
++    return columnsResult(mergeTypedColumns(slab, options), meta);
++  }
++
++  // Typed merge result back to the frozen record shape mergeSplats has always returned.
++  function columnsResult(out, meta) {
++    const rows = new Array(out.n);
++    for (let j = 0; j < out.n; j++) {
++      const m = meta[out.id[j]], start = out.memStart[j], end = out.memStart[j + 1], members = new Array(end - start);
++      for (let k = start; k < end; k++) members[k - start] = meta[out.memIds[k]].id;
++      rows[j] = Object.freeze({
++        id: m.id,
++        position: Object.freeze([out.pos[j * 3], out.pos[j * 3 + 1], out.pos[j * 3 + 2]]),
++        normal: Object.freeze([out.nrm[j * 3], out.nrm[j * 3 + 1], out.nrm[j * 3 + 2]]),
++        covariance: Object.freeze([out.cov[j * 6], out.cov[j * 6 + 1], out.cov[j * 6 + 2],
++          out.cov[j * 6 + 3], out.cov[j * 6 + 4], out.cov[j * 6 + 5]]),
++        opacity: out.opa[j],
++        color: Object.freeze([out.col[j * 3], out.col[j * 3 + 1], out.col[j * 3 + 2]]),
++        owner: m.owner,
++        material: m.material,
++        surface: m.surface,
++        ...(m.binding && { target: m.binding }),
++        protect: !!out.prot[j],
++        members: Object.freeze(members)
++      });
++    }
++    const work = { pairs: out.work.pairs, seamPairs: out.work.seamPairs, seamUnverified: out.work.seamUnverified,
++      merged: out.work.merged, protected: out.work.protected, maxError: out.work.maxError };
++    return freezeProceduralContainer({ status: out.status, splats: freezeProceduralContainer(rows), work: freezeProceduralContainer(work) });
++  }
++
++  function mergeSplatColumns(columns, options = {}) {
++    if (
++      !columns || typeof columns !== 'object' || !integer(columns.n, 0, 250000) ||
++      !(columns.id instanceof Int32Array) || columns.id.length < columns.n ||
++      !(columns.pos instanceof Float64Array) || columns.pos.length < columns.n * 3 ||
++      !(columns.nrm instanceof Float64Array) || columns.nrm.length < columns.n * 3 ||
++      !(columns.cov instanceof Float64Array) || columns.cov.length < columns.n * 6 ||
++      !(columns.col instanceof Float64Array) || columns.col.length < columns.n * 3 ||
++      !(columns.opa instanceof Float64Array) || columns.opa.length < columns.n ||
++      !(columns.mat instanceof Int32Array) || columns.mat.length < columns.n ||
++      !(columns.prot instanceof Uint8Array) || columns.prot.length < columns.n
++    )
++      throw new TypeError('Splat LOD columns need typed id, position, normal, covariance, color, opacity, material and protect arrays');
++    return mergeTypedColumns(columns, options);
++  }
++
++  function mergeSplats(input, options = {}) {
++    const {
++      target,
++      ratio = 0.5,
++      maxDistance = 0.16,
++      minNormal = 0.9,
++      maxColor = 0.18,
++      maxError = 1.4,
++      maxRadius = maxDistance * 1.65,
++      viewDirections = [],
++      silhouette = 0.17,
++      lockSeams = true,
++      seamDistance = maxDistance,
++      maxSeamPairs = 1900000,
++      maxPairs = 1900000,
++      candidateLimit = 8,
++      guard
++    } = options ?? {};
+     if (
+       !Array.isArray(input) ||
+       input.length > 250000 ||
+@@ -98,6 +810,10 @@
+       !integer(candidateLimit, 1, 64)
+     )
+       throw new Error('Splat LOD needs bounded samples, error and view controls');
++    if (guard === undefined && viewDirections.length === 0) {
++      const fast = mergeInputColumns(input, options ?? {});
++      if (fast) return fast;
++    }
+     const views = viewDirections.map(v => V.norm(v)),
+       goal = target ?? Math.floor(input.length * ratio),
+       ids = new Set(),
+@@ -512,5 +1228,5 @@
+   }
+ 
+   P.splatProvenance = SplatProvenance;
+-  P.lod = { mergeSplats, packSplats, reduceWorld, compareCoverage };
++  P.lod = { mergeSplats, mergeSplatColumns, packSplats, reduceWorld, compareCoverage };
+ })(KIT);
+diff --git a/src/webgl/renderer.mjs b/src/webgl/renderer.mjs
+index b36401d0..2524b082 100644
+--- a/src/webgl/renderer.mjs
++++ b/src/webgl/renderer.mjs
+@@ -120,7 +120,7 @@ function sameValues(a, b) {
+   return a?.length === b.length && b.every((value, i) => value === a[i]);
+ }
+ 
+-function createBackend(gl, toolkit, { specialize, reuseOrder, simpleOnly }) {
++function createBackend(gl, toolkit, { specialize, reuseOrder, simpleOnly, opaque: opaqueDefault = false }) {
+   const resources = createResources(gl);
+   const sampleCoverage = toolkit.KIT?.procedural?.sampleCoverage;
+   const coverageRules = toolkit.ContributionRules ?? toolkit.KIT?.procedural?.contributionRules;
+@@ -233,9 +233,23 @@ function createBackend(gl, toolkit, { specialize, reuseOrder, simpleOnly }) {
+     let lastWorld, lastData, lastCount, lastOutput, lastDetail, lastEnvironment, lastStaged, lastDiffuseRamps, fineValues, materials, anchorCount = 0;
+     let packed = empty, historyValid = false, previousVP, previousPalette, previousDetailRanges, previousSection, lastQualityKey;
+     let toneKey, tone, uploadedTone, sorted, instanceDraw, expandInstances, lastInstances;
++    let opaqueOrder, opaqueOrderCount = -1, opaqueOrderBound = false;
+ 
+     function orderFor(world, frame, camera, time, isNew, plan, width, height, scale,
+-      tolerance, histories, source, rainClocks, rainWind, quality, spriteMask, curveRows, rasterRows) {
++      tolerance, histories, source, rainClocks, rainWind, quality, spriteMask, curveRows, rasterRows, opaque) {
++      if (opaque) {
++        // Sort-free opaque raster: submit every splat once in world order; the depth test resolves visibility.
++        if (!opaqueOrderBound || opaqueOrderCount !== world.count) {
++          if (!opaqueOrder || opaqueOrder.length < world.count) opaqueOrder = new Int32Array(world.count);
++          for (let i = 0; i < world.count; i++) opaqueOrder[i] = i;
++          pipeline.setOrder(world.count === opaqueOrder.length ? opaqueOrder : opaqueOrder.subarray(0, world.count));
++          opaqueOrderBound = true;
++          opaqueOrderCount = world.count;
++        }
++        sorted = null;
++        return;
++      }
++      opaqueOrderBound = false;
+       const far = spriteMask?.hasFar ? spriteMask : null;
+       const keep = i => !curveRows?.[i] && (!quality || quality.keep[i]) && !spriteLOD?.hidden(far?.codes[i]);
+       function submitted(indices, references) {
+@@ -607,6 +621,7 @@ function createBackend(gl, toolkit, { specialize, reuseOrder, simpleOnly }) {
+       }
+       gl.bindFramebuffer(gl.FRAMEBUFFER, buffer.framebuffer);
+       gl.viewport(0, 0, width, height);
++      if (options.u_hard > 0.5) buffer.ensureDepth();
+       if (options.u_coverageVotePass) {
+         gl.clearBufferfv(gl.COLOR, 0, [0,0,0,1]);
+         gl.clearBufferfv(gl.COLOR, 1, zero);
+@@ -660,6 +675,16 @@ function createBackend(gl, toolkit, { specialize, reuseOrder, simpleOnly }) {
+         gl.enable(gl.BLEND);
+         gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+       }
++      // Sort-free opaque raster: depth test on, blending off, clear the depth buffer for this pass.
++      const opaqueDraw = options.u_hard > 0.5;
++      if (opaqueDraw) {
++        gl.disable(gl.BLEND);
++        gl.enable(gl.DEPTH_TEST);
++        gl.depthFunc(gl.LEQUAL);
++        gl.depthMask(true);
++        gl.colorMask(true, true, true, true);
++        gl.clearBufferfv(gl.DEPTH, 0, [1]);
++      }
+       const surfaces = options.surfaces, previews = options.scaleSurfaces, spriteRows = options.spriteRows;
+       const hasSurfaces = Boolean(surfaces || previews?.some(Boolean) || spriteRows?.length);
+       const hasProxies = !options.u_markPass && !!options.proxy && gaussianProxies.hasGeometry;
+@@ -730,7 +755,7 @@ function createBackend(gl, toolkit, { specialize, reuseOrder, simpleOnly }) {
+         if (weightsOnly) gl.colorMask(true,true,true,true);
+         gl.depthMask(false);
+         if(!options.u_idx&&!options.u_coverageVotePass){gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);}
+-      }else if(options.u_idx!==3)gl.disable(gl.DEPTH_TEST);
++      }else if(options.u_idx!==3&&!opaqueDraw)gl.disable(gl.DEPTH_TEST);
+       shader.bindFilterRows?.();
+       // Surface atlas allocation and material draws can change texture bindings.
+       if (shader.gaussianRows) gaussianRows.rebind();
+@@ -739,7 +764,7 @@ function createBackend(gl, toolkit, { specialize, reuseOrder, simpleOnly }) {
+       if (shader.pbr) pbrTable.bind();
+       gl.useProgram(shader.p);
+       shader.set({
+-        ...options,u_markPass:!!options.u_markPass,u_filterMatte:!!options.coverageFilter,u_meshDepthProxy:meshDepthUnit,u_geometryDepth:+(hasSurfaces||hasProxies||hasPlanes),
++        ...options,u_markPass:!!options.u_markPass,u_filterMatte:!!options.coverageFilter,u_meshDepthProxy:meshDepthUnit,u_geometryDepth:+(hasSurfaces||hasProxies||hasPlanes||opaqueDraw),
+         u_proxyGrid: options.proxy ? [options.proxy.width/width, options.proxy.height/height] : [1,1],
+         u_portalCoverPlane: options.u_portalCoverPlane ?? zero,
+         u_paintPass: !!options.u_paintPass, u_splatPaintPass: !!options.u_splatPaintPass, u_coverageVotePass: !!options.u_coverageVotePass,
+@@ -1185,7 +1210,13 @@ function createBackend(gl, toolkit, { specialize, reuseOrder, simpleOnly }) {
+           vote.source.resize(width, height);
+         }
+       }
+-      const colored = !temporal && !filter && !spatialMarks && !raw && !finiteCurves && !portableStages && !frameTone && !patterned && !coverage && (frame.colored ?? true);
++      // Sort-free opaque raster (opt-in per frame or per renderer): one depth-tested, unblended pass in world order.
++      // Anything that needs back-to-front order (glass, water, layered/soft coverage, vote/filter, temporal history, cutaway) stays on the sorted path.
++      const opaqueEarly = (frame.opaque ?? opaqueDefault) === true && !raw && plane === zero && !cover && !reflectionCapture && !group &&
++        !frame.order && !glass && !sourceWater && !layeredGlass && !coverage && !filter && !vote && !liveBoundaryPass && !temporal &&
++        !dampingAllowed && !tolerance && !portableStages && !masked && !constraints && !pbr && !frameTone && !spatialMarks && !world.opticalSplats &&
++        !gaussianProfile && !proxyPlan && !cutaway && !localOrder && !engraved && frame.portal === undefined && !frame.fade;
++      const colored = !opaqueEarly && !temporal && !filter && !spatialMarks && !raw && !finiteCurves && !portableStages && !frameTone && !patterned && !coverage && (frame.colored ?? true);
+       const detail = prepareDetail(world, budget);
+       const scopedCleanup = !!needsDetailFlags && !!detail?.flags;
+       const protectGaps = scopedCleanup && budget.protectsGaps;
+@@ -1250,8 +1281,10 @@ function createBackend(gl, toolkit, { specialize, reuseOrder, simpleOnly }) {
+         gaussianMaterialPalette.resize(width, height);
+         historyValid = false;
+       }
++      let opaque = opaqueEarly && !trails && !rules.length && !frame.reconstruction && !world.dataMarks;
+       const splatPaint = !raw && splatPaintStyle(world, frame.splatPaint ?? world.splatPaint);
+       if (splatPaint) {
++        opaque = false;
+         splatPaintPass ??= createSplatPaintPass({ table, target, maxSize, program, textureUnit, fullscreen });
+         splatPaintPass.resize(width, height);
+         historyValid = false;
+@@ -1268,10 +1301,12 @@ function createBackend(gl, toolkit, { specialize, reuseOrder, simpleOnly }) {
+           { direction: [m[2], m[6], m[10]], ...(ortho ? {} : { eye }) });
+         geometryData = paintData;
+       }
++      if (paintActive) opaque = false;
+       const paintView = paintActive ? camera.view : undefined;
+       if (portableStages) geometryData = contract.materialData(portableStages, world, geometryData);
+       const diffuseRamps = colorMode === 'baked' && applyDiffuseRamps(toolkit, world, frame, camera, t, time, geometryData, patterned);
+       if (diffuseRamps) geometryData = diffuseRamps.data;
++      if (diffuseRamps || lastDiffuseRamps) opaque = false;
+       if (diffuseRamps || lastDiffuseRamps) historyValid = false;
+       if ((paintView || lastPaintView) && (!paintView || !lastPaintView || !sameValues(paintView, lastPaintView)))
+         historyValid = false;
+@@ -1544,8 +1579,12 @@ function createBackend(gl, toolkit, { specialize, reuseOrder, simpleOnly }) {
+         visible:sampleCoverage && (flags=>sampleCoverage.visible(flags,withdrawal))
+       };
+       const curvePlan = curveSettings && prepareFiniteCurves(toolkit.KIT,world,geometryData,camera,width,height,curveSettings);
++      if (opaque && (meshLayers.length || brickLayers.length || spriteSurfaces || decals?.length || world.scalePreviews && frame.scalePreviews !== false ||
++          spriteMask || spriteRows?.length || reliefMeshes.length || emitterFrame?.display || curvePlan?.count || marks || engraving || captureNormals ||
++          footprints || frame.instances !== undefined || vote || filter || meshLayers.length || brickLayers.length))
++        opaque = false;
+       orderFor(world, frame, camera, time, isNew, plan, width, height, scale, tolerance, histories, source, rainClocks, rainWind,
+-        selection, spriteMask, curvePlan?.rows, !plan && !engraved && !localOrder && geometryData === world.data ? geometryData : undefined);
++        selection, spriteMask, curvePlan?.rows, !plan && !engraved && !localOrder && geometryData === world.data ? geometryData : undefined, opaque);
+       if (patterned) {
+         const pixelRows=()=>{
+           const source=diffuseRamps?.pixels ?? world.pix;
+@@ -1721,7 +1760,7 @@ function createBackend(gl, toolkit, { specialize, reuseOrder, simpleOnly }) {
+           indices, surfaceFrame: { ...surfaceFrame, lighting: undefined } });
+         textureUnit(13,glassBoundary.textures[0]);
+       }
+-      drawGeometry(shader, geometry, rw, rh, { u_idx: 0, u_snap: +(!raw && !colored), u_hard: 0,
++      drawGeometry(shader, geometry, rw, rh, { u_idx: 0, u_snap: +(!raw && !colored), u_hard: opaque ? 1 : 0,
+         contourStage: shader.sharedContours && 2,
+         u_materialGridScale: samples, background, tangent, proxy, lookGrid:coverage&&[width,height],layeredGlass,surfaces,scaleSurfaces,spriteRows,spriteGrid:[width/rw,height/rh],surfaceFrame }, water, wet, env);
+       if (colored)
+@@ -1771,7 +1810,7 @@ function createBackend(gl, toolkit, { specialize, reuseOrder, simpleOnly }) {
+           tangent, lookGrid: coverage && [width, height] }, water, wet, env);
+       }
+       if (drawOwnership)
+-        drawGeometry(shader, owner, width, height, { u_idx: 1, u_snap: +(!liveBoundaryPass || !raw), u_hard: 0, tangent,proxy,surfaces,scaleSurfaces,spriteRows,historyOwner,surfaceFrame:{...surfaceFrame,index:true,graphDepth:packedDepth} });
++        drawGeometry(shader, owner, width, height, { u_idx: 1, u_snap: +(!liveBoundaryPass || !raw), u_hard: opaque ? 1 : 0, tangent,proxy,surfaces,scaleSurfaces,spriteRows,historyOwner,surfaceFrame:{...surfaceFrame,index:true,graphDepth:packedDepth} });
+       if(marks){
+         marks.bindSites();
+         drawGeometry(shader,restTarget,width,height,{u_idx:1,u_markPass:true,u_snap:1,u_hard:0,tangent,proxy,
+@@ -2341,7 +2380,7 @@ function createBackend(gl, toolkit, { specialize, reuseOrder, simpleOnly }) {
+   }
+ }
+ 
+-export function createRenderer(canvas, { toolkit, specialize = true, reuseOrder = true, resolve = 'auto', contextAttributes, input } = {}) {
++export function createRenderer(canvas, { toolkit, specialize = true, reuseOrder = true, resolve = 'auto', opaque = false, contextAttributes, input } = {}) {
+   if (typeof canvas?.getContext !== 'function')
+     throw new TypeError('Ink Studio needs a canvas or OffscreenCanvas');
+   if (typeof toolkit?.PixelLook?.glsl !== 'string')
+@@ -2352,7 +2391,7 @@ export function createRenderer(canvas, { toolkit, specialize = true, reuseOrder
+     ...contextAttributes, alpha: false, antialias: false, depth: false, stencil: false
+   });
+   if (!gl) throw new Error('Ink Studio GPU rendering requires WebGL 2');
+-  const backendOptions = { specialize, reuseOrder, simpleOnly: resolve === 'simple' };
++  const backendOptions = { specialize, reuseOrder, simpleOnly: resolve === 'simple', opaque: opaque === true };
+   let backend = createBackend(gl, toolkit, backendOptions);
+   let controls;
+   if(input!==undefined&&input!==false) {
+diff --git a/src/webgl/shaders.mjs b/src/webgl/shaders.mjs
+index 6bf4a8c9..6bd5578a 100644
+--- a/src/webgl/shaders.mjs
++++ b/src/webgl/shaders.mjs
+@@ -68,7 +68,7 @@ ${spriteReconstruction ? 'uniform highp sampler2D u_spriteLod; uniform int u_spr
+ uniform mat4 u_view, u_proj;
+ uniform bool u_geometryDepth;
+ uniform vec2 u_viewport;
+-uniform float u_focal, u_time, u_scale, u_snap, u_dilate, u_near, u_ortho, u_idx;
++uniform float u_focal, u_time, u_scale, u_snap, u_dilate, u_near, u_ortho, u_idx, u_crisp, u_hard;
+ uniform bool u_motionCadence, u_motionWind;
+ uniform vec4 u_effectTimes, u_effectWind;
+ uniform vec2 u_waterAndRainTime, u_rainWind; uniform float u_emissiveWind;
+@@ -568,6 +568,15 @@ ${environment ? '  v_envAxial = -cam.z;' : ''}
+     ext=(hi-lo)*0.5;
+   }` : ''}
+   if (snap${gaussianFilter ? ' && !filtered' : ''}) { vec2 px = floor((ndc * 0.5 + 0.5) * u_viewport) + 0.5; ndc = px / u_viewport * 2.0 - 1.0; }
++  // End the quad where the fragment shader stops drawing. contributionAlpha gives a crisp solid splat nothing under weight 0.38
++  // and any other nothing under the contribution minimum 0.004 (the WebGPU renderer's opacity cutoff); the owner pass needs 0.5,
++  // and the sort-free opaque raster cuts solids at 0.5. The bound is the ellipse's box at that weight, plus 0.125 px a side.
++  if (${footprints ? '!hasFootprint && ' : ''}${gaussianFilter ? '!filtered && ' : ''}!continuous) {
++    bool crispSolid = u_crisp > 0.5 && alpha >= 1.0 && coverage != ${softMode}${materialStyles ? ' && v_pixelStyle.x <= 0.0' : ''};
++    float floorWeight = crispSolid ? (u_hard > 0.5 ? 0.5 : 0.38) : 0.004;
++    float reach = sqrt(max(0.0, 2.0 * log(max(alpha, floorWeight) / floorWeight)));
++    ext = min(ext, reach * sqrt(vec2(A, C)) + 0.125);
++  }
+   vec2 extN = ext * 2.0 / u_viewport;
+   if (any(greaterThan(abs(ndc) - extN, vec2(1.0)))) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+   v_d = a_corner * ext;
+@@ -620,6 +629,11 @@ uniform float u_near;
+ uniform bool u_geometryDepth;` : ''}
+ in float v_gl; in float v_as; in float v_ast;
+ ${ascii ? ascii.fsDecl : 'uniform float u_gly;\n'}uniform float u_crisp, u_hard;
++// 4x4 ordered dither for thin splats in the sort-free opaque raster (no blending: a kept fragment is fully opaque).
++float opaqueRank(ivec2 p) {
++  const float bayer[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11., 1., 9., 15., 7., 13., 5.);
++  return (bayer[(p.x & 3) + ((p.y & 3) << 2)] + 0.5) / 16.0;
++}
+ flat in vec4 v_fm; flat in vec4 v_ft; flat in float v_fk; flat in float v_lit; flat in float v_ix; uniform vec3 u_fpal[${scenePaletteSize}]; uniform vec3 u_fog;
+ ${materialStyles || pbr || gaussianFilter ? 'uniform float u_materialGridScale;' : ''}
+ ${materialStyles ? `flat in vec4 v_pixelStyle; flat in float v_pixelFog;
+@@ -730,6 +744,14 @@ ${ascii ? ascii.fsMain : ''}  float power = -0.5 * (v_conic.x * v_d.x * v_d.x +
+   ${gaussianFilter ? 'if(v_gaussianGain>=0.0)g*=v_gaussianGain;' : ''}
+   bool continuous = v_coverage == ${continuousMode};
+   float surfaceAlpha = continuous ? smoothstep(${continuousLow}, ${continuousHigh.toFixed(2)}, g) : 0.0;
++  // Sort-free opaque raster: solids are cut at weight 0.5, thin splats are ordered-dithered so nothing blends.
++  bool opaqueRaster = u_hard > 0.5;
++  float opaqueA = 1.0;
++  if (opaqueRaster) {
++    float rank = opaqueRank(ivec2(gl_FragCoord.xy));
++    opaqueA = v_color.a >= 1.0 && v_coverage != ${softMode} ? (g > 0.5 ? 1.0 : 0.0)
++      : (contributionAlpha(power, v_color.a, false) > rank ? 1.0 : 0.0);
++  }
+   ${optical ? 'bool hasOptical = v_optical.w > 0.5; if (hasOptical && v_optical.x == 0.0) discard;' : ''}
+   ${cutaway ? `
+   float sectionAxial = ${footprints ? 'footprintPlane?footprintAxial:' : ''}v_sectionSample.x + clamp(dot(v_sectionSample.yz, v_d), -v_sectionSample.w, v_sectionSample.w);
+@@ -809,7 +831,8 @@ ${ascii ? ascii.fsMain : ''}  float power = -0.5 * (v_conic.x * v_d.x * v_d.x +
+     if (u_gaussianNormalCutoff > 0.0) {
+       float alpha = continuous ? surfaceAlpha : contributionAlpha(power, v_color.a, false);
+       if (alpha < u_gaussianNormalCutoff || v_depth < 0.0) discard;
+-    } else if (v_color.a < 1.0 ${gaussianProxy ? '&& !proxyOwnsDepth' : ''} || (continuous ? surfaceAlpha <= 0.5 : g < 0.5) || v_depth < 0.0) discard;
++    } else if (opaqueRaster ? (opaqueA < 0.5 || v_depth < 0.0)
++        : (v_color.a < 1.0 ${gaussianProxy ? '&& !proxyOwnsDepth' : ''} || (continuous ? surfaceAlpha <= 0.5 : g < 0.5) || v_depth < 0.0)) discard;
+     ${cutaway ? 'if (cutInk > 0.0) { o = vec4(0.0); od = vec4(0.0); oa = vec4(0.0); return; }' : ''}
+     ${marks ? markSplatWrite : ''}
+     float k = ${engraving ? 'v_engravingSlot>0 ? 0.0 : ' : ''}v_ix + 1.0;
+@@ -822,7 +845,7 @@ ${ascii ? ascii.fsMain : ''}  float power = -0.5 * (v_conic.x * v_d.x * v_d.x +
+     float graphDepth = round(clamp(${gaussianProxy ? '(proxyOwnsDepth ? proxyDepth : '+(cutaway ? 'sectionDepth' : 'v_depth')+')' : cutaway ? 'sectionDepth' : 'v_depth'}, 0.0, 1.0) * 16777215.0);
+     oa = vec4(mod(graphDepth,256.0), mod(floor(graphDepth/256.0),256.0), floor(graphDepth/65536.0),255.0)/255.0; ${layeredGlass && !water ? 'o_back = oa;' : ''} return; }
+   bool solid = u_crisp > 0.5 && v_color.a >= 1.0 && v_coverage != ${softMode};
+-  float a = ${gaussianFilter ? 'v_gaussianGain>=0.0 ? min(.99,g) : ' : ''}continuous ? surfaceAlpha :
++  float a = opaqueRaster ? opaqueA : ${gaussianFilter ? 'v_gaussianGain>=0.0 ? min(.99,g) : ' : ''}continuous ? surfaceAlpha :
+     (solid && u_hard > 0.5 ? (g > 0.5 ? 1.0 : 0.0) : contributionAlpha(power,v_color.a,solid));
+   ${materialStyles ? `
+   if (!continuous && solid && u_hard < 0.5 && v_pixelStyle.x > 0.0) {
+@@ -919,7 +942,7 @@ ${gaussianMaterials ? gaussianMaterialCoverage : ''}
+   bool behind = pane.a > 0.0 && splitDepth > glassDepth(pane)+0.0000001;
+   o_back = behind ? o : vec4(0.0);
+   o_through = pane.a > 0.0 && !behind ? vec4(0.0,0.0,0.0,a) : vec4(0.0);` : ''}
+-  float a2 = (v_color.a >= 1.0 ${gaussianProxy ? '|| proxyOwnsDepth' : ''}) && v_depth >= 0.0 ? a : 0.0;   // only solid splats write depth
++  float a2 = ((v_color.a >= 1.0 ${gaussianProxy ? '|| proxyOwnsDepth' : ''}) || opaqueRaster) && v_depth >= 0.0 ? a : 0.0;   // only solid splats write depth (opaque thin splats are kept opaque)
+   od = vec4(${gaussianProxy ? '(proxyOwnsDepth ? proxyDepth : '+(cutaway ? 'sectionDepth' : 'v_depth')+')' : cutaway ? 'sectionDepth' : 'v_depth'} * a2, v_gl * a * 0.5, v_lit * a2, a2);   // (green: how much glass lies over this pixel, in front of the last solid thing; a solid splat wipes it)
+   ${surfaceOrder ? `
+   if (u_surfacePeel) {
+diff --git a/tests/procedural-preview-lod.test.js b/tests/procedural-preview-lod.test.js
+index c27919b6..29bed1d7 100644
+--- a/tests/procedural-preview-lod.test.js
++++ b/tests/procedural-preview-lod.test.js
+@@ -197,3 +197,38 @@ test('screen coverage can reject a reduction while keeping the full authored spl
+   assert(data.isImmutable(wrapper.entries));
+   checkRows(wrapper.entries[0].splats);
+ });
++
++test('mergeSplatColumns merges typed columns with the same values as mergeSplats', () => {
++  const n = 64, id = new Int32Array(n), pos = new Float64Array(n * 3), nrm = new Float64Array(n * 3),
++    cov = new Float64Array(n * 6), col = new Float64Array(n * 3), opa = new Float64Array(n),
++    mat = new Int32Array(n), prot = new Uint8Array(n), records = [];
++  for (let i = 0; i < n; i++) {
++    const x = (i % 8) * 0.05, y = Math.floor(i / 8) * 0.05, radius = 0.04, f = radius * radius;
++    id[i] = i;
++    pos.set([x, y, 0], i * 3);
++    nrm.set([0, 0, 1], i * 3);
++    cov.set([f, 0, 0, f, 0, f], i * 6);
++    col.set([0.2 + (i % 5) * 0.1, 0.4, 0.6], i * 3);
++    opa[i] = 0.5 + (i % 3) * 0.2;
++    mat[i] = 0;
++    prot[i] = i % 16 === 0 ? 1 : 0;
++    records.push({ id: String(i), position: [x, y, 0], normal: [0, 0, 1], covariance: [f, 0, 0, f, 0, f],
++      opacity: opa[i], color: [col[i * 3], col[i * 3 + 1], col[i * 3 + 2]], protect: !!prot[i] });
++  }
++  const options = { ratio: 0.4, maxDistance: 0.2, lockSeams: false };
++  const columns = lod.mergeSplatColumns({ n, id, pos, nrm, cov, col, opa, mat, prot }, options);
++  const recordsResult = lod.mergeSplats(records, options);
++  assert.equal(columns.status, recordsResult.status);
++  assert.equal(columns.n, recordsResult.splats.length);
++  assert.deepEqual(columns.work, recordsResult.work);
++  for (let j = 0; j < columns.n; j++) {
++    const row = recordsResult.splats[j];
++    assert.equal(String(columns.id[j]), row.id);
++    assert.deepEqual(Array.from(columns.pos.subarray(j * 3, j * 3 + 3)), row.position);
++    assert.deepEqual(Array.from(columns.cov.subarray(j * 6, j * 6 + 6)), row.covariance);
++    assert.equal(columns.opa[j], row.opacity);
++    assert.equal(!!columns.prot[j], row.protect);
++    assert.deepEqual(Array.from(columns.memIds.subarray(columns.memStart[j], columns.memStart[j + 1])).map(String), row.members);
++  }
++  assert.equal(Object.isFrozen(columns), false);
++});
+-- 
+2.39.3 (Apple Git-146)
+

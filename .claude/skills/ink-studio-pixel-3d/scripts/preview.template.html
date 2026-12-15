@@ -1,0 +1,51 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Elderglen preview</title>
+<style>html,body{margin:0;background:#05070b}canvas{display:block}</style></head>
+<body>
+<canvas id="view" width="640" height="360"></canvas>
+<script src="../../../dist/ink-studio.browser.js"></script>
+<script src="cast.js"></script>
+<script src="scene-kit.js"></script>
+<script src="tavern.js"></script>
+<script src="square.js"></script>
+<script src="scenes.js"></script>
+<script type="module">
+import { createRenderer } from '../../../webgl.mjs';
+const canvas = document.getElementById('view');
+let renderer = null, scenes = null;
+// Renders at the native art resolution (W/art x H/art); the host enlarges it with nearest sampling.
+window.runPreview = async (o) => {
+  const W = o.w || 1280, H = o.h || 720, art = o.art || 2, AW = Math.round(W / art), AH = Math.round(H / art);
+  const t = o.t === undefined ? 1.3 : o.t, id = o.scene || 'tavern';
+  if (canvas.width !== AW || canvas.height !== AH) { canvas.width = AW; canvas.height = AH; }
+  const t0 = performance.now();
+  try {
+    if (!scenes) scenes = window.elderglenScenes({ KIT, makeBuilder, makeSculpt, PixelLook, SpriteSurface: typeof SpriteSurface !== 'undefined' ? SpriteSurface : undefined, TexturedSurface: typeof TexturedSurface !== 'undefined' ? TexturedSurface : undefined });
+    const scene = scenes[id];
+    if (!scene) throw new Error('Unknown scene ' + id);
+    const world = scene.build(scene.seed, { actors: o.actors || [] });
+    if (o.detail) world.detail = o.detail;
+    if (o.dither !== undefined) { world.dither = o.dither; if (world.look) world.look.dither = o.dither; }
+    if (o.cam) Object.assign(world.cam, o.cam);
+    if (o.look && world.look) Object.assign(world.look, o.look);
+    if (o.toneOff && world.look) world.look.tone = false;
+    const buildMs = Math.round(performance.now() - t0);
+    if (!renderer) renderer = createRenderer(canvas, { toolkit: { KIT, makeBuilder, makeSculpt, PixelLook } });
+    if (world.anim) world.anim.update(0.016, t);
+    const fov = world.cam && world.cam.fov;
+    let compat = null;
+    const t1 = performance.now();
+    renderer.render(world, { width: AW, height: AH, time: t, colored: o.colored === true, dither: world.dither == null ? 0 : world.dither, damp: false, stepAnimation: false,
+      camera: { target: world.cam.target, dist: world.cam.dist, yaw: world.cam.yaw, pitch: world.cam.pitch, ...(fov ? { fov } : {}) }, ...(fov ? { fov } : {}),
+      onCompatibility: v => { compat = v; } });
+    const renderMs = Math.round(performance.now() - t1);
+    let png = '';
+    try { png = canvas.toDataURL('image/png'); } catch (e) {}
+    return { ok: true, count: typeof world.count === 'function' ? world.count() : world.count, buildMs, renderMs, png, aw: AW, ah: AH, compat: compat ? { issues: compat.issues } : null };
+  } catch (e) { return { ok: false, error: e.message + '\n' + (e.stack || '') }; }
+};
+window.__pageReady = true;
+</script>
+</body>
+</html>

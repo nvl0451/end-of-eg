@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Elderglen · on Ink Studio</title>
+  <link rel="icon" href="assets/eg.png">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div id="backdrop" aria-hidden="true"></div>
+
+  <!-- ============ START SCREEN ============ -->
+  <section id="start-screen" class="screen">
+    <div class="start-wrap">
+      <header class="start-head">
+        <img src="assets/eg.png" alt="" class="crest">
+        <div>
+          <h1>ELDERGLEN</h1>
+          <p class="tagline">A murder mystery of scheming neighbours and soft shadows — playing on <strong>Ink Studio</strong>.</p>
+        </div>
+      </header>
+
+      <div class="start-grid">
+        <form id="start-form" autocomplete="off">
+          <div class="field-row">
+            <label class="field">
+              <span>Your god-entity <em>optional</em></span>
+              <input id="f-god" maxlength="60" placeholder="e.g. Nyx, Hermes, Hades…">
+            </label>
+            <label class="field">
+              <span>Your persona <em>optional</em></span>
+              <input id="f-persona" maxlength="140" placeholder="e.g. a disgraced city detective">
+            </label>
+          </div>
+          <div class="field-row">
+            <label class="field">
+              <span>Language</span>
+              <input id="f-language" maxlength="30" placeholder="English">
+            </label>
+            <label class="field">
+              <span>Tone of justice</span>
+              <select id="f-difficulty">
+                <option value="forgiving">Forgiving — luck is kind, consequences can wait</option>
+                <option value="standard" selected>Standard — tense, fair, dangerous if reckless</option>
+                <option value="hardboiled">Hardboiled — suspicious village, thin margins</option>
+              </select>
+            </label>
+          </div>
+          <div class="field-row">
+            <label class="field">
+              <span>Cast size <em id="f-chars-out">12 characters</em></span>
+              <input id="f-chars" type="range" min="6" max="15" step="1" value="12">
+              <small id="f-chars-note">6 core schemers + 6 supporting souls from the village (max 15).</small>
+            </label>
+            <label class="field">
+              <span>Session cost cap <em>USD · Go allowance</em></span>
+              <input id="f-budget" type="number" min="0.05" max="100" step="0.05" value="1.00">
+              <small>Turns cost roughly $0.002–$0.01. A full 50-turn story usually stays far under $0.50.</small>
+            </label>
+          </div>
+          <details class="advanced">
+            <summary>Advanced</summary>
+            <div class="field-row">
+              <label class="field">
+                <span>World seed <em>optional</em></span>
+                <input id="f-seed" type="number" placeholder="random">
+              </label>
+              <label class="field">
+                <span>Character acting per turn</span>
+                <select id="f-castmode">
+                  <option value="full" selected>Full cast — every living character acts each turn</option>
+                  <option value="lean">Lean — only those present, the killer and a few others</option>
+                </select>
+              </label>
+            </div>
+          </details>
+          <div class="start-actions">
+            <button id="start-btn" class="btn primary big" type="submit">
+              <span class="btn-label">Begin the investigation</span>
+              <span class="btn-spinner hidden"></span>
+            </button>
+            <div id="resume-list" class="resume-list"></div>
+          </div>
+          <button id="tavern-scene-btn" class="btn ghost tavern-scene-btn" type="button" title="Open just the tavern room — Mira and Bram going about their routines. No story, no LLM calls.">
+            <span class="btn-label">Tavern scene · just the room</span>
+          </button>
+          <div class="start-gfx-row">
+            <button id="start-graphics-btn" class="btn ghost" type="button">Graphics settings</button>
+            <span id="start-gfx-summary" class="gfx-summary"></span>
+          </div>
+          <p id="start-error" class="form-error hidden"></p>
+          <p class="start-foot">Every character is played by <strong>DeepSeek V4.1 Flash 1214</strong> through your OpenCode Go key, with one separate Dungeon Master who rules and validates them all. Token use and cost are tracked live in the Ledger.</p>
+        </form>
+
+        <aside class="start-aside">
+          <div class="aside-card">
+            <h3>The village</h3>
+            <div id="start-cast" class="start-cast"></div>
+          </div>
+          <div class="aside-card">
+            <h3>What you are walking into</h3>
+            <ul class="bullets">
+              <li><b>One truth, hidden.</b> The Dungeon Master invents a killer, a motive and nine clues at boot; the engine checks it all before play.</li>
+              <li><b>Everyone is alive.</b> Each turn every character you enabled takes one action for their own agenda — gossip, spy, bargain, plant evidence, protect a secret.</li>
+              <li><b>The DM rules.</b> Character proposals are only proposals: the orchestrator accepts, bends or rejects them, then narrates what really happens.</li>
+              <li><b>Spend like a detective.</b> Watch tokens and dollars per turn in the Ledger, set a cap, switch to lean casting if you want a cheaper game.</li>
+            </ul>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ GAME SCREEN ============ -->
+  <section id="game-screen" class="screen hidden">
+    <header id="topbar">
+      <div class="brand">
+        <img src="assets/eg.png" alt="">
+        <div><span class="brand-name">ELDERGLEN</span><span class="brand-sub">on Ink Studio</span></div>
+      </div>
+      <div id="dm-line" class="dm-line"></div>
+      <div class="top-right">
+        <button id="cost-pill" class="cost-pill" title="Open the Ledger"></button>
+        <button class="icon-btn" id="perf-toggle" title="Toggle performance overlay (F3)">Perf</button>
+        <button class="icon-btn" data-open="graphics">Graphics</button>
+        <button class="icon-btn" data-open="ledger">Ledger</button>
+        <button class="icon-btn" data-open="help">Guide</button>
+        <button class="icon-btn" data-open="newgame">New game</button>
+      </div>
+    </header>
+
+    <main id="layout">
+      <section id="primary">
+        <div id="stage-wrap">
+          <canvas id="stage" width="1280" height="720" aria-label="Current location diorama"></canvas>
+          <div id="stage-grain" aria-hidden="true"></div>
+          <div id="stage-overlay" class="stage-overlay hidden">
+            <div class="spinner"></div>
+            <div id="stage-overlay-text">Building…</div>
+          </div>
+          <div id="stage-plate">
+            <div class="plate-text"><span id="stage-loc-name"></span><span id="stage-loc-sub"></span></div>
+            <button id="orbit-reset" class="pill-btn" title="Reset the view">Reset view</button>
+          </div>
+          <div id="skill-banner" class="skill-banner hidden"></div>
+        </div>
+        <nav id="loc-tabs" aria-label="Locations"></nav>
+        <div id="feed" aria-live="polite"></div>
+        <div id="input-dock">
+          <div id="chips"></div>
+          <form id="action-form" autocomplete="off">
+            <input id="action-input" maxlength="290" placeholder="What do you do?  e.g. Ask Bram what happened in the square" aria-label="Your action">
+            <button id="act-btn" class="btn primary" type="submit">Act</button>
+          </form>
+        </div>
+      </section>
+
+      <aside id="side">
+        <section class="panel" id="panel-turn">
+          <div class="turn-row"><span class="kicker">Turn</span><span id="turn-count" class="turn-count">0 / 50</span></div>
+          <div class="chapter-row"><span id="chapter-label">Chapter 1</span><span id="chapter-title"></span></div>
+        </section>
+        <section class="panel" id="panel-room">
+          <h3>In the room</h3>
+          <div id="room-cards"></div>
+        </section>
+        <section class="panel" id="panel-progress">
+          <h3>The investigation</h3>
+          <div id="progress-body"></div>
+        </section>
+        <section class="panel" id="panel-roster">
+          <h3>The cast <span id="roster-count" class="count"></span></h3>
+          <div id="roster-grid"></div>
+        </section>
+        <section class="panel" id="panel-chronicle">
+          <h3>Chronicle</h3>
+          <div id="chronicle-body"></div>
+        </section>
+      </aside>
+    </main>
+  </section>
+
+  <!-- ============ TAVERN SCENE (standalone, no game UI, no LLM calls) ============ -->
+  <section id="tavern-screen" class="screen hidden" aria-label="The Gilded Ram tavern scene">
+    <canvas id="tavern-canvas" width="1280" height="720"></canvas>
+    <div id="tavern-overlay" class="stage-overlay hidden">
+      <div class="spinner"></div>
+      <div id="tavern-overlay-text">Sculpting the Gilded Ram…</div>
+    </div>
+    <div id="tavern-hint">
+      <span>The Gilded Ram</span>
+      <button id="tavern-back" class="pill-btn" type="button">Back · Esc</button>
+    </div>
+  </section>
+
+  <!-- ============ MODAL ============ -->
+  <div id="modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <button id="modal-close" class="modal-close" aria-label="Close">×</button>
+      <div id="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- ============ ENDING ============ -->
+  <div id="ending-overlay" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="ending-card">
+      <div id="ending-body"></div>
+      <div class="ending-actions">
+        <button class="btn primary" id="ending-close">Look back at the story</button>
+        <button class="btn ghost" id="ending-new">Start a new story</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="perf-overlay" class="perf-overlay hidden" aria-live="off"></div>
+  <div id="toasts"></div>
+
+  <script src="../../../dist/ink-studio.browser.js"></script>
+  <script src="lib/data.js"></script>
+  <script src="assets/ink_cast.js"></script>
+  <script src="cast.js"></script>
+  <script src="tavern.js"></script>
+  <script src="square.js"></script>
+  <script src="scenes.js"></script>
+  <script src="js/graphics.js"></script>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
