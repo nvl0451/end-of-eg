@@ -183,15 +183,15 @@
   const INK_RIGS = {
     mira: {
       armDrop: 34, pivots: {
-        torso: [0, 1.05, 0], head: [0, 1.62, 0], armL: [-0.275, 1.50, 0.02], elbowL: [-0.527, 1.245, 0.0], wristL: [-0.675, 1.098, 0.02], gripL: [-0.752, 1.032, 0.046],
-        armR: [0.275, 1.50, 0.02], elbowR: [0.527, 1.245, 0.0], wristR: [0.675, 1.098, 0.02], gripR: [0.752, 1.032, 0.046],
+        torso: [0, 1.05, 0], head: [0, 1.62, 0], armL: [-0.275, 1.50, 0.02], elbowL: [-0.527, 1.245, 0.0], wristL: [-0.630, 1.146, 0.012], gripL: [-0.752, 1.032, 0.046],
+        armR: [0.275, 1.50, 0.02], elbowR: [0.527, 1.245, 0.0], wristR: [0.630, 1.146, 0.012], gripR: [0.752, 1.032, 0.046],
         legL: [-0.105, 1.0, 0], kneeL: [-0.11, 0.55, 0.0], legR: [0.105, 1.0, 0], kneeR: [0.11, 0.55, 0.0], mark: [0, 2.30, 0]
       }
     },
     bram: {
       armDrop: 32, pivots: {
-        torso: [0, 1.05, 0], head: [0, 1.62, 0], armL: [-0.28, 1.50, 0.02], elbowL: [-0.545, 1.245, 0.0], wristL: [-0.686, 1.092, 0.02], gripL: [-0.742, 1.022, 0.048],
-        armR: [0.28, 1.50, 0.02], elbowR: [0.545, 1.245, 0.0], wristR: [0.686, 1.092, 0.02], gripR: [0.742, 1.022, 0.048],
+        torso: [0, 1.05, 0], head: [0, 1.62, 0], armL: [-0.28, 1.50, 0.02], elbowL: [-0.545, 1.245, 0.0], wristL: [-0.632, 1.148, 0.012], gripL: [-0.742, 1.022, 0.048],
+        armR: [0.28, 1.50, 0.02], elbowR: [0.545, 1.245, 0.0], wristR: [0.632, 1.148, 0.012], gripR: [0.742, 1.022, 0.048],
         legL: [-0.115, 1.0, 0], kneeL: [-0.12, 0.55, 0.0], legR: [0.115, 1.0, 0], kneeR: [0.12, 0.55, 0.0], mark: [0, 2.30, 0]
       }
     }
@@ -240,7 +240,7 @@
       const armW = radial * along;
       if (armW > 0.001) {
         const upper = s < 0 ? 3 : 6, fore = s < 0 ? 4 : 7, hand = s < 0 ? 5 : 8;
-        const foreW = smooth(0.43, 0.60, t), handW = smooth(0.795, 0.875, t);
+        const foreW = smooth(0.43, 0.60, t), handW = smooth(0.682, 0.718, t);
         if (foreW <= 0.001) return [upper, armW, 1]; // shoulder blends into torso
         if (foreW < 0.999) {
           // around the elbow: blend upper arm <-> forearm (normalize so weights sum to 1)
@@ -870,10 +870,12 @@
     sit: LOOP('Ambient', 'Sit', 0.45, (t, ph) => {
       const sw = Math.sin(t * 0.8 + ph), lk = Math.sin(t * 0.45 + ph * 1.7);
       return {
-        bob: -0.42 + 0.004 * Math.sin(t * 1.4 + ph), lean: 3 + 0.8 * Math.sin(t * 0.7 + ph), roll: 0.6 * Math.sin(t * 0.5 + ph), twist: 2 * lk,
+        bob: -0.42 + 0.004 * Math.sin(t * 1.4 + ph), lean: 3 + 0.8 * Math.sin(t * 1.2 + ph), roll: 0.5 * Math.sin(t * 0.5 + ph), twist: 2 * lk,
         legL: -86, legR: -86, kneeL: 84, kneeR: 84, legLz: -8, legRz: 8,
-        armLx: -6 + 1.2 * sw, armLz: 18, elbowL: -70 + 2 * sw, elbowLz: 42,
-        armRx: -6 - 1.2 * sw, armRz: -18, elbowR: -70 - 2 * sw, elbowRz: -42,
+        armLx: -8 + 1.0 * sw, armLy: 0, armLz: 20, elbowL: -72 + 1.5 * sw, elbowLy: 0, elbowLz: 40,
+        wristLx: 0, wristLy: 116 + 2 * sw, wristLz: -12,
+        armRx: -8 - 1.0 * sw, armRy: 0, armRz: -20, elbowR: -72 - 1.5 * sw, elbowRy: 0, elbowRz: -40,
+        wristRx: 0, wristRy: -116 - 2 * sw, wristRz: 12,
         headX: 2 + 2 * Math.sin(t * 0.7 + ph), headY: 16 * lk, headZ: 1.5 * Math.sin(t * 0.5 + ph)
       };
     }),
@@ -908,12 +910,12 @@
       };
     }),
     think: LOOP('Social', 'Think', 0.4, (t, ph) => {
-      const s = Math.sin(t * 1.7 + ph), s2 = Math.sin(t * 0.9 + ph * 1.3);
+      const s = Math.sin(t * 1.6 + ph), s2 = Math.sin(t * 0.8 + ph * 1.3);
       return {
         bob: 0.006 + 0.004 * Math.sin(t * 1.2 + ph), lean: 2 + 0.6 * s, twist: -3 + 2 * s2, roll: 0.8 * s2,
         kneeL: 3, kneeR: 3, legL: -2, legR: 2, legLz: -3, legRz: 3,
-        armLx: -29.4 + 1.5 * s2, armLy: 30.9, armLz: 32.6, elbowL: -87.1 + 2 * s2, elbowLy: -16, elbowLz: 57, wristLx: -24.4, wristLy: 72.2, wristLz: -54.9,
-        armRx: -101 + 1.5 * s, armRy: -32.4, armRz: -56.3, elbowR: -96.9 - 2 * s, elbowRy: 28.6, elbowRz: -70.4, wristRx: 41.1, wristRy: -72.4 + 3 * s, wristRz: 46.2,
+        armLx: -20.7 + 1.2 * s2, armLy: 0, armLz: 20.5, elbowL: -42.3 + 1.5 * s2, elbowLy: 0, elbowLz: 91.3, wristLx: 0, wristLy: 0, wristLz: 0,
+        armRx: -71.3 + 1.5 * s, armRy: 0, armRz: -49.8, elbowR: -79.8 - 2 * s, elbowRy: 0, elbowRz: -84.3, wristRx: 0, wristRy: 0, wristRz: 2 * s,
         headX: 6 + 2 * Math.sin(t * 0.9 + ph), headY: 8 * s2, headZ: 5 + 1.5 * s2
       };
     }),
@@ -945,21 +947,19 @@
         bob: 0.008 + 0.004 * Math.sin(t * 4.2 + ph), lean: 2 + 1.0 * Math.sin(t * 1.4 + ph), roll: 1.0 * Math.sin(t * 0.9 + ph), twist: 4 * c,
         kneeL: 3, kneeR: 3, legL: -2, legR: 2, legLz: -3, legRz: 3,
         headX: 2 + 2 * Math.sin(t * 2.4 + ph), headY: 8 * Math.sin(t * 1.1 + ph * 1.4), headZ: 2 * Math.sin(t * 1.5 + ph),
-        armLx: -21.9 + 2.5 * b, armLy: 5.1, armLz: 11.1 + 1.0 * a, elbowL: -55.4 + 5 * a, elbowLy: -23.3, elbowLz: 70.1 + 2 * b,
-        wristLx: -16.6 - 3 * a, wristLy: -50.8 - 8 * a, wristLz: -34.5 + 3 * b,
-        armRx: -29 + 4 * a, armRy: -19.3, armRz: -15.1 + 1.5 * b, elbowR: -69 + 7 * b, elbowRy: -12, elbowRz: -53.5 + 4 * a,
-        wristRx: -56 + 4 * a, wristRy: 39.1 + 14 * b, wristRz: 73.5 + 3 * a
+        armLx: -15.3 + 2.2 * b, armLy: 0, armLz: 12.9 + 0.8 * c, elbowL: -64.1 + 4 * c, elbowLy: 0, elbowLz: 62.1, wristLx: 4 * a, wristLy: 0, wristLz: 0,
+        armRx: -30.2 + 4.5 * a, armRy: 0, armRz: -15.3 + 1.2 * b, elbowR: -69.9 + 5 * b, elbowRy: 0, elbowRz: -60.9 + 2 * a, wristRx: -6 * a, wristRy: 0, wristRz: 0
       };
     }),
     listen: LOOP('Social', 'Listen', 0.36, (t, ph) => {
       const s = Math.sin(t * 1.4 + ph), b = Math.sin(t * 0.55 + ph);
       return {
         ...HIP_L,
-        bob: 0.008 + 0.004 * Math.sin(t * 1.2 + ph), lean: 5 + 1.2 * Math.sin(t * 1.2 + ph), roll: 1.5, twist: -4 + 2 * Math.sin(t * 0.7 + ph),
+        bob: 0.008 + 0.004 * Math.sin(t * 1.2 + ph), lean: 4 + 1.2 * Math.sin(t * 1.2 + ph), roll: 1.5, twist: -4 + 2 * Math.sin(t * 0.7 + ph),
         kneeL: 3, kneeR: 3, legL: -2, legR: 2, legLz: -3, legRz: 3,
-        headX: 2 + 1.5 * Math.sin(t * 2.2 + ph), headY: -10 + 6 * b, headZ: 9,
-        armRx: -149.2 + 2 * s, armRy: -37.6, armRz: 35.6 + 1.5 * Math.sin(t * 0.8 + ph), elbowR: -139.7, elbowRy: -29.8, elbowRz: -105.3,
-        wristRx: -35.4, wristRy: 49.5 + 4 * Math.sin(t * 0.9 + ph), wristRz: -3.4
+        headX: 2 + 1.5 * Math.sin(t * 2.2 + ph), headY: -10 + 5 * b, headZ: 9,
+        armRx: -145.2 + 1.5 * s, armRy: 0, armRz: 5.2 + 1.2 * Math.sin(t * 0.8 + ph), elbowR: -105.7, elbowRy: 0, elbowRz: -89.2,
+        wristRx: 0, wristRy: 0, wristRz: 4 * s
       };
     }),
     nod: ONE('Social', 'Nod', 0.24, 1.3, t => {
@@ -1003,8 +1003,8 @@
         ...HIP_L,
         bob: 0.008 + 0.004 * Math.sin(t * 6 + ph), lean: 4 + 1 * b, twist: 3 * b, roll: 0.8 * b, headX: 2, headY: -5 + 3 * b, headZ: -2,
         kneeL: 3, kneeR: 3, legL: -2, legR: 2, legLz: -3, legRz: 3,
-        armRx: -40.2 + 2 * curl, armRy: 19.7, armRz: -11.8, elbowR: -27.5 - 15 * curl, elbowRy: 19.1, elbowRz: -90.6 + 8 * curl,
-        wristRx: -47.2 - 5 * curl, wristRy: 43.5 + 48 * curl, wristRz: 75.1
+        armRx: -34.5 + 2 * curl, armRy: 0, armRz: -14.6, elbowR: -67.9 + 14 * curl, elbowRy: 0, elbowRz: -62.4 + 6 * curl,
+        wristRx: -5 + 38 * curl, wristRy: 0, wristRz: 0
       };
     }),
     point: LOOP('Social', 'Point', 0.36, (t, ph) => {
@@ -1019,8 +1019,8 @@
     salute: ONE('Social', 'Salute', 0.26, 1.95, t => {
       const e = envelope(t, 0.32, 0.95, 0.55);
       return {
-        armRx: -150 * e, armRy: 5.7 * e, armRz: 4 + 13.1 * e, elbowR: -58.2 * e, elbowRy: -30 * e, elbowRz: -116 * e,
-        wristRx: 37.2 * e, wristRy: 77.5 * e, wristRz: -58.2 * e,
+        armRx: -150 * e, armRy: 0, armRz: 4 - 19.5 * e, elbowR: 3.8 * e, elbowRy: 0, elbowRz: -105.1 * e,
+        wristRx: 0, wristRy: 0, wristRz: 0,
         armLx: -4 * e, armLy: 0, armLz: -4 + 13 * e, elbowL: -10 * e, elbowLy: 0, elbowLz: 3 * e,
         lean: -1 * e, twist: -3 * e, headX: -3 * e, headZ: -2 * e, bob: 0.008 + 0.004 * e, squash: 0.015 * e, kneeL: 2 + 2 * e, kneeR: 2 + 2 * e
       };
@@ -1113,8 +1113,10 @@
       return {
         bob: 0.008 + 0.006 * c, lean: 2, twist: 1.5 * b, headX: -2, headY: 3 * b, headZ: 1.5 * b,
         kneeL: 4, kneeR: 4, legL: -2, legR: 2, legLz: -3, legRz: 3,
-        armLx: -30 - 2 * c, armLy: 0, armLz: 8 + 14 * c, elbowL: -58, elbowLy: 0, elbowLz: 82 + 14 * c, wristLx: 0, wristLy: 180, wristLz: 0,
-        armRx: -30 - 2 * c, armRy: 0, armRz: -8 - 14 * c, elbowR: -58, elbowRy: 0, elbowRz: -82 - 14 * c, wristRx: 0, wristRy: -180, wristRz: 0
+        armLx: -43 + 12.2 * c, armLy: 0, armLz: 6.1 + 18.1 * c, elbowL: -34.7 - 12.3 * c, elbowLy: 0, elbowLz: 108.4 - 8.7 * c,
+        wristLx: 52.2 - 16.2 * c, wristLy: 177.8 - 9.3 * c, wristLz: 1.5 - 1.6 * c,
+        armRx: -43 + 12.2 * c, armRy: 0, armRz: -6.1 - 18.1 * c, elbowR: -34.7 - 12.3 * c, elbowRy: 0, elbowRz: -108.4 + 8.7 * c,
+        wristRx: 52.2 - 16.2 * c, wristRy: -177.8 + 9.3 * c, wristRz: -1.5 + 1.6 * c
       };
     }),
     laugh: LOOP('Social', 'Laugh', 0.32, (t, ph) => {
@@ -1128,25 +1130,27 @@
       };
     }),
     cry: LOOP('Social', 'Cry', 0.42, (t, ph) => {
-      const sob = Math.sin(t * 7 + ph), sh = Math.abs(sob), s5 = Math.sin(t * 5 + ph), s8 = Math.sin(t * 8 + ph), s4 = Math.sin(t * 4 + ph);
+      const sob = Math.sin(t * 7 + ph), sh = Math.abs(sob), s5 = Math.sin(t * 5 + ph), s4 = Math.sin(t * 4 + ph), s8 = Math.sin(t * 8 + ph);
       return {
         bob: 0.004 + 0.011 * sh, lean: 8 + 2 * Math.sin(t * 3.5 + ph) + 1.5 * sh, roll: 1.2 * Math.sin(t * 1.5 + ph), squash: -0.018 * sh,
         kneeL: 8 + 2 * sh, kneeR: 8 + 2 * sh, legL: -8, legR: -8, legLz: -3, legRz: 3,
-        armLx: -129.4 + 2 * s5, armLy: 20.4, armLz: 34.8 + 1.5 * s8, elbowL: -104.8 + 2.5 * s8, elbowLy: 29.7, elbowLz: 66.2,
-        wristLx: -76.6 + 3 * s8, wristLy: -18.8 + 2 * s4, wristLz: -45.8 + 2 * s8,
-        armRx: -110.5 - 2 * s5, armRy: 20.6, armRz: -31.2 - 1.5 * s4, elbowR: -57.1 - 2.5 * Math.sin(t * 8 + ph + 0.4), elbowRy: -4.3, elbowRz: -91.4,
-        wristRx: -47.8 - 3 * s8, wristRy: 44.5 + 2 * s4, wristRz: 59 + 2 * s8,
+        armLx: -134.5 + 1.5 * s5, armLy: 0, armLz: 0.7, elbowL: -44.7 - 2 * s8, elbowLy: 0, elbowLz: 94.3,
+        wristLx: -3.6 + 2 * s8, wristLy: 0, wristLz: -2 + 2 * s4,
+        armRx: -120.8 - 1.5 * s5, armRy: 0, armRz: -12.6, elbowR: -62.1 - 2 * s8, elbowRy: 0, elbowRz: -83.7,
+        wristRx: 0, wristRy: 0, wristRz: 0.2 + 2 * Math.sin(t * 8 + ph + 0.4),
         headX: 15 + 3 * sob, headY: 4 * Math.sin(t * 0.8 + ph), headZ: 2 * Math.sin(t * 3.5 + ph)
       };
     }),
     plead: LOOP('Social', 'Plead', 0.38, (t, ph) => {
-      const w = Math.sin(t * 2.8 + ph), w2 = Math.sin(t * 1.8 + ph);
+      const w = Math.sin(t * 2.8 + ph), w2 = Math.sin(t * 1.8 + ph), b2 = Math.sin(t * 2.2 + ph);
       return {
-        bob: 0.008 + 0.005 * w, lean: 9 + 2 * w2, twist: 2 * w, roll: 1 * w2,
-        headX: 3 + 2 * Math.sin(t * 2.2 + ph), headY: 5 * Math.sin(t * 0.9 + ph), headZ: 3 * Math.sin(t * 1.3 + ph),
+        bob: 0.008 + 0.005 * w, lean: 8 + 2 * w2, twist: 2 * w, roll: 1 * w2,
+        headX: 3 + 2 * b2, headY: 4 * Math.sin(t * 0.9 + ph), headZ: 3 * Math.sin(t * 1.3 + ph),
         kneeL: 10, kneeR: 10, legL: -6, legR: -6, legLz: -3, legRz: 3,
-        armLx: -36 + 1.5 * w, armLy: 0, armLz: 24, elbowL: -72 - 2 * w, elbowLy: 0, elbowLz: 100 + 1 * w, wristLx: 0, wristLy: 180 + 2 * w, wristLz: 0,
-        armRx: -36 + 1.5 * w, armRy: 0, armRz: -24, elbowR: -72 - 2 * w, elbowRy: 0, elbowRz: -100 - 1 * w, wristRx: 0, wristRy: -180 - 2 * w, wristRz: 0
+        armLx: -30.8 + 1.2 * w, armLy: 0, armLz: 24.2, elbowL: -47 - 2 * w, elbowLy: 0, elbowLz: 99.7 + 1 * w,
+        wristLx: 36 + 1.5 * w, wristLy: 168.5 + 2 * w, wristLz: -0.1,
+        armRx: -30.8 + 1.2 * w, armRy: 0, armRz: -24.2, elbowR: -47 - 2 * w, elbowRy: 0, elbowRz: -99.7 - 1 * w,
+        wristRx: 36 + 1.5 * w, wristRy: -168.5 - 2 * w, wristRz: 0.1
       };
     }),
     toast: LOOP('Social', 'Raise a toast', 0.36, (t, ph) => {
@@ -1180,15 +1184,15 @@
       };
     }),
     taunt: LOOP('Social', 'Taunt', 0.3, (t, ph) => {
-      const c = 0.5 + 0.5 * Math.sin(t * 5 + ph), b = Math.sin(t * 2.5 + ph), bounce = Math.abs(Math.sin(t * 5 + ph));
+      const w = Math.sin(t * 5 + ph), curl = 0.5 + 0.5 * w, w2 = Math.sin(t * 5 + ph + 1.6), curl2 = 0.5 + 0.5 * w2, b = Math.sin(t * 2.5 + ph), bounce = Math.abs(Math.sin(t * 5 + ph));
       return {
-        bob: 0.006 + 0.012 * bounce, lean: 7 + 4 * b, twist: 4 * Math.sin(t * 2 + ph), roll: 2 * b,
+        bob: 0.006 + 0.012 * bounce, lean: 8 + 3 * b, twist: 4 * Math.sin(t * 2 + ph), roll: 2 * b,
         headX: -2 + 2 * b, headY: 8 * Math.sin(t * 1.2 + ph), headZ: 5 * Math.sin(t * 1.2 + ph + 0.5),
         kneeL: 9, kneeR: 9, legL: -6, legR: -6, legLz: -8, legRz: 8,
-        armLx: -40.7, armLy: 16.2, armLz: 15.6, elbowL: -85.2 - 10 * c, elbowLy: 22, elbowLz: 56.4 + 12 * c,
-        wristLx: -61.5, wristLy: -20.1 - 36 * c, wristLz: -36.2,
-        armRx: -40.2, armRy: 19.7, armRz: -11.8, elbowR: -27.5 - 15 * c, elbowRy: 19.1, elbowRz: -90.6 + 8 * c,
-        wristRx: -47.2, wristRy: 43.5 + 48 * c, wristRz: 75.1
+        armLx: -34.5, armLy: 0, armLz: 14.6, elbowL: -67.9 + 14 * curl, elbowLy: 0, elbowLz: 62.4 + 6 * curl,
+        wristLx: -5 + 38 * curl, wristLy: 0, wristLz: 0,
+        armRx: -34.5, armRy: 0, armRz: -14.6, elbowR: -67.9 + 14 * curl2, elbowRy: 0, elbowRz: -62.4 - 6 * curl2,
+        wristRx: -5 + 38 * curl2, wristRy: 0, wristRz: 0
       };
     }),
     flex: LOOP('Social', 'Flex', 0.36, (t, ph) => {

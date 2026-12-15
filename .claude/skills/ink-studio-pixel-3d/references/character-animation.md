@@ -133,7 +133,7 @@ Files:
   `twist`, `roll`) so legs stay planted, while `bodyLean` / `bodyRoll` tilt the whole body about the feet
   (falls, dodges). Skinning is linear blend across up to two bones (`part`, `part2`, `w` arrays per vertex):
   arm capsule blends torso/upper arm at shoulder, upper arm <-> forearm across the elbow (`smooth(0.43,0.60,t)`)
-  and forearm <-> hand across the wrist (`smooth(0.795,0.875,t)`); leg chain blends root <-> thigh at the hip,
+  and forearm <-> hand across the wrist (`smooth(0.682,0.718,t)`); leg chain blends root <-> thigh at the hip,
   thigh <-> shin across the knee (`smooth(0.44,0.62,y)`); torso blends root <-> torso across the waist
   (`smooth(0.90,1.14,y)`). Splat-sculpted characters mirror this with tags `armL/foreL/handL`, `armR/foreR/handR`,
   `legL/shinL`, `legR/shinR` (parts `foreL` parent `armL`, `handL` parent `foreL` pivot wrist, `shinL` parent
@@ -142,12 +142,18 @@ Files:
 - **Wrist rotations are hand-local:** each hand gets an orthonormal rest frame `handFrame(wrist, grip)`:
   canonical +Y = wrist -> fingers, +Z = forward palm normal, +X = Y x Z. Wrist channels are conjugated:
   `L_wrist = H * eulerDeg(wx, wy, wz) * H^T` (helpers `handFrame`, `wristRot`, `matToEuler`). What each channel
-  does visually depends on the arm pose (e.g. in the palm-up beckon base `wristRy` flicks the fingers up toward
-  the face; in an abducted arm `wristRz` waves the hand side-to-side). Use `wristLy ~ +180 / wristRy ~ -180`
-  to turn both hands palm-to-palm for clap/plead/confess.
+  does visually depends on the arm pose (e.g. in the palm-up beckon base `wristRx` flicks the fingers; in an
+  abducted arm `wristRz` waves the hand side-to-side). **Keep hand gestures clean:** do NOT combine `armLy` /
+  `elbowLy` rolls with multi-axis wrist angles — that produces gimbal-like twists and crumpled cuffs even with
+  correct skinning. Solve gestures with pure arm X/Z rotations and at most one small wrist axis (≤~40°); the
+  clean sit/think/talk/listen/cry/salute/beckon/taunt poses below use zero or single-axis wrist channels.
+  Palm-to-palm poses (clap/plead) use a pronation twist `wristLy ≈ +168.5` (left) / `wristRy ≈ -168.5` (right)
+  plus `wristLx/Rx ≈ 36` at the wrist crease, with hand centres ~±0.042 in x so the palms meet without overlap.
 - Ink pivots (`G.INK_RIGS`): waist `(0,1.05,0)`, shoulders `(±0.275..0.28, 1.50, 0.02)`, elbows
-  `(±0.527..0.545, 1.245, 0)`, wrists `(±0.675..0.686, 1.098..1.092, 0.02)`, grips `(±0.742..0.752, 1.022..1.032,
-  0.046)`, hips `(±0.105..0.115, 1.0, 0)`, knees `(±0.11..0.12, 0.55, 0)`, neck `(0,1.62,0)`, mark `(0,2.30,0)`.
+  `(±0.527..0.545, 1.245, 0)`, **wrists at the measured narrow wrist cross-section `(±0.630..0.632, 1.146..1.148,
+  0.012)`** (≈0.13 m from the elbow along the forearm; the earlier `±0.675..0.686, 1.09` pivot sat inside the
+  palm and cut the hand mesh in half when rotating), grips `(±0.742..0.752, 1.022..1.032, 0.046..0.048)`, hips
+  `(±0.105..0.115, 1.0, 0)`, knees `(±0.11..0.12, 0.55, 0)`, neck `(0,1.62,0)`, mark `(0,2.30,0)`.
   Rest mesh is an A-pose; per-rig `armDrop` (34°/32°) lowers the arm inward at the shoulder.
 - Channels: `bob, bodyLean, bodyRoll, lean, twist, roll, spin, squash, headX/Y/Z, armLx/Ly/Lz,
   elbowL/Ly/Lz, wristLx/Ly/Lz, armRx/Ry/Rz, elbowR/Ry/Rz, wristRx/Ry/Rz, legL/Ly/Lz, kneeL, legR/Ry/Rz,
@@ -161,30 +167,38 @@ Files:
   forearm straight up in the frontal plane with elbowLz ≈ -100 (left) / elbowRz ≈ +100 (right) — used for the
   real double-biceps `flex` and `wave`. Leg X negative raises thigh forward, positive swings back;
   **kneeL/kneeR positive bends shin backward**.
-- Tuned pose presets in the current library (all verified in the isolated studio player):
-  relaxed arms `(-4, 9, -10, 3)`; hands on hips `armLx:8, armLz:-4, elbowL:-12, elbowLz:64`; sitting
-  `armLx:-6, armLz:18, elbowL:-70, elbowLz:42`; kneeling `armLx:-4, armLz:16, elbowL:-26, elbowLz:14`; crouch
-  hands on knees `(-30, 18, -18, 8)`; **arms crossed** `armL:(-63.8, ly 29.2, z 43.1, elbow -44.5, ly 24.6,
-  z 46.3, wrist -28.5,-40.5,37.5)` + `armR:(-37.9, ly -7.9, z -32.5, elbow -13.9, ly -9.4, z -68.8, wrist
-  -18.6,-25.5,16.3)` — hands rest near opposite elbows, forearms cross ~8–10 cm in front of the chest (no body
-  clipping on Mira or Bram); **think** `armR:(-101, -32.4, -56.3, elbow -96.9, 28.6, -70.4, wrist 41.1,-72.4,
-  46.2)` + `armL:(-29.4, 30.9, 32.6, elbow -87.1,-16,57, wrist -24.4,72.2,-54.9)`; **listen** hand cupped to ear
-  `armRx:-149.2, armRy:-37.6, armRz:35.6, elbowR:-139.7, elbowRy:-29.8, elbowRz:-105.3, wristR:-35.4,49.5,-3.4`
-  + left hand on hip; **wave** right arm `armRz:4+74e, elbowRz:93e, wristRz:22e*sin(8.5t)` (upper arm out,
-  forearm up, hand waves side-to-side); **salute** `armRx:-150, armRy:5.7, armRz:17.1, elbowR:-58.2, elbowRy:-30,
-  elbowRz:-116, wristR:37.2,77.5,-58.2` (flat hand at brow); **beckon** palm-up hand
-  `armRx:-40.2, armRy:19.7, armRz:-11.8, elbowR:-27.5, elbowRy:19.1, elbowRz:-90.6, wristR:-47.2, 43.5→91.5,
-  75.1` with `elbowR −15*(curl)` and `wristRy +48*(curl)` pulling fingers toward the face; **clap/plead/prayer**
-  base `armLx:-30..-36, armLz:8..24, elbowL:-58..-72, elbowLz:82..100, wristLy:180` + right mirror with
-  `armRz:-armLz, wristRy:-180`; clap oscillates armLz 8↔22, elbowLz 82↔96 (palms stay facing each other);
-  **cry** hands in front of eyes `armL:(-129.4, 20.4, 34.8, elbow -104.8, 29.7, 66.2, wrist -76.6,-18.8,-45.8)`
-  + `armR:(-110.5, 20.6, -31.2, elbow -57.1,-4.3,-91.4, wrist -47.8,44.5,59)` (palms ~8 cm in front of face,
-  never inside the head); **flex** double biceps `armLx:-8, armLz:-76..-79, elbowL:-10, elbowLz:-100..-105` +
-  `armRx:-8, armRz:76..79, elbowR:-10, elbowRz:100..105`; **toast** goblet `armRx:-12, armRz:78, elbowRz:96`;
-  **drink** mug at mouth `armRx:-69.6, armRy:22.4, armRz:-28.4, elbowR:-3.8, elbowRy:20.4, elbowRz:-122.4,
-  wristR:33.6,-84.9,7.4`; **taunt** double palm-up beckon mirrored (wrist curls toward self, bouncing);
-  **yawn** right hand covering mouth `armRx:-104.3, armRy:-38.7, armRz:-29.7, elbowR:-107.1, elbowRy:-19.3,
-  elbowRz:-38.7, wristR:-31.1,49.7,-55.1` + left arm stretched out `armLz:-95, elbowLz:-25`; **stir** ladle held
+- Tuned pose presets in the current library (all verified in close-ups in the isolated studio player):
+  relaxed arms `(-4, 9, -10, 3)`; hands on hips `armLx:8, armLz:-4, elbowL:-12, elbowLz:64`; **sitting with
+  hands resting flat on the thighs** `armLx:-8, armLz:20, elbowL:-72, elbowLz:40, wristLy:116, wristLz:-12` +
+  mirror (`armRx:-8, armRz:-20, elbowR:-72, elbowRz:-40, wristRy:-116, wristRz:12`) — palms face down at
+  y≈0.69, grip ±0.175 / z≈0.36, fingertips near the knees; kneeling `armLx:-4, armLz:16, elbowL:-26, elbowLz:14`;
+  crouch hands on knees `(-30, 18, -18, 8)`; **arms crossed** `armL:(-63.8, ly 29.2, z 43.1, elbow -44.5,
+  ly 24.6, z 46.3, wrist -28.5,-40.5,37.5)` + `armR:(-37.9, ly -7.9, z -32.5, elbow -13.9, ly -9.4, z -68.8,
+  wrist -18.6,-25.5,16.3)` — hands near opposite elbows, forearms cross ~8–10 cm in front of the chest
+  (no body clipping on Mira or Bram); **think** (clean, zero wrist, zero Y rolls): right hand at chin
+  `armRx:-71.3, armRz:-49.8, elbowR:-79.8, elbowRz:-84.3` + left arm supporting under the right elbow
+  `armLx:-20.7, armLz:20.5, elbowL:-42.3, elbowLz:91.3` (left grip meets right elbow at x≈0,y≈1.3,z≈0.3);
+  **talk** (clean, zero Y rolls, single-axis wrist ≤6°): right hand explaining `armRx:-30.2, armRz:-15.3,
+  elbowR:-69.9, elbowRz:-60.9, wristRx:-6*a`, left lower `armLx:-15.3, armLz:12.9, elbowL:-64.1, elbowLz:62.1,
+  wristLx:4*a` with small oscillating arm/elbow motion; **listen** hand cupped behind the ear with zero wrist
+  twist: `armRx:-145.2, armRz:5.2, elbowR:-105.7, elbowRz:-89.2, wristRz:4*s` + left hand on hip, lean 4,
+  headZ 9, headY -10; **wave** right arm `armRz:4+74e, elbowRz:93e, wristRz:22e*sin(8.5t)` (upper arm out,
+  forearm up, hand waves side-to-side); **salute** clean flat hand at the brow with zero wrist: `armRx:-150,
+  armRz:4-19.5e, elbowR:3.8e, elbowRz:-105.1e`; **beckon** clean palm-up hand: `armRx:-34.5,
+  armRz:-14.6, elbowR:-67.9+14*curl, elbowRz:-62.4+6*curl, wristRx:-5+38*curl` (single-axis wrist curl pulls
+  the hand/fingers up toward the face) + left hand on hip; **clap/plead/prayer** base `armLx:-30.8, armLz:24.2,
+  elbowL:-47, elbowLz:99.7, wristLx:36, wristLy:168.5` + right mirror (`armRz:-24.2, elbowRz:-99.7, wristRx:36,
+  wristRy:-168.5`) — grips ±0.042, palms facing each other; clap interpolates to open pose `armLx:-43, armLz:6.1,
+  elbowL:-34.7, elbowLz:108.4, wristLx:52.2, wristLy:177.8` with `c=0.5+0.5*sin(14t)`; **cry** (clean, zero Y
+  rolls, wrists ≤4°): `armLx:-134.5, armLz:0.7, elbowL:-44.7, elbowLz:94.3` + `armRx:-120.8, armRz:-12.6,
+  elbowR:-62.1, elbowRz:-83.7` (palms ~5 cm in front of the eyes, never inside the head); **flex** double
+  biceps `armLx:-8, armLz:-76..-79, elbowL:-10, elbowLz:-100..-105` + `armRx:-8, armRz:76..79, elbowR:-10,
+  elbowRz:100..105`; **toast** goblet `armRx:-12, armRz:78, elbowRz:96`; **drink** mug at mouth `armRx:-69.6,
+  armRy:22.4, armRz:-28.4, elbowR:-3.8, elbowRy:20.4, elbowRz:-122.4, wristR:33.6,-84.9,7.4`; **taunt** double
+  clean beckon mirrored (`armLx/Rx:-34.5, armLz:14.6, armRz:-14.6, elbowL/R:-67.9+14*curl, elbowLz:62.4,
+  elbowRz:-62.4, wristLx/Rx:-5+38*curl`, alternating curl phases with a bounce); **yawn** right hand covering
+  mouth `armRx:-104.3, armRy:-38.7, armRz:-29.7, elbowR:-107.1, elbowRy:-19.3, elbowRz:-38.7,
+  wristR:-31.1,49.7,-55.1` + left arm stretched out `armLz:-95, elbowLz:-25`; **stir** ladle held
   low in front (right palm from t2_stir, left hand on hip, circular arm/elbow/twist motion); **pour** tilted
   bottle over mug (right arm from t2_pour + `wristRx:-72, wristRy:156, wristRz:84`, left hand holds mug upright);
   **wipe_table** both rags flat on table height, torso lean 28, circular arms/wrists; **sweep** right hand high
@@ -193,6 +207,8 @@ Files:
   right strumming. Other gesture bases: hair touch `(-135, 10, -100, 85)`, arms behind back `(30, 20, -45, 20)`,
   overhead reach `(-155, 0, -58, 38)`, point `armRx:-95, armRz:-20, elbowR:8, elbowRz:-20`, sword duelling guard
   `armRx:-62, armRz:-14, elbowR:-62, elbowRz:-30, wristRx:25` (+ left guard `(-48, 18, -55, 45)`).
+  Visual checks must use the isolated studio at close zoom (`labCam(..., dist 0.8–2.0)`): at full-body distance
+  wrist/cuff artefacts are easy to miss.
 - **Held props** (`makePropSystem` in `cast.js`): every ink actor owns ONE extra scene-mesh layer
   `actor-props` (listed in `actor.meshes`, and `tavern.js` passes `Object.values(inkActors).flatMap(a => a.meshes || [a.mesh])`).
   It contains all prop models in flat-shaded ink colours (`PROP_COL`): sword, broom (long besom, bristles 0.9 m

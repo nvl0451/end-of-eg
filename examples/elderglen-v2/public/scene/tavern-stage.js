@@ -442,7 +442,7 @@ function setLabCam(yaw, pitch, dist, tx, ty, tz) {
   S.camAnim = null; S.focusReturnAt = 0;
   if (Number.isFinite(yaw)) c.yaw = S.isolated ? yaw : clamp(yaw, -1.35, 1.35);
   if (Number.isFinite(pitch)) c.pitch = clamp(pitch, -0.22, 0.78);
-  if (Number.isFinite(dist)) c.dist = clamp(dist, 2.0, 9.5);
+  if (Number.isFinite(dist)) c.dist = clamp(dist, S.isolated ? 0.55 : 2.0, 9.5);
   if (Number.isFinite(tx) && Number.isFinite(ty) && Number.isFinite(tz)) c.target = [tx, ty, tz];
   clampGameCam(c);
 }
