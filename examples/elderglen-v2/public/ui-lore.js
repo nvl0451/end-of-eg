@@ -1,0 +1,267 @@
+// Static public lore (descriptions and portrait paths) for the minimal overlay UI.
+window.EGLore = {
+ "lord_harmon": {
+  "id": "lord_harmon",
+  "name": "Lord Harmon",
+  "role": "core",
+  "portrait": "assets/portraits/lord_harmon.png",
+  "line": "Lord of Elderglen",
+  "faction": "harmon",
+  "level": 4,
+  "location": "lord_castle",
+  "text": "A cold, pragmatic ruler straight out of Machiavelli. He will do anything to protect the realm, even if it means cruelty."
+ },
+ "lady_harmon": {
+  "id": "lady_harmon",
+  "name": "Lady Harmon",
+  "role": "core",
+  "portrait": "assets/portraits/lady_harmon.png",
+  "line": "Lady of Elderglen",
+  "faction": "harmon",
+  "level": 3,
+  "location": "lord_castle",
+  "text": "The most beautiful woman in the region. Graceful, mysterious, and quiet."
+ },
+ "elyra": {
+  "id": "elyra",
+  "name": "Elyra",
+  "role": "core",
+  "portrait": "assets/portraits/elyra.png",
+  "line": "Herbalist and the village's only elf",
+  "faction": "elyra",
+  "level": 4,
+  "location": "herbalist_shack",
+  "text": "The village's only elf and herbalist. Suspected of hiding sorcerous power and anti-human sentiment."
+ },
+ "igan": {
+  "id": "igan",
+  "name": "Igan",
+  "role": "core",
+  "portrait": "assets/portraits/igan.png",
+  "line": "Stablemaster",
+  "faction": "igan",
+  "level": 2,
+  "location": "stables",
+  "text": "The stablemaster. Writes terrible love poetry for Mira and watches her from afar."
+ },
+ "bram": {
+  "id": "bram",
+  "name": "Bram",
+  "role": "core",
+  "portrait": "assets/portraits/bram.png",
+  "line": "Tavern owner, Mira's father",
+  "faction": "bram",
+  "level": 1,
+  "location": "tavern",
+  "text": "The aging tavern owner and Mira's father. Tired and practical, struggling to keep the tavern afloat."
+ },
+ "mira": {
+  "id": "mira",
+  "name": "Mira",
+  "role": "core",
+  "portrait": "assets/portraits/mira.png",
+  "line": "Barmaid, Bram's daughter",
+  "faction": "mira",
+  "level": 3,
+  "location": "tavern",
+  "text": "Bram's beautiful daughter and barmaid. Seems innocent, but sharpened by years of serving nobles and drunks."
+ },
+ "guard_adder": {
+  "id": "guard_adder",
+  "name": "Adder",
+  "role": "extra",
+  "portrait": "assets/portraits/serpents_eye/adder.png",
+  "line": "Serpent's Eye guard",
+  "faction": "harmon",
+  "level": 1,
+  "location": "village_square",
+  "text": "A young gate guard with sharp eyes, a nervous laugh, and a habit of saluting twice."
+ },
+ "guard_viper": {
+  "id": "guard_viper",
+  "name": "Viper",
+  "role": "extra",
+  "portrait": "assets/portraits/serpents_eye/viper.png",
+  "line": "Serpent's Eye guard",
+  "faction": "harmon",
+  "level": 2,
+  "location": "lord_castle",
+  "text": "A castle guard who detains first and asks questions later."
+ },
+ "guard_cobra": {
+  "id": "guard_cobra",
+  "name": "King Cobra",
+  "role": "extra",
+  "portrait": "assets/portraits/serpents_eye/cobra.png",
+  "line": "Serpent's Eye captain",
+  "faction": "harmon",
+  "level": 3,
+  "location": "village_square",
+  "text": "Captain of the guard. Leads patrols, counts favours, and decides who is guilty by sundown."
+ },
+ "guard_mamba": {
+  "id": "guard_mamba",
+  "name": "Black Mamba",
+  "role": "extra",
+  "portrait": "assets/portraits/serpents_eye/mamba.png",
+  "line": "Serpent's Eye executioner",
+  "faction": "harmon",
+  "level": 4,
+  "location": "lord_castle",
+  "text": "The Lord's quiet executioner. Speaks rarely, and people listen when he does."
+ },
+ "spy_red": {
+  "id": "spy_red",
+  "name": "Redback",
+  "role": "extra",
+  "portrait": "assets/portraits/spy/red.png",
+  "line": "Serpent's Eye spy",
+  "faction": "harmon",
+  "level": 1,
+  "location": "tavern",
+  "text": "A gossip who trades in public relations for the castle and drinks on other people's tab."
+ },
+ "spy_black": {
+  "id": "spy_black",
+  "name": "Black Widow",
+  "role": "extra",
+  "portrait": "assets/portraits/spy/black.png",
+  "line": "Serpent's Eye spy",
+  "faction": "harmon",
+  "level": 2,
+  "location": "village_square",
+  "text": "A subtle operative who plants rumours, stolen letters and convenient evidence."
+ },
+ "spy_ghost": {
+  "id": "spy_ghost",
+  "name": "Ghost Widow",
+  "role": "extra",
+  "portrait": "assets/portraits/spy/ghost.png",
+  "line": "Serpent's Eye agent",
+  "faction": "harmon",
+  "level": 3,
+  "location": "lord_castle",
+  "text": "The one nobody sees. Doors are unlocked and reputations are ruined after she passes."
+ },
+ "hand_haystack": {
+  "id": "hand_haystack",
+  "name": "Haystack Hustler",
+  "role": "extra",
+  "portrait": "assets/portraits/stablehand/haystack.png",
+  "line": "Igan's stablehand",
+  "faction": "igan",
+  "level": 1,
+  "location": "stables",
+  "text": "A jumpy stablehand who means well, mostly, and understands very little."
+ },
+ "hand_stablehand": {
+  "id": "hand_stablehand",
+  "name": "Burly Stablehand",
+  "role": "extra",
+  "portrait": "assets/portraits/stablehand/stablehand.png",
+  "line": "Igan's strong-arm",
+  "faction": "igan",
+  "level": 2,
+  "location": "stables",
+  "text": "A broad, silent man who moves hay bales and people with equal ease."
+ },
+ "hand_foreman": {
+  "id": "hand_foreman",
+  "name": "Igan's Foreman",
+  "role": "extra",
+  "portrait": "assets/portraits/stablehand/foreman.png",
+  "line": "Igan's right hand",
+  "faction": "igan",
+  "level": 3,
+  "location": "stables",
+  "text": "Igan's right hand. Collects debts, delivers warnings, and remembers faces."
+ },
+ "local_heckler": {
+  "id": "local_heckler",
+  "name": "Tavern Heckler",
+  "role": "extra",
+  "portrait": "assets/portraits/tavern/heckler.png",
+  "line": "Tavern loudmouth",
+  "faction": "neutral",
+  "level": 1,
+  "location": "tavern",
+  "text": "A loudmouth with an opinion on everything and facts on nothing."
+ },
+ "local_comedian": {
+  "id": "local_comedian",
+  "name": "The Comedian",
+  "role": "extra",
+  "portrait": "assets/portraits/tavern/comedian.png",
+  "line": "Tavern storyteller",
+  "faction": "neutral",
+  "level": 2,
+  "location": "tavern",
+  "text": "A sharp-tongued storyteller whose jokes move crowds and plant ideas."
+ },
+ "rebel_rogue": {
+  "id": "rebel_rogue",
+  "name": "Rebel Scout",
+  "role": "extra",
+  "portrait": "assets/portraits/rebel/rogue.png",
+  "line": "Rebel",
+  "faction": "rebel",
+  "level": 1,
+  "location": "forest",
+  "text": "A twitchy rebel scout who is braver than he looks and clumsier than he hopes."
+ },
+ "rebel_guerilla": {
+  "id": "rebel_guerilla",
+  "name": "Guerilla",
+  "role": "extra",
+  "portrait": "assets/portraits/rebel/guerilla.png",
+  "line": "Rebel saboteur",
+  "faction": "rebel",
+  "level": 2,
+  "location": "forest",
+  "text": "A saboteur who knows which beams to cut and which guards take bribes."
+ },
+ "rebel_boss": {
+  "id": "rebel_boss",
+  "name": "The Boss",
+  "role": "extra",
+  "portrait": "assets/portraits/rebel/boss.png",
+  "line": "Rebel leader",
+  "faction": "rebel",
+  "level": 3,
+  "location": "forest",
+  "text": "A weathered soldier who leads the discontented in the forest."
+ },
+ "spirit_influence": {
+  "id": "spirit_influence",
+  "name": "Spirit of Influence",
+  "role": "extra",
+  "portrait": "assets/portraits/spirit/influence.png",
+  "line": "Spirit of the forest",
+  "faction": "elyra",
+  "level": 1,
+  "location": "forest",
+  "text": "A presence in the trees that whispers what a listener most wants to hear."
+ },
+ "spirit_madness": {
+  "id": "spirit_madness",
+  "name": "Spirit of Madness",
+  "role": "extra",
+  "portrait": "assets/portraits/spirit/madness.png",
+  "line": "Spirit of the forest",
+  "faction": "elyra",
+  "level": 2,
+  "location": "forest",
+  "text": "A cold voice in the dark that frays patience and certainty."
+ },
+ "spirit_serpent": {
+  "id": "spirit_serpent",
+  "name": "Spirit of the Serpent",
+  "role": "extra",
+  "portrait": "assets/portraits/spirit/serpent.png",
+  "line": "Old power of the forest",
+  "faction": "elyra",
+  "level": 3,
+  "location": "forest",
+  "text": "An old, coiled power beneath the village. It only stirs when Elyra wills it, or the stones are troubled."
+ }
+};

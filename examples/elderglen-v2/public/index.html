@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Elderglen v2</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/scene/tavern-stage.css">
+</head>
+<body>
+<section id="start-screen">
+  <div class="rstage-bg" aria-hidden="true"></div>
+  <div class="rstage-scan" aria-hidden="true"></div>
+  <div class="rstage-inner">
+    <header class="rstage-title">
+      <div class="rstage-crest"><img src="assets/eg.png" alt=""></div>
+      <div class="rstage-title-txt">
+        <div class="rstage-kicker">ELDERGLEN · v2</div>
+        <h1>End of Eg</h1>
+        <div class="rstage-sub">A DARK FANTASY MURDER MYSTERY</div>
+      </div>
+    </header>
+    <div class="rstage-copy">
+      <p>A quiet village. A body in the mud. A handful of scheming neighbours with long memories.</p>
+      <p>The dice are already rolled. The Director only narrates. Everyone else is lying.</p>
+    </div>
+    <form id="start-form" class="rmenu" autocomplete="off">
+      <div class="rmenu-head"><span class="rmenu-title">BEGIN A NEW TALE</span><span class="rmenu-right"><span class="rmenu-code">No. 02</span><button class="rsfx-btn" id="sound-toggle" type="button" aria-pressed="true" title="Toggle interface sound (M)">&#9834; SOUND: ON</button></span></div>
+      <div class="rmenu-grid">
+        <label class="rf"><span>GOD ENTITY</span><input id="f-god" value="Hermes" maxlength="40"></label>
+        <label class="rf"><span>DIFFICULTY</span><select id="f-diff"><option value="forgiving">forgiving</option><option value="standard" selected>standard</option><option value="hardboiled">hardboiled</option></select></label>
+        <label class="rf rwide"><span>YOUR PERSONA</span><input id="f-persona" value="a disgraced city detective with a sharp eye and a soft spot for lost causes" maxlength="160"></label>
+        <label class="rf"><span>CAST SIZE (6–8)</span><input id="f-chars" type="number" min="6" max="8" value="8"></label>
+        <label class="rf"><span>SEED</span><input id="f-seed" type="number" value="41001"></label>
+        <label class="rcheck rwide"><input id="f-bloodsport" type="checkbox"><span>BLOODSPORT VILLAGE</span></label>
+      </div>
+      <div class="start-actions">
+        <button class="rbtn rbtn-primary" id="start-btn" type="submit">ENTER ELDERGLEN</button>
+        <button class="rbtn hidden" id="continue-btn" type="button">CONTINUE</button>
+      </div>
+      <div id="start-error" class="error hidden"></div>
+      <div id="start-status" class="status hidden"></div>
+    </form>
+    <div class="rstage-foot">DETERMINISTIC REFEREE · AUTONOMOUS CAST · INK STUDIO</div>
+  </div>
+</section>
+
+<section id="game-screen" class="hidden">
+  <div id="stage-wrap">
+    <div id="scene-bg"></div>
+    <div id="fx-weather"></div>
+    <div id="fx-smoke"></div>
+    <div id="fx-fog"></div>
+    <div id="fx-vignette"></div>
+    <div id="scene-label"><span id="scene-loc"></span><span id="scene-atmo"></span></div>
+    <div id="scene-people" hidden></div>
+  </div>
+
+  <header id="topbar">
+    <div class="hud-left">
+      <span class="hud-brand">ELDERGLEN</span>
+      <span id="turn-line"></span>
+    </div>
+    <div class="top-actions">
+      <button id="btn-journal" class="hbtn" type="button" title="Open the journal (J)"><i class="ico" data-ico="journal"></i><span>Journal</span></button>
+      <button id="btn-bag" class="hbtn" type="button" title="Open the backpack (I)"><i class="ico" data-ico="bag"></i><span>Backpack</span></button>
+      <button id="btn-log" class="hbtn quiet" type="button" title="Open the story log (L)"><i class="ico" data-ico="log"></i><span>Log</span></button>
+    </div>
+  </header>
+
+  <div id="bottom-ui">
+    <div id="narration-bar" class="hidden"><p id="narration-text"></p></div>
+    <div id="pending-box" class="hidden">
+      <span id="pending-text"></span>
+      <button class="hbtn" id="retry-btn" type="button">Try again</button>
+    </div>
+    <div id="quick-actions"></div>
+    <form id="action-form" autocomplete="off">
+      <input id="action-input" maxlength="400" placeholder="What do you do?" aria-label="Your action">
+      <button class="hbtn primary" id="act-btn" type="submit">Act</button>
+    </form>
+  </div>
+
+  <aside id="log-panel" class="side-panel hidden" aria-label="Story log">
+    <header class="panel-head">
+      <h2>Log</h2>
+      <button id="log-close" class="icon-close" type="button" aria-label="Close log">&times;</button>
+    </header>
+    <div id="feed"></div>
+  </aside>
+</section>
+
+<div id="speech-layer" class="speech-layer" aria-live="polite"></div>
+<div id="notify-layer" class="notify-layer" aria-live="polite"></div>
+
+<div id="journal-overlay" class="pixel-overlay hidden" role="dialog" aria-modal="true" aria-label="Journal">
+  <div class="journal-tome">
+    <header class="tome-bar">
+      <div class="tome-bar-left"><span class="tome-crest" data-px="tome"></span><div><span class="tome-kicker">THE CHRONICLE OF ELDERGLEN</span><h2 class="tome-title">JOURNAL</h2></div></div>
+      <div class="tome-bar-right"><span class="tome-sub" id="journal-sub"></span><button class="pixel-x" id="journal-close" type="button" aria-label="Close journal">X</button></div>
+    </header>
+    <div id="journal-body" class="tome-spread"></div>
+  </div>
+</div>
+
+<div id="bag-overlay" class="pixel-overlay hidden" role="dialog" aria-modal="true" aria-label="Backpack">
+  <div class="bag-pack">
+    <header class="tome-bar">
+      <div class="tome-bar-left"><span class="tome-crest" data-px="pack"></span><div><span class="tome-kicker">THE TRAVELLER'S SATCHEL</span><h2 class="tome-title">BACKPACK</h2></div></div>
+      <div class="tome-bar-right"><span class="tome-sub" id="bag-sub"></span><button class="pixel-x" id="bag-close" type="button" aria-label="Close backpack">X</button></div>
+    </header>
+    <div id="bag-body" class="pack-body"></div>
+  </div>
+</div>
+
+<div id="modal" class="sheet-overlay hidden" role="dialog" aria-modal="true">
+  <div class="sheet modal-sheet">
+    <header class="sheet-head">
+      <div><span class="sheet-kicker" id="modal-kicker"></span><h2 class="sheet-title" id="modal-title"></h2></div>
+      <div class="sheet-head-right"><button class="icon-close" id="modal-close" type="button" aria-label="Close">&times;</button></div>
+    </header>
+    <div id="modal-body" class="sheet-body"></div>
+  </div>
+</div>
+
+<div id="chapter-card" class="sheet-overlay hidden" role="dialog" aria-modal="true">
+  <div class="sheet chapter-sheet">
+    <div class="kicker" id="chapter-kicker"></div>
+    <h2 id="chapter-title"></h2>
+    <div id="chapter-summary"></div>
+    <div id="chapter-highlights"></div>
+    <p class="teaser" id="chapter-teaser"></p>
+    <div class="chapter-actions"><button class="hbtn primary" id="chapter-close" type="button">Continue</button></div>
+  </div>
+</div>
+
+<div id="ending-card" class="ending-screen hidden" role="dialog" aria-modal="true">
+  <div class="ending-scroll">
+    <div id="ending-body"></div>
+    <div class="ending-actions">
+      <button class="hbtn primary" id="ending-close" type="button">Look back</button>
+      <button class="hbtn" id="ending-new" type="button">New story</button>
+    </div>
+  </div>
+</div>
+
+<div id="toasts" class="toast-layer"></div>
+
+<script src="/ink/dist/ink-studio.browser.js"></script>
+<script src="/scene/ink_cast.js"></script>
+<script src="/scene/graphics.js"></script>
+<script src="/scene/cast.js"></script>
+<script src="/scene/tavern.js"></script>
+<script type="module" src="/scene/tavern-stage.js"></script>
+<script src="/ui-lore.js"></script>
+<script src="/item-icons.js"></script>
+<script src="/sfx.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>
