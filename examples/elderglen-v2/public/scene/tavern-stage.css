@@ -104,6 +104,7 @@
 .eg-lab-current b { color: #e5bf6d; font-weight: 600; }
 .eg-mini { background: #0e1819; border: 1px solid #263536; color: #c7d3cf; border-radius: 6px; font-size: 10.5px; padding: 3px 8px; cursor: pointer; }
 .eg-mini:hover { border-color: #e5bf6d; color: #fff0cb; }
+.eg-mini.on { background: rgba(255, 90, 70, .22); border-color: #ff6a55; color: #ffd9d2; }
 .eg-lab-group { margin: 0 0 8px; }
 .eg-lab-group h4 { margin: 0 0 4px; font-family: Consolas, monospace; font-weight: 500; font-size: 9.5px; letter-spacing: .16em; color: #7d928e; text-transform: uppercase; }
 .eg-action-grid { display: flex; flex-wrap: wrap; gap: 4px; }

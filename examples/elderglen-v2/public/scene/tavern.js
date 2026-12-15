@@ -686,7 +686,7 @@
         cam: { target: [-0.05, 1.82, -1.85], dist: 6.9, yaw: -0.2, pitch: 0.09, sway: 0, fov: 56 * DEG },
         detail: HK, radius: 10.5, dither: 0.34,
         look: { pixel: true },
-        ...(inkActors ? { meshes: Object.values(inkActors).map(a => a.mesh) } : {}),
+        ...(inkActors ? { meshes: Object.values(inkActors).flatMap(a => a.meshes || [a.mesh]) } : {}),
         ...(atlas ? { spriteSurfaces: atlas.finish() } : {}),
         atmosphere: [
           K.atmosphere.fog({ top: 6.8, bottom: 0.0, density: 0.008, color: '#0a1424', near: 8, far: 20 }),
@@ -817,7 +817,46 @@
       }
       return W;
     }
-    return { id: 'tavern', name: 'The Gilded Ram', blurb: 'Ale, rumours and old debts.', seed: 11, interior: true, build: sceneTavern };
+    // Isolated character/prop viewer: black backdrop, only Mira & Bram ink meshes + held props + rage marks.
+    // Used by the Animation Lab "Isolated" toggle and for close-up visual checks of poses and props.
+    function sceneStudio(seed = 11, opts = {}) {
+      const PAL = padPalette(ENV);
+      const B = makeBuilder(seed || 11, PAL), S = K.sculpt(makeSculpt(B));
+      S.pixel = true; S.pixelSize(47);
+      S.sun = V.norm([-0.35, 0.85, 0.42]); S.sunK = 0.12; S.amb = 0.22; S.sky = 0.12; S.aoK = 0.2;
+      // One far-away ghost splat keeps the splat buffer valid; the studio backdrop itself is pure black.
+      S.ball([0, -40, 0], [0.02, 0.02, 0.02], { r: [0] }, { res: 0.02, ghost: true });
+      const inkTags = {}, inkActors = {};
+      for (const id of ['mira', 'bram']) {
+        const r = G.restFor(id);
+        const tk = G.sculptInkMark ? G.sculptInkMark(S, B, id, r, {}) : null;
+        if (tk) Object.assign(inkTags, tk);
+        const actor = G.makeInkActor ? G.makeInkActor(K, id) : null;
+        if (actor) inkActors[id] = actor;
+      }
+      const tags = K.deform.tags(S); Object.assign(tags, inkTags);
+      S.bake();
+      const meshes = Object.values(inkActors).flatMap(a => a.meshes || [a.mesh]);
+      const W = B.finish({
+        cam: { target: [0, 1.05, 1.25], dist: 5.2, yaw: 0.04, pitch: 0.07, sway: 0, fov: 56 * DEG },
+        detail: 47, radius: 10.5, dither: 0.2, look: { pixel: true }, meshes, atmosphere: []
+      });
+      W.stageFx = { hearth: 1, candles: 1, chandelier: 1, lamps: 1, moon: 1, chand: { falling: false, fallen: false, t: 0, impact: false } };
+      W.actorOverride = {};
+      W.setActorOverride = (id, state) => { if (state) W.actorOverride[id] = state; else delete W.actorOverride[id]; };
+      W.clearActorOverrides = () => { for (const k of Object.keys(W.actorOverride)) delete W.actorOverride[k]; };
+      W.dropChandelier = () => {}; W.resetChandelier = () => {};
+      const SPOTS = { mira: { x: -0.86, z: 1.25, yaw: 7 }, bram: { x: 0.86, z: 1.25, yaw: -7 } };
+      const choreo = (state, id, info, t, idx) => {
+        const o = W.actorOverride && W.actorOverride[id], s = SPOTS[id] || { x: 0, z: 1.25, yaw: 0 };
+        const mode = o ? (o.mode || 'idle') : 'idle';
+        return { x: s.x, z: s.z, yaw: s.yaw, mode, walking: mode === 'walk' };
+      };
+      G.attachCast(W, K, tags, { rigs: G.INK_RIGS, inkActors, choreo, objects: [], playerSpot: [0, 0.2] }, opts);
+      W.studio = true;
+      return W;
+    }
+    return { id: 'tavern', name: 'The Gilded Ram', blurb: 'Ale, rumours and old debts.', seed: 11, interior: true, build: sceneTavern, studio: sceneStudio };
   }
   if (typeof module !== 'undefined' && module.exports) module.exports = makeTavernScene;
   else root.EGMakeTavern = makeTavernScene;

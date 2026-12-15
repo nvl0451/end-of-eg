@@ -41,10 +41,10 @@ const DUST = Array.from({ length: 64 }, (_, i) => ({ x: (i * 197.3 + 31) % RENDE
 
 const S = {
   inited: false, rig: null, frameEl: null, glCanvas: null, fxCanvas: null, ctx: null, sceneFrameEl: null, noticeEl: null, loadingEl: null, gameMount: null, labEl: null, labMount: null,
-  renderer: null, world: null, scene: null, worldCount: 0, building: null,
+  renderer: null, world: null, mainWorld: null, studioWorld: null, isolated: false, studioBuilding: null, scene: null, worldCount: 0, building: null,
   ready: false, running: false, raf: 0, lastTs: 0, t: 0, labClock: 0, fps: 0, fpsAcc: 0, fpsN: 0, fpsAt: 0, lastFilter: '', renderCam: null,
   cam: null, home: null, camAnim: null, focusReturnAt: 0, lastVisualFocus: 'wide', sway: 1, drag: null, lastGameSession: null,
-  lab: { active: false, actor: 'mira', mode: 'center', current: { mira: 'idle', bram: 'idle' }, timers: { mira: 0, bram: 0 } },
+  lab: { active: false, actor: 'mira', mode: 'center', current: { mira: 'idle', bram: 'idle' }, timers: { mira: 0, bram: 0 }, rage: { mira: false, bram: false } },
   game: { active: false, tavern: false, view: null, actors: [] },
   fx: FX,
 };
@@ -107,10 +107,11 @@ function createDom() {
       <div class="eg-lab-section">
         <div class="eg-lab-row"><span>Actor</span><div class="eg-seg" id="eg-lab-actors"><button type="button" data-actor="mira" class="on">Mira</button><button type="button" data-actor="bram">Bram</button><button type="button" data-actor="both">Both</button></div></div>
         <div class="eg-lab-row"><span>Mode</span><div class="eg-seg" id="eg-lab-modes"><button type="button" data-mode="center" class="on">Stage center</button><button type="button" data-mode="ambient">Ambient patrol</button></div></div>
+        <div class="eg-lab-row"><span>Preview</span><div class="eg-seg" id="eg-lab-view"><button type="button" data-view="room" class="on">Tavern</button><button type="button" data-view="studio">Isolated black</button></div></div>
         <div class="eg-lab-current" id="eg-lab-current">Loading the room…</div>
       </div>
       <div class="eg-lab-section">
-        <div class="eg-lab-row"><span>Actions</span><span><button type="button" class="eg-mini" id="eg-lab-random">Random</button> <button type="button" class="eg-mini" id="eg-lab-idle">Idle</button></span></div>
+        <div class="eg-lab-row"><span>Actions</span><span><button type="button" class="eg-mini" id="eg-lab-rage" title="Toggle the floating rage ! mark">Rage !</button> <button type="button" class="eg-mini" id="eg-lab-random">Random</button> <button type="button" class="eg-mini" id="eg-lab-idle">Idle</button></span></div>
         <div id="eg-lab-actions"></div>
       </div>
       <div class="eg-lab-section">
@@ -216,7 +217,7 @@ function clampGameCam(cam) {
   cam.pitch = clamp(Number(cam.pitch) || 0, pMin, pMax);
   return cam;
 }
-function labHomeCam() { return cloneCam(LAB_HOME); }
+function labHomeCam() { return cloneCam(S.isolated ? { target: [0, 1.05, 1.25], dist: 5.2, yaw: 0.04, pitch: 0.07 } : LAB_HOME); }
 function activeHome() { return S.lab.active ? labHomeCam() : gameHomeCam(); }
 
 function setCameraHome(cam) {
@@ -332,7 +333,7 @@ async function ensureWorld() {
     if (!S.renderer) {
       S.renderer = createRenderer(S.glCanvas, { toolkit: { KIT, makeBuilder, makeSculpt, PixelLook } });
     }
-    S.scene = scene; S.world = world; S.ready = false;
+    S.scene = scene; S.world = world; S.mainWorld = world; S.ready = false;
     S.worldCount = world.count || (world.data ? Math.round(world.data.length / 16) : 0);
     if (S.lab.active) setupLabScene();
     else if (S.game.active && S.game.tavern) setupGameScene();
@@ -411,6 +412,39 @@ function setLabMode(mode, silent = false) {
     }
   }
   if (!silent) updateLabUI();
+}
+function applyRage() {
+  for (const w of [S.mainWorld, S.studioWorld]) if (w && typeof w.setForceMark === 'function') for (const id of LAB_IDS) w.setForceMark(id, !!S.lab.rage[id]);
+}
+async function setLabIsolated(on) {
+  if (!S.lab.active) return;
+  on = !!on;
+  if (on) {
+    if (!S.scene) { try { await ensureWorld(); } catch (e) { return; } }
+    if (!S.studioWorld && S.scene && typeof S.scene.studio === 'function') {
+      if (!S.studioBuilding) S.studioBuilding = Promise.resolve().then(() => S.scene.studio(11, { actors: BUILD_ACTORS.map(a => ({ ...a })) })).then(w => (S.studioWorld = w));
+      try { await S.studioBuilding; } catch (e) { console.error('[tavern-stage] studio build failed', e); } finally { S.studioBuilding = null; }
+    }
+    if (!S.studioWorld) return;
+    S.isolated = true; S.world = S.studioWorld;
+    if (S.fxCanvas) S.fxCanvas.style.display = 'none';
+    applyRage(); setupLabScene(); setCameraHome(labHomeCam());
+  } else {
+    S.isolated = false;
+    if (S.mainWorld) S.world = S.mainWorld;
+    if (S.fxCanvas) S.fxCanvas.style.display = '';
+    setupLabScene(); setCameraHome(labHomeCam());
+  }
+  updateLabUI();
+}
+function setLabCam(yaw, pitch, dist, tx, ty, tz) {
+  const c = S.cam; if (!c) return;
+  S.camAnim = null; S.focusReturnAt = 0;
+  if (Number.isFinite(yaw)) c.yaw = S.isolated ? yaw : clamp(yaw, -1.35, 1.35);
+  if (Number.isFinite(pitch)) c.pitch = clamp(pitch, -0.22, 0.78);
+  if (Number.isFinite(dist)) c.dist = clamp(dist, 2.0, 9.5);
+  if (Number.isFinite(tx) && Number.isFinite(ty) && Number.isFinite(tz)) c.target = [tx, ty, tz];
+  clampGameCam(c);
 }
 function updateLabTimers() {
   for (const id of LAB_IDS) {
@@ -1074,15 +1108,16 @@ function tick(now) {
         width: art.width, height: art.height, outputWidth: out.width, outputHeight: out.height, time: S.t, colored: false,
         dither: S.world.dither == null ? 0 : S.world.dither, damp: false, stepAnimation: false,
         camera: { target: view.target, dist: view.dist, yaw: view.yaw, pitch: view.pitch },
-        atmosphere: (g.atmosphere || 'full') !== 'off', opaque: g.opaque !== false, cull: g.cull !== false,
+        ...(S.isolated ? { atmosphere: false, opaque: true, dither: 0 } : { atmosphere: (g.atmosphere || 'full') !== 'off', opaque: g.opaque !== false, dither: S.world.dither == null ? 0 : S.world.dither }),
+        cull: g.cull !== false,
         minProjectedRadius: g.minRadius || 0, minAlpha: g.minAlpha || 0, supportRadius: g.supportRadius || 3,
         patterned: g.patterns !== false, lightShape: g.lightShape !== false, edges: g.edges !== false,
         spriteSurfaces: g.surfaces !== false,
         ...(changedRows !== undefined ? { changedRows } : {})
       });
       if (!S.ready) { S.ready = true; hideLoading(); revealCanvas(); if (S.lab.active) { S.labEl.classList.remove('building'); updateLabUI(); } }
-      renderFxOverlay(dt, view);
-      applyCanvasFilter();
+      if (S.isolated) { S.glCanvas.style.filter = 'none'; }
+      else { renderFxOverlay(dt, view); applyCanvasFilter(); }
       updateHud();
     } catch (e) { console.error('[tavern-stage] render failed', e); }
   }
@@ -1109,6 +1144,13 @@ function bindLabEvents(lab) {
     chooseLabAction(name);
   });
   $('eg-lab-idle').addEventListener('click', () => chooseLabAction('idle'));
+  for (const b of lab.querySelectorAll('#eg-lab-view button')) b.addEventListener('click', () => { setLabIsolated(b.dataset.view === 'studio'); });
+  $('eg-lab-rage').addEventListener('click', () => {
+    const ids = S.lab.actor === 'both' ? LAB_IDS : [S.lab.actor];
+    const on = !ids.some(id => S.lab.rage[id]);
+    for (const id of ids) S.lab.rage[id] = on;
+    applyRage(); updateLabUI();
+  });
   for (const b of lab.querySelectorAll('[data-weather]')) b.addEventListener('click', () => labWeather(b.dataset.weather));
   for (const b of lab.querySelectorAll('[data-grade]')) b.addEventListener('click', () => { FX.T.grade = b.dataset.grade; notify('Colour grade: ' + b.dataset.grade); });
   for (const b of lab.querySelectorAll('[data-cam]')) b.addEventListener('click', () => focusCamera(b.dataset.cam, 0.8, 0));
@@ -1196,6 +1238,9 @@ function updateLabUI() {
   const slMap = { ambient: ['eg-sl-ambient', FX.T.ambient], smoke: ['eg-sl-smoke', FX.T.smoke], fog: ['eg-sl-fog', FX.T.fog], hearth: ['eg-sl-hearth', FX.T.hearth], lamps: ['eg-sl-lamps', FX.T.lamps], moon: ['eg-sl-moon', FX.T.moon] };
   for (const [key, [id, val]] of Object.entries(slMap)) { const el = $(id); if (el && document.activeElement !== el) el.value = String(clamp(val, 0, 1)); }
   for (const b of document.querySelectorAll('#eg-lab-modes button')) b.classList.toggle('on', b.dataset.mode === S.lab.mode);
+  for (const b of document.querySelectorAll('#eg-lab-view button')) b.classList.toggle('on', (b.dataset.view === 'studio') === !!S.isolated);
+  const rb = $('eg-lab-rage');
+  if (rb) { const ids = S.lab.actor === 'both' ? LAB_IDS : [S.lab.actor], on = ids.some(id => S.lab.rage[id]); rb.classList.toggle('on', on); rb.setAttribute('aria-pressed', on ? 'true' : 'false'); }
   const st = $('eg-lab-status'); if (st && S.lab.active) st.textContent = `${S.lab.mode === 'ambient' ? 'Ambient choreography' : 'Stage center'} · splats ${S.worldCount ? S.worldCount.toLocaleString('en-US') : '…'} · ${S.fps ? S.fps.toFixed(0) + ' fps' : 'loading…'}`;
 }
 
@@ -1220,6 +1265,10 @@ window.EGTavernStage = {
   labAction: (actor, name) => { S.lab.actor = actor || 'mira'; chooseLabAction(name); },
   labBoth: name => { S.lab.actor = 'both'; chooseLabAction(name); },
   labMode: mode => setLabMode(mode),
+  labIsolated: on => setLabIsolated(on),
+  labCam: (yaw, pitch, dist, tx, ty, tz) => setLabCam(yaw, pitch, dist, tx, ty, tz),
+  labTarget: (id) => { const w = S.world; if (!w || !w.getHotspots) return; const h = w.getHotspots().find(p => p.id === id); if (h && S.cam) { S.cam.target = [h.x, Math.min(h.y || 1.1, 1.2), h.z]; S.camAnim = null; } },
+  labRage: (id, on) => { const ids = id === 'both' || id === undefined ? LAB_IDS : [id]; for (const i of ids) S.lab.rage[i] = !!on; applyRage(); updateLabUI(); },
   labFx: name => labFx(name),
   labWeather: type => labWeather(type),
   labGrade: g => { if (GRADES.includes(g)) FX.T.grade = g; },

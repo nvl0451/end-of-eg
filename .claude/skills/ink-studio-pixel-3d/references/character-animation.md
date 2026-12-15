@@ -124,61 +124,121 @@ Files:
 - `examples/elderglen-v2/public/app.js` calls `EGTavernStage.syncGame(view)` at boot/replay/resume and
   `visualApply` delegates to `EGTavernStage.applyVisual(visual, cues)` while the tavern is active.
 
-### Extended channels and action library (11-bone rig: waist + knees + elbows)
-- **Mira/Bram ink meshes use a real 11-bone kinematic chain** (`makeInkActor` / `inkPose` in
+### Extended channels and action library (13-bone rig: waist + knees + elbows + wrists + props)
+- **Mira/Bram ink meshes use a real 13-bone kinematic chain** (`makeInkActor` / `inkPose` in
   `public/scene/cast.js`): 0 root/pelvis, 1 torso (waist joint at y=1.05), 2 head, 3 armL (upper) -> 4 foreL
-  (elbow), 5 armR -> 6 foreR, 7 legL (thigh) -> 8 shinL (knee), 9 legR -> 10 shinR. Each bone stores a final
-  3x3+translation built recursively from its parent: `F_child = F_parent * L_child`,
+  (elbow) -> 5 handL (wrist), 6 armR -> 7 foreR -> 8 handR, 9 legL (thigh) -> 10 shinL (knee), 11 legR ->
+  12 shinR. Each bone stores a final 3x3+translation built recursively from its parent: `F_child = F_parent * L_child`,
   `B_child = B_parent + F_parent * (pivot - L_child*pivot)`. The torso bone bends at the waist (`lean`,
   `twist`, `roll`) so legs stay planted, while `bodyLean` / `bodyRoll` tilt the whole body about the feet
   (falls, dodges). Skinning is linear blend across up to two bones (`part`, `part2`, `w` arrays per vertex):
-  arm capsule blends torso/upper arm at shoulder and upper arm <-> forearm across the elbow
-  (`smooth(0.43,0.60,t)` along shoulder->hand); leg chain blends root <-> thigh at the hip, thigh <-> shin
-  across the knee (`smooth(0.44,0.62,y)`); torso blends root <-> torso across the waist (`smooth(0.90,1.14,y)`).
-  Splat-sculpted characters mirror this with tags `armL/foreL`, `armR/foreR`, `legL/shinL`, `legR/shinR`
-  (parts `foreL` parent `armL` pivot shoulder-elbow, `shinL` parent `legL` pivot knee; `sculptPerson` sculpts
-  two tubes per arm and separate thigh/shin/foot boxes; splat characters fold `lean/twist/roll` into root rot).
-- Ink pivots (`G.INK_RIGS`): waist `(0,1.05,0)`, shoulders `(±0.275..0.28, 1.50, 0.02)`, elbows approx
-  `(±0.527..0.545, 1.245, 0)`, hips `(±0.105..0.115, 1.0, 0)`, knees approx `(±0.11..0.12, 0.55, 0)`,
-  neck `(0,1.62,0)`, mark `(0,2.30,0)`. Rest mesh is an A-pose; per-rig `armDrop` (34°/32°) lowers the arm
-  inward at the shoulder; forearm follows parent.
-- Channels: `bob, bodyLean, bodyRoll, lean, twist, roll, spin, squash, headX/Y/Z, armLx/Ly/Lz, elbowL/Ly/Lz,
-  armRx/Ry/Rz, elbowR/Ry/Rz, legL/Ly/Lz, kneeL, legR/Ry/Rz, kneeR` (+ `mark`) = 31 pose keys.
-- Sign conventions (character faces +Z; verified by FK and screenshots): armX negative raises upper arm
-  forward/up, positive swings it back. **armLz positive / armRz negative tuck the arm toward the body;
-  armLz negative / armRz positive abduct it sideways** (right arm rest is ~45° out, after armDrop ~13° out,
-  so raising above horizontal needs armRz ≈ 125–150). armLy/armRy twist. **Elbow X negative bends the forearm
-  forward/up**; **elbowLz positive folds the LEFT forearm inward across the body, elbowRz negative folds the
-  RIGHT forearm inward** (elbowLz negative / elbowRz positive swing the forearm outward). Leg X negative
-  raises thigh forward, positive swings back; **kneeL/kneeR positive bends shin backward**.
-- Tuned pose presets (used throughout `DEFAULT_ACTIONS`; helper `AB(x,z,ex,ez)` mirrors L/R):
-  relaxed arms `(-4, 9, -8, 2)`; hands on hips `armLx:8, armLz:-4, elbowL:-12, elbowLz:64`; sitting
-  `armLx:-6, armLz:18, elbowL:-70, elbowLz:42` puts palms on mid-thighs; kneeling
-  `armLx:-4, armLz:16, elbowL:-26, elbowLz:14`; crouch hands on knees `(-30, 18, -18, 8)`; hands clasped at
-  chest `(-30, 20, -50, 100)` (clap/plead/confess); arms crossed `armL:-6, z:26, elbowL:-74, z:106` +
-  `armR:-20, z:-24, elbowR:-88, z:-110`; think chin hand `(-105, -20, -78, -92)`; cry face-cover
-  `(-128, 18, -70, 85)`; hair touch `(-135, 10, -100, 85)`; wave/salute `armRx:-8/-100, armRz:+130/-30,
-  elbowR:-22/-80, elbowRz:-15/-70`; arms behind back `(30, 20, -45, 20)`; overhead reach `(-155, 0, -58, 38)`;
-  double-biceps flex `(-40, -95, -110, 40)`; front work cradle `(-30, 8, -55, 55)` gives hands 40–50 cm
-  forward at chest height; point `armRx:-95, armRz:-20, elbowR:8, elbowRz:-20`.
-- Legs: seated `bob:-0.42, legL/R:-86, kneeL/R:84, legLz:-8, legRz:8` puts feet flat on the floor;
-  kneeling `bob:-0.48, legL/R:-6, kneeL/R:96, legLz:-9, legRz:9`; crouch `bob:-0.34, legL/R:-55,
-  kneeL/R:100`; curtsey `bob:-0.055, legL:-14, kneeL:28, legR:14, kneeR:24`; duelling lunge
-  `bob:-0.12, legL:-34, kneeL:50, legLz:-16, legR:20, kneeR:30, legRz:16`. Prone collapse uses
-  `bodyLean:84, bob:0.03, headY:34` with arms near the body (armX positive slightly back, armLz -22 mirror)
-  so hands/knees rest on the floor instead of going through it. spin is yaw degrees (shortest-arc blend);
-  squash 0.1 = +10% tall / -5% wide.
-- Walk cycle uses knees + elbows + tucked arms (`armLz:9, armRz:-9, elbowLz:6, elbowRz:-6`): thigh swing
-  ±24°, knee flexes 24° extra during forward swing plus 9° push-off, elbows bent -14° with counter-swing
-  extra. Run/sneak/flee/swagger and jump/land tuck all use thigh+knee channels; jump crouch/landing lowers
-  `bob` to match knee bend.
-- `DEFAULT_ACTIONS` contains 81 actions grouped `Ambient, Social, Work, Movement, Combat, Fun, States`:
+  arm capsule blends torso/upper arm at shoulder, upper arm <-> forearm across the elbow (`smooth(0.43,0.60,t)`)
+  and forearm <-> hand across the wrist (`smooth(0.795,0.875,t)`); leg chain blends root <-> thigh at the hip,
+  thigh <-> shin across the knee (`smooth(0.44,0.62,y)`); torso blends root <-> torso across the waist
+  (`smooth(0.90,1.14,y)`). Splat-sculpted characters mirror this with tags `armL/foreL/handL`, `armR/foreR/handR`,
+  `legL/shinL`, `legR/shinR` (parts `foreL` parent `armL`, `handL` parent `foreL` pivot wrist, `shinL` parent
+  `legL`; `sculptPerson` sculpts two arm tubes + separate hand ball/tube and thigh/shin/foot boxes; splat
+  characters fold `lean/twist/roll` into root rotation).
+- **Wrist rotations are hand-local:** each hand gets an orthonormal rest frame `handFrame(wrist, grip)`:
+  canonical +Y = wrist -> fingers, +Z = forward palm normal, +X = Y x Z. Wrist channels are conjugated:
+  `L_wrist = H * eulerDeg(wx, wy, wz) * H^T` (helpers `handFrame`, `wristRot`, `matToEuler`). What each channel
+  does visually depends on the arm pose (e.g. in the palm-up beckon base `wristRy` flicks the fingers up toward
+  the face; in an abducted arm `wristRz` waves the hand side-to-side). Use `wristLy ~ +180 / wristRy ~ -180`
+  to turn both hands palm-to-palm for clap/plead/confess.
+- Ink pivots (`G.INK_RIGS`): waist `(0,1.05,0)`, shoulders `(±0.275..0.28, 1.50, 0.02)`, elbows
+  `(±0.527..0.545, 1.245, 0)`, wrists `(±0.675..0.686, 1.098..1.092, 0.02)`, grips `(±0.742..0.752, 1.022..1.032,
+  0.046)`, hips `(±0.105..0.115, 1.0, 0)`, knees `(±0.11..0.12, 0.55, 0)`, neck `(0,1.62,0)`, mark `(0,2.30,0)`.
+  Rest mesh is an A-pose; per-rig `armDrop` (34°/32°) lowers the arm inward at the shoulder.
+- Channels: `bob, bodyLean, bodyRoll, lean, twist, roll, spin, squash, headX/Y/Z, armLx/Ly/Lz,
+  elbowL/Ly/Lz, wristLx/Ly/Lz, armRx/Ry/Rz, elbowR/Ry/Rz, wristRx/Ry/Rz, legL/Ly/Lz, kneeL, legR/Ry/Rz,
+  kneeR` (+ `mark`, + non-blended per-action `props`) = **37 pose keys**.
+- Sign conventions (character faces +Z; FK/screenshot verified): armX negative raises upper arm forward/up,
+  positive swings it back. **armLz positive / armRz negative tuck the arm toward the body; armLz negative /
+  armRz positive abduct it sideways** (right arm rest is ~45° out, after armDrop ~13° out, so raising above
+  horizontal needs armRz ≈ 125–150). armLy/armRy twist. **Elbow X negative bends the forearm forward/up**;
+  **elbowLz positive folds the LEFT forearm inward across the body, elbowRz negative folds the RIGHT forearm
+  inward** (elbowLz negative / elbowRz positive swing it outward). For an arm abducted sideways, flex the
+  forearm straight up in the frontal plane with elbowLz ≈ -100 (left) / elbowRz ≈ +100 (right) — used for the
+  real double-biceps `flex` and `wave`. Leg X negative raises thigh forward, positive swings back;
+  **kneeL/kneeR positive bends shin backward**.
+- Tuned pose presets in the current library (all verified in the isolated studio player):
+  relaxed arms `(-4, 9, -10, 3)`; hands on hips `armLx:8, armLz:-4, elbowL:-12, elbowLz:64`; sitting
+  `armLx:-6, armLz:18, elbowL:-70, elbowLz:42`; kneeling `armLx:-4, armLz:16, elbowL:-26, elbowLz:14`; crouch
+  hands on knees `(-30, 18, -18, 8)`; **arms crossed** `armL:(-63.8, ly 29.2, z 43.1, elbow -44.5, ly 24.6,
+  z 46.3, wrist -28.5,-40.5,37.5)` + `armR:(-37.9, ly -7.9, z -32.5, elbow -13.9, ly -9.4, z -68.8, wrist
+  -18.6,-25.5,16.3)` — hands rest near opposite elbows, forearms cross ~8–10 cm in front of the chest (no body
+  clipping on Mira or Bram); **think** `armR:(-101, -32.4, -56.3, elbow -96.9, 28.6, -70.4, wrist 41.1,-72.4,
+  46.2)` + `armL:(-29.4, 30.9, 32.6, elbow -87.1,-16,57, wrist -24.4,72.2,-54.9)`; **listen** hand cupped to ear
+  `armRx:-149.2, armRy:-37.6, armRz:35.6, elbowR:-139.7, elbowRy:-29.8, elbowRz:-105.3, wristR:-35.4,49.5,-3.4`
+  + left hand on hip; **wave** right arm `armRz:4+74e, elbowRz:93e, wristRz:22e*sin(8.5t)` (upper arm out,
+  forearm up, hand waves side-to-side); **salute** `armRx:-150, armRy:5.7, armRz:17.1, elbowR:-58.2, elbowRy:-30,
+  elbowRz:-116, wristR:37.2,77.5,-58.2` (flat hand at brow); **beckon** palm-up hand
+  `armRx:-40.2, armRy:19.7, armRz:-11.8, elbowR:-27.5, elbowRy:19.1, elbowRz:-90.6, wristR:-47.2, 43.5→91.5,
+  75.1` with `elbowR −15*(curl)` and `wristRy +48*(curl)` pulling fingers toward the face; **clap/plead/prayer**
+  base `armLx:-30..-36, armLz:8..24, elbowL:-58..-72, elbowLz:82..100, wristLy:180` + right mirror with
+  `armRz:-armLz, wristRy:-180`; clap oscillates armLz 8↔22, elbowLz 82↔96 (palms stay facing each other);
+  **cry** hands in front of eyes `armL:(-129.4, 20.4, 34.8, elbow -104.8, 29.7, 66.2, wrist -76.6,-18.8,-45.8)`
+  + `armR:(-110.5, 20.6, -31.2, elbow -57.1,-4.3,-91.4, wrist -47.8,44.5,59)` (palms ~8 cm in front of face,
+  never inside the head); **flex** double biceps `armLx:-8, armLz:-76..-79, elbowL:-10, elbowLz:-100..-105` +
+  `armRx:-8, armRz:76..79, elbowR:-10, elbowRz:100..105`; **toast** goblet `armRx:-12, armRz:78, elbowRz:96`;
+  **drink** mug at mouth `armRx:-69.6, armRy:22.4, armRz:-28.4, elbowR:-3.8, elbowRy:20.4, elbowRz:-122.4,
+  wristR:33.6,-84.9,7.4`; **taunt** double palm-up beckon mirrored (wrist curls toward self, bouncing);
+  **yawn** right hand covering mouth `armRx:-104.3, armRy:-38.7, armRz:-29.7, elbowR:-107.1, elbowRy:-19.3,
+  elbowRz:-38.7, wristR:-31.1,49.7,-55.1` + left arm stretched out `armLz:-95, elbowLz:-25`; **stir** ladle held
+  low in front (right palm from t2_stir, left hand on hip, circular arm/elbow/twist motion); **pour** tilted
+  bottle over mug (right arm from t2_pour + `wristRx:-72, wristRy:156, wristRz:84`, left hand holds mug upright);
+  **wipe_table** both rags flat on table height, torso lean 28, circular arms/wrists; **sweep** right hand high
+  on besom shaft + left hand 15 cm lower, vertical broom in front, torso twist ±24° sweeps bristles across floor;
+  **hammer** overhead → strike; **juggle** three orbiting balls; **lute** across body with left hand on neck and
+  right strumming. Other gesture bases: hair touch `(-135, 10, -100, 85)`, arms behind back `(30, 20, -45, 20)`,
+  overhead reach `(-155, 0, -58, 38)`, point `armRx:-95, armRz:-20, elbowR:8, elbowRz:-20`, sword duelling guard
+  `armRx:-62, armRz:-14, elbowR:-62, elbowRz:-30, wristRx:25` (+ left guard `(-48, 18, -55, 45)`).
+- **Held props** (`makePropSystem` in `cast.js`): every ink actor owns ONE extra scene-mesh layer
+  `actor-props` (listed in `actor.meshes`, and `tavern.js` passes `Object.values(inkActors).flatMap(a => a.meshes || [a.mesh])`).
+  It contains all prop models in flat-shaded ink colours (`PROP_COL`): sword, broom (long besom, bristles 0.9 m
+  below the grip), hammer, ladle, bottle, mug + mugL, goblet, rag + ragL, tray (with tankard/plate/bread/bottle),
+  crate, sack, lute, juggling (3 balls). Actions declare props via the `extra` argument:
+  `LOOP(..., { props: ['sword'] })` (non-blended; `res.props` can override for debug). Prop vertices are rigidly
+  driven by the hand/torso bone transforms (`handR` 8, `handL` 5, `torso` 1) and squash is applied about the
+  root; inactive props are parked at y=-80. The `juggling` prop animates three balls in a vertical ring in front
+  of the torso with action-local time. Current prop actions: toast(goblet), drink(mug), sneeze(rag),
+  serve(tray), work(mugL+rag), stir(ladle), pour(bottle+mugL), wipe_table(rag+ragL), sweep(broom), hammer(hammer),
+  juggle(juggling), play_lute(lute), walk_carry(crate), sneak_carry(sack), duel_stance/slash/stab/block/parry(sword).
+- **Prone / fall geometry**: `bodyLean:86, bob:0.17, headX:-8, headY:55, legL:-14, kneeL:8, legR:-12, kneeR:6,
+  legLz:-10, legRz:10, armLx:-6, armLz:-28, elbowL:-10, elbowLz:5, armRx:-4, armRz:28, elbowR:-10, elbowRz:-5`
+  rests chest and limbs on the floor (the old bob ~0.03 sank the torso through it). `faint` blends
+  stand → prone → crouch push-up (`lean:55, bob:-0.34, knees 105`) → hop (`bob +0.16*hop`) → stand using
+  staggered weights (`fall`, `getup`, `stand`); `dead` holds the prone pose. `stretch` is a 3.25 s sequence:
+  arms overhead → forward fold with knees bent touching the floor (`lean:76 on top of fold`, legs −52/knees 100,
+  bob −0.33) → side bend with one arm overhead left → right → rest.
+- **Delayed pulses:** `pulse(t, start, inT, holdT, outT)` wraps `envelope(t-start, ...)`; use it for staged
+  one-shots (`slash` wind 0.08–0.44 then cut 0.40–0.92, `stab` chamber then thrust, `kick` chamber then
+  extension, `sneeze` inhale 0.24–0.80 then burst forward 0.50–1.30). Plain `envelope(t, ...)` always starts
+  ramping at t=0, so it is only for single-pulse actions.
+- **Rage mark**: `sculptInkMark` builds a bold Metal-Gear-style `!` above the head (tapered red wedge y 2.42–2.85
+  + round dot at y 2.225, dark-crimson outline layer behind bright red front layer using `B.iso` rows). The mark
+  part only wobbles (`rot:[tilt, wob, 0]`, no continuous spin) and is hidden with `{show:0}` when the action's
+  `mark` flag is false. Splat characters got matching bold wedge+dot boxes/ball. Lab `Rage !` button toggles
+  `world.setForceMark(id,on)` for the selected actor(s) and the mark disappears again when switched off.
+- **Isolated studio viewer:** `tavern.js` exports `studio` (`scene.studio`) — a second minimal builder scene
+  containing only Mira/Bram ink meshes + prop layers + ink marks on a black backdrop (one far ghost splat keeps
+  the splat buffer valid, no room splats/atmosphere, opaque render). Lab has a Preview row `Tavern | Isolated
+  black` (`S.isolated`, button `#eg-lab-view`). In isolated mode the stage swaps `S.world` for
+  `S.studioWorld`, hides the 2D FX overlay, clears canvas filters and renders with `atmosphere:false, opaque:true,
+  dither:0`; `labHomeCam()` frames both at `[0,1.05,1.25] dist 5.2`. API hooks: `labIsolated(bool)`,
+  `labCam(yaw,pitch,dist,tx,ty,tz)`, `labTarget(id)`, `labRage(id|'both',bool)`.
+- **Movement:** `run` and `flee` use smooth sinusoidal phase cycles (thigh ±34/38°, knee flex `12+58*liftL/R`
+  with `lift = 0.5 ± 0.5*cos(phase)`, counter-swinging bent arms with elbowLz/Rz ±28; flee lifts both arms
+  overhead with smooth sinusoidal flail). `sneak` is a crouched empty-handed stride (`bob:-0.26, legL/R:-45∓22s,
+  kneeL/R:88∓18s`, arms low and slightly bent); `sneak_carry` repeats the gait hugging a `sack`; `walk_carry`
+  carries a `crate`. `duel_stance` holds a `sword` in a wide lunge; `slash/stab/block/parry` use the sword prop.
+- `DEFAULT_ACTIONS` contains **82 actions** grouped `Ambient, Social, Work, Movement, Combat, Fun, States`:
   idle/idle_look/patrol/sit/hover/kneel/crouch/think/arms_crossed/hands_hips; talk/listen/nod/shake_head/
   shrug/wave/beckon/point/salute/bow/curtsey/offer/flirt/help/threaten/accuse/confess/cheer/clap/laugh/cry/
   plead/toast/drink/shiver/taunt/flex/sneeze/stretch/yawn; serve/work/stir/pour/wipe_table/sweep/hammer/
-  juggle/play_lute; walk/walk_carry/run/sneak/flee/swagger/jump/jump_spin/spin/twirl/dodge/trip/faint/dead;
-  guard/duel_stance/punch/kick/slash/stab/block/parry/hit/stagger/throw/channel/cast_spell; dance/dance_slow;
-  mark/tense/angry.
+  juggle/play_lute; walk/walk_carry/run/sneak/sneak_carry/flee/swagger/jump/jump_spin/spin/twirl/dodge/trip/
+  faint/dead; guard/duel_stance/punch/kick/slash/stab/block/parry/hit/stagger/throw/channel/cast_spell;
+  dance/dance_slow; mark/tense/angry.
 - Metadata: `ONE(group,label,blend,dur,fn)` one-shots return to REST by `dur` (Lab auto-returns to idle);
   `LOOP(...)` loops until replaced; `gait: true` actions advance `ctx.walkPhase` even outside `walk`.
 - Lab (`tavern-stage.js`) overrides `world.actorOverride[id]` = `{x,z,yaw,mode}` so choreo returns that
