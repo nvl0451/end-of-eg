@@ -91,8 +91,8 @@ function depthBounds(row, view) {
 }
 
 export function createDepthSorter() {
-  const counts = new Uint32Array(65536);
-  let depth, keys, order;
+  const counts = new Uint32Array(65536), lowCounts = new Uint32Array(256), highCounts = new Uint32Array(256);
+  let depth, keys, order, visible, changed, tmp;
   return function sort(world, view, time, instances, placements, stabilize, rainClocks = [time,time], rainWind = [0,0], eye, rasterRows) {
     const { count, data } = world;
     const stride = instances ? 2 : 1;
@@ -101,9 +101,105 @@ export function createDepthSorter() {
       const capacity = Math.max(total, Math.ceil((depth?.length ?? 0) * 1.25));
       depth = new Float32Array(capacity);
       keys = new Uint16Array(capacity);
+      visible = new Uint8Array(capacity);
+      changed = new Uint8Array(capacity);
+      tmp = new Int32Array(capacity);
     }
     if (!order || order.length < total * stride) order = new Int32Array(depth.length * stride);
     const m2 = view[2], m6 = view[6], m10 = view[10], m14 = view[14];
+    // Hot path: single splat list, no instances/stabilization. Projection and min/max share one pass; animated
+    // rows are marked so their final depth is folded in after the bone/motion update; sorting is a two-pass 8-bit
+    // radix sort (cache-friendly 256-bucket scatter instead of 65536 write streams).
+    if (!instances && !stabilize && !(eye && world.gaussianSort === 'cameraDistance')) {
+      if (!count) return order.length === 0 ? order : order.subarray(0, 0);
+      let i = 0, o = 0;
+      const movingList = world.moving, movingLen = movingList ? movingList.length : 0;
+      const bones = world.anim?.bones, boned = bones ? world.anim.boned : null, bonedLen = boned ? boned.length : 0;
+      const special = movingLen > 0 || bonedLen > 0;
+      if (special) {
+        changed.fill(0, 0, count);
+        for (let k = 0; k < movingLen; k++) { const idx = movingList[k]; if (idx < count) changed[idx] = 1; }
+        for (let k = 0; k < bonedLen; k++) { const idx = boned[k]; if (idx < count) changed[idx] = 1; }
+      }
+      let min = Infinity, max = -Infinity;
+      if (rasterRows) {
+        for (; i < count; i++, o += 16) {
+          const z = m2 * data[o] + m6 * data[o + 1] + m10 * data[o + 2] + m14;
+          depth[i] = z; visible[i] = rasterRows[o + 3] > 0 ? 1 : 0;
+          if (!special || !changed[i]) { if (z < min) min = z; if (z > max) max = z; }
+        }
+      } else {
+        for (; i < count; i++, o += 16) {
+          const z = m2 * data[o] + m6 * data[o + 1] + m10 * data[o + 2] + m14;
+          depth[i] = z;
+          if (!special || !changed[i]) { if (z < min) min = z; if (z > max) max = z; }
+        }
+      }
+      if (movingLen) {
+        for (let k = 0; k < movingLen; k++) {
+          const idx = movingList[k]; if (idx >= count) continue;
+          const q = idx * 16, kind = data[q + 11] % 16, phase = data[q + 12], speed = data[q + 13], range = data[q + 14];
+          let x = data[q], y = data[q + 1], z = data[q + 2];
+          if (kind === 2 || kind === 3) {
+            const clock = kind === 2 ? rainClocks[(Math.round(data[q + 11]) & 8192) ? 1 : 0] : time;
+            const f = clock * speed / range + phase, flight = (f - Math.floor(f)) * range;
+            y += kind === 2 ? -flight : flight;
+            if (kind === 2) { x += rainWind[0] * flight / Math.max(speed, .00001); z += rainWind[1] * flight / Math.max(speed, .00001); }
+          } else if (kind === 5) {
+            const theta = time * speed, c = Math.cos(theta), s = Math.sin(theta), nx = c * x + s * z;
+            z = -s * x + c * z; x = nx;
+          } else y += Math.sin(time * speed + phase) * range;
+          depth[idx] = m2 * x + m6 * y + m10 * z + m14;
+        }
+      }
+      if (bonedLen) {
+        for (let k = 0; k < bonedLen; k++) {
+          const idx = boned[k]; if (idx >= count) continue;
+          const q = idx * 16, x = data[q], y = data[q + 1], z = data[q + 2], weight = data[q + 14];
+          const b = data[q + 12] * 12, c = data[q + 13] * 12;
+          let p = bones[b] * x + bones[b + 1] * y + bones[b + 2] * z + bones[b + 9];
+          let q2 = bones[b + 3] * x + bones[b + 4] * y + bones[b + 5] * z + bones[b + 10];
+          let r = bones[b + 6] * x + bones[b + 7] * y + bones[b + 8] * z + bones[b + 11];
+          if (weight > 0) {
+            const s0 = bones[c] * x + bones[c + 1] * y + bones[c + 2] * z + bones[c + 9];
+            const s1 = bones[c + 3] * x + bones[c + 4] * y + bones[c + 5] * z + bones[c + 10];
+            const s2 = bones[c + 6] * x + bones[c + 7] * y + bones[c + 8] * z + bones[c + 11];
+            p += (s0 - p) * weight; q2 += (s1 - q2) * weight; r += (s2 - r) * weight;
+          }
+          depth[idx] = m2 * p + m6 * q2 + m10 * r + m14;
+        }
+      }
+      if (special) {
+        for (let k = 0; k < movingLen; k++) { const idx = movingList[k]; if (idx >= count) continue; const z = depth[idx]; if (z < min) min = z; if (z > max) max = z; }
+        for (let k = 0; k < bonedLen; k++) { const idx = boned[k]; if (idx >= count) continue; const z = depth[idx]; if (z < min) min = z; if (z > max) max = z; }
+      }
+      for (const idx of world.back ?? []) if (idx < count) depth[idx] = min;
+      const scale = 65535 / (max - min || 1);
+      lowCounts.fill(0); highCounts.fill(0);
+      if (rasterRows) {
+        for (i = 0; i < count; i++) {
+          if (!visible[i]) continue;
+          const k = keys[i] = (depth[i] - min) * scale | 0;
+          lowCounts[k & 255]++; highCounts[k >> 8]++;
+        }
+      } else {
+        for (i = 0; i < count; i++) {
+          const k = keys[i] = (depth[i] - min) * scale | 0;
+          lowCounts[k & 255]++; highCounts[k >> 8]++;
+        }
+      }
+      let next = 0;
+      for (let b = 0; b < 256; b++) { const size = lowCounts[b]; lowCounts[b] = next; next += size; }
+      if (rasterRows) {
+        for (i = 0; i < count; i++) { if (visible[i]) tmp[lowCounts[keys[i] & 255]++] = i; }
+      } else {
+        for (i = 0; i < count; i++) tmp[lowCounts[keys[i] & 255]++] = i;
+      }
+      let start = 0;
+      for (let b = 0; b < 256; b++) { const size = highCounts[b]; highCounts[b] = start; start += size; }
+      for (let j = 0; j < next; j++) { const idx = tmp[j]; order[highCounts[keys[idx] >> 8]++] = idx; }
+      return order.length === next ? order : order.subarray(0, next);
+    }
     const project = eye && world.gaussianSort === 'cameraDistance' ?
       (x,y,z) => -((x-eye[0])**2 + (y-eye[1])**2 + (z-eye[2])**2) :
       (x,y,z) => m2*x + m6*y + m10*z + m14;

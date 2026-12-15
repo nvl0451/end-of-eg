@@ -1,0 +1,190 @@
+#!/usr/bin/env node
+// Elderglen v2 server: deterministic kernel + parallel character agents + bounded director.
+'use strict';
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { startSession, playTurn, retryTurn } = require('./engine/turn.js');
+const { publicView, migrateState } = require('./engine/world.js');
+const { createClient } = require('../elderglen/lib/llm.js');
+const C = require('./engine/item-catalog.js');
+
+const ROOT = __dirname;
+const REPO_ROOT = path.resolve(ROOT, '..', '..');
+const PUBLIC = path.join(ROOT, 'public');
+const SESSIONS = path.join(ROOT, 'sessions');
+const PORT = Number(process.env.PORT || 8790);
+const HOST = process.env.HOST || '127.0.0.1';
+
+function loadKey() {
+  if (process.env.OPENCODE_API_KEY) return process.env.OPENCODE_API_KEY.trim();
+  for (const f of [path.join(ROOT, '.env.local'), path.join(ROOT, '..', 'elderglen', '.env.local')]) {
+    try {
+      if (!fs.existsSync(f)) continue;
+      for (const line of fs.readFileSync(f, 'utf8').split(/\r?\n/)) {
+        const m = line.match(/^\s*OPENCODE_API_KEY\s*=\s*(.+?)\s*$/); if (m) return m[1].replace(/^['"]|['"]$/g, '');
+      }
+    } catch { /* ignore */ }
+  }
+  return null;
+}
+
+function createApp({ client = undefined } = {}) {
+  const apiKey = loadKey();
+  const llm = client !== undefined ? client : (apiKey ? createClient({ apiKey, log: () => {} }) : null);
+  const sessions = new Map();
+  const busy = new Set();
+  fs.mkdirSync(SESSIONS, { recursive: true });
+
+  const save = state => {
+    try {
+      const file = path.join(SESSIONS, state.meta.sessionId + '.json');
+      const tmp = file + '.tmp';
+      fs.writeFileSync(tmp, JSON.stringify(state));
+      fs.renameSync(tmp, file);
+    } catch (e) { console.error('save failed:', e.message); }
+  };
+  const load = id => {
+    if (!/^eg2-[a-z0-9]+$/.test(id || '')) return null;
+    if (sessions.has(id)) return sessions.get(id);
+    const file = path.join(SESSIONS, id + '.json');
+    if (!fs.existsSync(file)) return null;
+    try { const state = migrateState(JSON.parse(fs.readFileSync(file, 'utf8'))); sessions.set(id, state); return state; } catch { return null; }
+  };
+  const sendJson = (res, status, obj) => {
+    const body = JSON.stringify(obj);
+    res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Length': Buffer.byteLength(body) });
+    res.end(body);
+  };
+  const readBody = req => new Promise((resolve, reject) => {
+    let n = 0; const chunks = [];
+    req.on('data', c => { n += c.length; if (n > 1000000) { reject(new Error('Body too large')); req.destroy(); } else chunks.push(c); });
+    req.on('end', () => { try { resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}); } catch { reject(new Error('Invalid JSON body')); } });
+    req.on('error', reject);
+  });
+
+  const server = http.createServer(async (req, res) => {
+    const url = new URL(req.url, 'http://' + (req.headers.host || 'localhost'));
+    const p = url.pathname;
+    try {
+      if (req.method === 'GET' && p === '/api/health') {
+        return sendJson(res, 200, { ok: true, version: 'v2', hasKey: !!apiKey, hasLLM: !!llm, model: 'deepseek-v4.1-flash', port: PORT });
+      }
+      if (req.method === 'GET' && p === '/api/items') {
+        const one = url.searchParams.get('id');
+        if (one) { const item = C.describeItem(one); return item ? sendJson(res, 200, { item }) : sendJson(res, 404, { error: 'unknown item' }); }
+        return sendJson(res, 200, { catalogCount: C.catalogSize(), extraCount: C.EXTRA_ITEMS.length, totalItems: C.ITEMS.length, totalUses: C.usesCount(), items: C.catalogSummary() });
+      }
+      if (req.method === 'POST' && p === '/api/start') {
+        const body = await readBody(req);
+        const id = 'eg2-' + crypto.randomBytes(5).toString('hex');
+        const started = await startSession(body.config || {}, { client: llm, sessionId: id });
+        sessions.set(id, started.state);
+        save(started.state);
+        return sendJson(res, 200, { ok: true, sessionId: id, view: started.view, start: started.start, bootMs: started.bootMs });
+      }
+      if (req.method === 'POST' && p === '/api/turn') {
+        const body = await readBody(req);
+        const id = String(body.sessionId || '');
+        const state = load(id);
+        if (!state) return sendJson(res, 404, { error: 'session not found' });
+        if (state.meta.pendingTurn) return sendJson(res, 409, { error: 'The previous turn is awaiting retry. Press Try again.', pending: true, retryable: true, view: publicView(state) });
+        if (state.meta.phase !== 'playing') return sendJson(res, 400, { error: 'The story is over. Start a new game.' });
+        if (busy.has(id)) return sendJson(res, 409, { error: 'The village is still reacting to your last move. Wait a moment.' });
+        const turnId = body.turnId ? String(body.turnId) : null;
+        if (turnId && state.lastTurnId === turnId && state.lastTurnResponse && state.lastTurnResponse.turnId === turnId) {
+          return sendJson(res, 200, { ...state.lastTurnResponse.response, replayed: true, view: publicView(state) });
+        }
+        busy.add(id);
+        try {
+          const response = await playTurn(state, { action: String(body.action || ''), intents: body.intents || null, client: llm, turnId });
+          if (turnId) {
+            state.lastTurnId = turnId;
+            state.lastTurnResponse = { turnId, response };
+          }
+          save(state);
+          return sendJson(res, 200, response);
+        } catch (e) {
+          save(state);
+          return sendJson(res, 502, { error: e && e.message ? e.message : String(e), phase: state.meta.phase, view: publicView(state) });
+        } finally { busy.delete(id); }
+      }
+      if (req.method === 'POST' && p === '/api/turn/retry') {
+        const body = await readBody(req);
+        const id = String(body.sessionId || '');
+        const state = load(id);
+        if (!state) return sendJson(res, 404, { error: 'session not found' });
+        if (!state.meta.pendingTurn) return sendJson(res, 400, { error: 'There is no pending turn to retry.' });
+        if (busy.has(id)) return sendJson(res, 409, { error: 'The village is still reacting. Wait a moment.' });
+        busy.add(id);
+        try {
+          const response = await retryTurn(state, { client: llm });
+          state.lastTurnResponse = { turnId: state.lastTurnId, response };
+          save(state);
+          return sendJson(res, 200, response);
+        } catch (e) {
+          save(state);
+          return sendJson(res, 502, { error: e && e.message ? e.message : String(e), view: publicView(state) });
+        } finally { busy.delete(id); }
+      }
+      if (req.method === 'POST' && p === '/api/resume') {
+        const body = await readBody(req); const state = load(String(body.sessionId || ''));
+        if (!state) return sendJson(res, 404, { error: 'session not found' });
+        return sendJson(res, 200, { ok: true, view: publicView(state), lastResponse: state.lastTurnResponse ? state.lastTurnResponse.response : null });
+      }
+      if (req.method === 'GET' && p === '/api/sessions') {
+        const rows = fs.existsSync(SESSIONS) ? fs.readdirSync(SESSIONS).filter(f => /^eg2-[a-z0-9]+\.json$/.test(f)).map(f => {
+          try { const s = JSON.parse(fs.readFileSync(path.join(SESSIONS, f), 'utf8')); return { sessionId: s.meta.sessionId, turn: s.meta.turn, phase: s.meta.phase, identity: s.player && s.player.identity, ending: s.ending ? s.ending.verdict : null, updatedAt: fs.statSync(path.join(SESSIONS, f)).mtimeMs }; } catch { return null; }
+        }).filter(Boolean).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 12) : [];
+        return sendJson(res, 200, { sessions: rows });
+      }
+      // static frontend
+      if (req.method === 'GET' || req.method === 'HEAD') {
+        // Ink Studio runtime modules for the tavern diorama (browser bundle is loaded as a classic script).
+        if (p.startsWith('/ink/')) {
+          const rel = p.slice('/ink/'.length);
+          const allowed = /^(webgl|webgpu|show-control)\.mjs$/.test(rel) || /^[a-zA-Z0-9._-]+\.mjs$/.test(rel) || rel.startsWith('src/') || rel.startsWith('dist/');
+          if (!allowed || rel.includes('\0')) return sendJson(res, 403, { error: 'Forbidden' });
+          const file = path.normalize(path.join(REPO_ROOT, rel));
+          if (!file.startsWith(REPO_ROOT + path.sep)) return sendJson(res, 403, { error: 'Forbidden' });
+          if (fs.existsSync(file) && fs.statSync(file).isFile()) {
+            const ext = path.extname(file).toLowerCase();
+            const mime = { '.mjs': 'text/javascript; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.png': 'image/png' }[ext] || 'application/octet-stream';
+            res.writeHead(200, { 'Content-Type': mime, 'Cache-Control': 'no-cache' });
+            if (req.method === 'HEAD') return res.end();
+            return fs.createReadStream(file).pipe(res);
+          }
+          return sendJson(res, 404, { error: 'Not found' });
+        }
+        let rel = p === '/' ? '/index.html' : p;
+        if (rel === '/v2' || rel === '/v2/') rel = '/index.html';
+        const file = path.normalize(path.join(PUBLIC, rel));
+        if (!file.startsWith(PUBLIC)) return sendJson(res, 403, { error: 'Forbidden' });
+        if (fs.existsSync(file) && fs.statSync(file).isFile()) {
+          const ext = path.extname(file).toLowerCase();
+          const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml' }[ext] || 'application/octet-stream';
+          res.writeHead(200, { 'Content-Type': mime, 'Cache-Control': 'no-cache' });
+          if (req.method === 'HEAD') return res.end();
+          return fs.createReadStream(file).pipe(res);
+        }
+        return sendJson(res, 404, { error: 'Not found' });
+      }
+      return sendJson(res, 405, { error: 'Method not allowed' });
+    } catch (e) {
+      return sendJson(res, 500, { error: e && e.message ? e.message : String(e) });
+    }
+  });
+  server.locals = { sessions, save, load, llm, apiKey };
+  return server;
+}
+
+if (require.main === module) {
+  const srv = createApp();
+  srv.listen(PORT, HOST, () => {
+    console.log('Elderglen v2');
+    console.log('  play: http://' + HOST + ':' + PORT + '/');
+    console.log('  llm:  ' + (srv.locals.llm ? 'OpenCode Go (deepseek-v4.1-flash)' : 'OFFLINE fallback (no key)'));
+  });
+}
+module.exports = { createApp, PORT, HOST };

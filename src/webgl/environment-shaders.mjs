@@ -240,6 +240,91 @@ vec3 envMedia(vec3 color, vec2 pixel, vec2 size, float axialDepth) {
 `;}
 export const environmentMediaGLSL=environmentMediaSource();
 
+// Compact analytic atmosphere for the common diorama case: no cloud card, no palette fields, no lit fog, no
+// cloud bands, and a handful of slab/box/sphere/shaft volumes. This produces the same envFog result as the
+// full media source above, but its GLSL is ~5× smaller so ANGLE/D3D compiles the pattern-resolve shader in
+// ~1–2 s instead of a minute.
+export function environmentMediaLiteSource() {
+  return rays + data + `
+uniform int u_envFogCount;
+uniform vec4 u_envEntryPlane;
+bool envSlab(inout vec2 hit, float pos, float dir, float lo, float hi) {
+  if (abs(dir) < 1e-10) return pos > lo && pos < hi;
+  vec2 a = (vec2(lo,hi) - pos) / dir;
+  hit = vec2(max(hit.x,min(a.x,a.y)),min(hit.y,max(a.x,a.y)));
+  return hit.y > hit.x;
+}
+bool envRadial(inout vec2 hit, float a, float b, float c) {
+  if (a < 1e-10) return c < 0.0;
+  float delta = b*b - a*c;
+  if (delta <= 0.0) return false;
+  float r = sqrt(delta);
+  hit = vec2(max(hit.x,(-b-r)/a),min(hit.y,(-b+r)/a));
+  return hit.y > hit.x;
+}
+bool envFogInterval(vec3 origin, vec3 ray, vec2 span, int index, out vec2 hit) {
+  vec4 first = envRow(index), second = envRow(index+1), range = envRow(index+3);
+  hit = vec2(max(range.x,span.x),min(range.y,span.y));
+  if (hit.y <= hit.x) return false;
+  if (first.w < 0.5) return envSlab(hit,origin.y,ray.y,first.y,second.y);
+  if (first.w < 1.5) return envSlab(hit,origin.x,ray.x,first.x,second.x) &&
+    envSlab(hit,origin.y,ray.y,first.y,second.y) && envSlab(hit,origin.z,ray.z,first.z,second.z);
+  vec3 offset = origin-first.xyz;
+  if (first.w < 2.5) return envRadial(hit,1.0,dot(offset,ray),dot(offset,offset)-range.z*range.z);
+  float p = dot(offset,second.xyz), d = dot(ray,second.xyz);
+  return envSlab(hit,p,d,0.0,second.w) &&
+    envRadial(hit,1.0-d*d,dot(offset,ray)-p*d,dot(offset,offset)-p*p-range.z*range.z);
+}
+vec3 envMedia(vec3 color, vec2 pixel, vec2 size, float axialDepth) {
+  if (u_envFogCount == 0) return color;
+  bool ortho = u_envCamera.z > 0.5;
+  vec2 screen = envScreen(pixel,size) * u_envCamera.xy;
+  vec3 offset = envOffset(screen);
+  float axial = ortho ? 1.0 : inversesqrt(1.0+dot(screen,screen));
+  vec3 origin = ortho ? u_envEye+offset : u_envEye;
+  vec3 ray = ortho ? -u_envBack : (offset-u_envBack)*axial;
+  vec2 span = vec2(0.0, min(axialDepth,u_envHorizon)/axial);
+  float side = dot(u_envEntryPlane,vec4(origin,1.0));
+  float towards = dot(u_envEntryPlane.xyz,ray);
+  if (towards > 1e-7) span.x = max(span.x,-side/towards);
+  else if (towards < -1e-7) span.y = min(span.y,-side/towards);
+  else if (side < 0.0) return color;
+  if (span.x >= span.y) return color;
+  vec2 events[8]; int n = 0;
+  for (int i = 0; i < 4; i++) {
+    if (i >= u_envFogCount) break;
+    vec2 hit;
+    if (envFogInterval(origin,ray,span,4*i,hit)) {
+      events[n++] = vec2(hit.x,float(i+1));
+      events[n++] = vec2(hit.y,-float(i+1));
+    }
+  }
+  for (int i = 1; i < 8; i++) {
+    if (i >= n) break;
+    vec2 value = events[i]; int j = i;
+    for (; j > 0; j--) { if (events[j-1].x <= value.x) break; events[j] = events[j-1]; }
+    events[j] = value;
+  }
+  vec4 result = vec4(0,0,0,1), medium = vec4(0);
+  float last = 0.0;
+  for (int i = 0; i < 8; i++) {
+    if (i >= n) break;
+    vec2 event = events[i];
+    if (medium.a > 1e-10 && event.x > last) {
+      float alpha = 1.0-exp(-medium.a*(event.x-last));
+      result.rgb += result.a * alpha * medium.rgb / medium.a;
+      result.a *= 1.0-alpha;
+    }
+    int volumeIndex = int(abs(event.y))-1;
+    vec4 volume = envRow(4*volumeIndex+2);
+    medium += sign(event.y)*vec4(volume.rgb*volume.a,volume.a);
+    last = event.x;
+  }
+  return result.rgb + result.a*color;
+}
+`;
+}
+
 
 const sky = `
 uniform int u_envHasSky, u_envSkySplats, u_envSkyStart, u_envBackdropSampled;

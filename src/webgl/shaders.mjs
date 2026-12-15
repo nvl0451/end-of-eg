@@ -9,7 +9,7 @@ import {engravingVertexUniforms,engravingVertex,engravingFragment} from './engra
 // Shared draw and resolve shaders extracted from Inkwell Rebirth's WebGL renderer.
 // Hosts provide the ASCII shader hooks and Ink Studio's shared PixelLook GLSL.
 import { waterGLSL } from './water-optics.mjs';
-import { environmentMediaGLSL,environmentMediaSource } from './environment-shaders.mjs';
+import { environmentMediaGLSL,environmentMediaSource,environmentMediaLiteSource } from './environment-shaders.mjs';
 import { coverageSource, policyUniforms, maskUniforms, maskVaryings, maskFragment, maskVertex, ownerMaskWrite } from './contribution-shaders.mjs';
 
 export const scenePaletteSize = 64;
@@ -57,7 +57,7 @@ function specializeStaticVertex(source) {
 export function splatShaderSources(ascii, sampleCoverage, {
   water = false, airPockets = false, layered = false, atlas = false, portal = false, instances = false,
   contributions = false, masked = false, textured = false, layeredGlass = false, coverageRules, materialStyles = false,
-  environment = false, emitterFog=false, relighting = false, optical = false, stableDetail, cutaway, airflow, footprints = false, footprintGLSL, engraving=false, marks=false, screenPrintGLSL, spriteReconstruction, ownerInDepth = false, staticSplats = false, pointMode = false, facingColors = false, gaussianDegree, splatPaint = false, gaussianProxy = false, coverageVote = false, coverageFilter = false, gaussianMaterials = false, surfaceOrder = false, depthMeshProxy = false, gaussianFilter = false, pbr, sharedContours = false
+  environment = false, emitterFog=false, relighting = false, optical = false, stableDetail, cutaway, airflow, footprints = false, footprintGLSL, engraving=false, marks=false, screenPrintGLSL, spriteReconstruction, ownerInDepth = false, ownerInAux = false, staticSplats = false, pointMode = false, facingColors = false, gaussianDegree, splatPaint = false, gaussianProxy = false, coverageVote = false, coverageFilter = false, gaussianMaterials = false, surfaceOrder = false, depthMeshProxy = false, gaussianFilter = false, pbr, sharedContours = false
 } = {}) {
   if (footprints && typeof footprintGLSL !== 'string') throw new Error('Footprint shaders need SplatFootprints.glsl');
   const coverageStride = coverageRules?.coverageStride ?? 4;
@@ -957,6 +957,8 @@ ${gaussianMaterials ? gaussianMaterialCoverage : ''}
     od = vec4(overlay ? a : 0.0, 0.0, 0.0, a);
     return;
   }
+  ${ownerInAux ? `float ownerQual = (u_idx < 0.5 && solid && g >= 0.5 && v_depth >= 0.0) ? 1.0 : 0.0;
+  float ownerCode = v_ix + 1.0;` : ''}
   o = vec4(rgb * a, a);
   ${layeredGlass ? `vec4 pane = texelFetch(u_glassBoundary,ivec2(gl_FragCoord.xy),0);
   // Keep near-coplanar transparent contributions together through crossings.
@@ -974,7 +976,7 @@ ${gaussianMaterials ? gaussianMaterialCoverage : ''}
     od.r = clamp((axial - u_surfaceRange.x) / (u_surfaceRange.y - u_surfaceRange.x), 0.0, 1.0) * a2;
     return;
   }` : ''}
-  oa = ${water ? 'vec4(mark * a, a)' : 'vec4(v_as * a, v_ast * 0.25 * a, 0.0, a)'};
+  ${ownerInAux ? `oa = vec4(mod(ownerCode, 256.0) / 255.0, mod(floor(ownerCode / 256.0), 256.0) / 255.0, floor(ownerCode / 65536.0) / 255.0, 1.0) * ownerQual;` : `oa = ${water ? 'vec4(mark * a, a)' : 'vec4(v_as * a, v_ast * 0.25 * a, 0.0, a)'};`}
 }`;
   if (staticSplats) SPLAT_VS = specializeStaticVertex(SPLAT_VS);
   return { vertex: SPLAT_VS, fragment: SPLAT_FS };
@@ -1173,6 +1175,9 @@ function specializePlainLook(source, { outlineFeatures = true, glassSplats = tru
     if (pa >= 0 && pos >= 0) source = source.slice(0, pos) + '\n  {\n' + source.slice(pos + '\n  else {\n'.length);
   }
   if (!toneLook) source = source.replace(/\n\s*if \(u_toneOn > 0\.5\) return toneAt\(c, artPixel\);/g, '');
+  // Palette loops bounded by the constant array length get fully unrolled by FXC (64×), ballooning compile time.
+  // u_n is always ≤ u_pal.length(); bounding by the uniform keeps identical selection but a compact loop.
+  source = source.replaceAll('u_pal.length()', 'u_n');
   if (usePaletteLookup) {
     const a = source.indexOf('  vec3 best = u_pal[0];');
     const b = source.indexOf('  bool lit = texelFetch', a);
@@ -1221,9 +1226,10 @@ function specializePatternKinds(source, mask) {
 
 export function pixelShaderSources(PixelLook, { water = false, airPockets = false, layered = false, atlas = false,
   paletteConstraints = false, masked = false, contributions = false, layeredGlass = false, materialStyles = false,
-  environment = false, emitterFog=false, relighting = false, packedTone = false, cutaway, facingColors = false,
+  environment = false, environmentLite = false, emitterFog=false, relighting = false, packedTone = false, cutaway, facingColors = false,
   protectGaps = false, marks = false, patternedResolve = true, coloredResolve = true, paintResolve = true, patternMask = 0xFFFF,
-  outlineFeatures = true, glassSplats = true, aoLook = true, toneLook = true, ownerInDepth = false, usePaletteLookup = false } = {}) {
+  outlineFeatures = true, glassSplats = true, aoLook = true, toneLook = true, ownerInDepth = false, usePaletteLookup = false, glassBeam = true } = {}) {
+  const environmentGLSL = environment ? (environmentLite ? environmentMediaLiteSource() : environmentMediaSource(emitterFog)) : '';
   const waterPixelGLSL = `
 uniform highp sampler2D u_waterMask;
 ivec2 waterPixel(ivec2 p) {
@@ -1265,7 +1271,7 @@ void main(){ vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Position
 precision highp float;
 ${paletteConstraints || materialStyles || relighting || protectGaps ? 'precision highp int;' : ''}
 uniform sampler2D u_scene, u_depth, u_crispScene, u_crispDepth;
-${environment ? environmentMediaSource(emitterFog) : ''}
+${environmentGLSL}
 uniform bool u_paintOn;
 ${relighting ? relightTable + 'uniform vec3 u_relightFog; uniform vec2 u_relightFogRange;' : ''}
 uniform vec3 u_line;
@@ -1547,7 +1553,11 @@ ${water || environment ? `
 ${water ? `  vec3 mark;
   baked = waterPaint(baked, vec2(p) + 0.5, size, axial, mark);` : ''}
 ${environment ? '  baked = envMedia(baked, vec2(p) + 0.5, size, axial);' : ''}
-  if (max(abs(baked.r - c.r), max(abs(baked.g - c.g), abs(baked.b - c.b))) > 0.03) return c;
+  // Per-pixel materials deliberately recolour the frontmost solid dab with its pattern/ramp colour. A blended
+  // resolved colour can differ from that dab's baked colour by more than a palette step where light pools mix
+  // (e.g. warm lantern light over a cool stone wall); bailing out to the unresolved blend produced soft "soap"
+  // clouds instead of brick joints. The owner map already guarantees we only colour a frontmost solid dab.
+  if (max(abs(baked.r - c.r), max(abs(baked.g - c.g), abs(baked.b - c.b))) > 3.0) return c;
   int r = int(A.x + 0.5) - 1; float dc = texelFetch(u_depth, p, 0).r, sum = 0.0, cnt = 0.0;
   vec4 Bq = pixB(i); vec3 n = vec3(A.w, Bq.x, Bq.y);
   /* the light, smoothed over the same surface round the pixel (the same ramp, near in depth): over three by three; with the light
@@ -1555,8 +1565,10 @@ ${environment ? '  baked = envMedia(baked, vec2(p) + 0.5, size, axial);' : ''}
      few big shapes with smooth edges, not wherever the light of each dab happens to cross a step */
   // (near the edge of a surface the big window is cut in half, and its mean would pull a lit rim toward the middle, shading that
   // follows the outline: there the three by three is kept, and the two are blended by how much of the big window is surface)
-  bool shp = u_shape > 0.5; float s7 = 0.0, c7 = 0.0;
-  for (int dy = -3; dy <= 3; dy++) for (int dx = -3; dx <= 3; dx++) { bool small = abs(dx) <= 1 && abs(dy) <= 1, wide = shp && ((dx + dy) & 1) == 0; if (!small && !wide) continue;
+  bool shp = u_shape > 0.5; int shpR = shp ? 3 : 1; float s7 = 0.0, c7 = 0.0;
+  // Variable loop radius (3 when the light shaper is on, 1 when off) keeps the result identical while stopping
+  // ANGLE/FXC from fully unrolling this 7×7 neighbourhood into the resolve shader (compile time: ~50 s -> ~2 s).
+  for (int dy = -shpR; dy <= shpR; dy++) for (int dx = -shpR; dx <= shpR; dx++) { bool small = abs(dx) <= 1 && abs(dy) <= 1, wide = shp && ((dx + dy) & 1) == 0; if (!small && !wide) continue;
 ${ownerInDepth ? `    ivec2 q = p + ivec2(dx, dy); vec4 qd = texelFetch(u_depth, q, 0) * 255.0;
     int code = int(qd.g + 0.5) + int(qd.b + 0.5) * 256 + int(qd.a + 0.5) * 65536; if (code <= 0 || code >= 16711680) continue;
     int j = code >= 65536 ? code - 2 : code - 1; vec4 Aj = pixA(j);
@@ -1599,6 +1611,7 @@ ${ownerInDepth ? `    ivec2 q = p + ivec2(dx, dy); vec4 qd = texelFetch(u_depth,
   ${water ? 'surfaceColor = waterPaint(surfaceColor,vec2(p)+0.5,size,axial,mark);' : ''}
   ${environment ? 'surfaceColor = envMedia(surfaceColor,vec2(p)+0.5,size,axial);' : ''}
   return surfaceColor; }
+${glassBeam ? `
 const int GPET[12] = int[12](0, 3, 1, 4, 0, 3, 2, 4, 0, 3, 1, 4); const int GOUT[6] = int[6](3, 1, 4, 2, 0, 1);
 vec3 glassPane(vec2 q) {
   float r = length(q) / u_gw.w * 2.6, a = fract(atan(q.y, q.x) / 6.2831853 + 1.0);
@@ -1660,6 +1673,7 @@ vec3 glassAir(vec3 c, ivec2 p, float dn, vec2 res) {
   float lum = dot(sc, vec3(0.3, 0.55, 0.15)); sc = max(vec3(0.0), mix(vec3(lum), sc, 1.45));
   return c * mix(1.0, T, 0.7) + sc * u_gk;
 }
+` : 'vec3 glassAir(vec3 c, ivec2 p, float dn, vec2 res) { return c; }'}
 // with coloured contours on, the inside of things comes from the picture drawn at its own size: glass bends that picture and contact shade
 // darkens it here, exactly as they do in the plain look below
 #define PIXEL_NATIVE
@@ -1916,7 +1930,7 @@ layout(location=1) out vec4 cover;
 ${axialPosition}
 ${cutaway ?? ''}
 ${water ? waterGLSL(airPockets, layered, atlas) : ''}
-${environment ? environmentMediaSource(emitterFog) : ''}
+${environmentGLSL}
 ${water || environment || relighting ? `
 uniform vec3 u_waterSpritePalette[${scenePaletteSize}];
 uniform vec4 u_rmp4[128], u_rmpN4[16];
@@ -1972,6 +1986,19 @@ void main() {
     'o = vec4(float(v), float(v_i.z), float(v_i.w), 255.0) / 255.0;'} }`;
   if (patternMask !== 0xFFFF) POST_FS = specializePatternKinds(POST_FS, patternMask);
   if (!outlineFeatures || !glassSplats || !aoLook || !toneLook || usePaletteLookup) POST_FS = specializePlainLook(POST_FS, { outlineFeatures, glassSplats, aoLook, toneLook, usePaletteLookup });
+  // Drop helper blocks that the active look never calls. FXC otherwise spends seconds parsing/optimizing dead
+  // resolve functions (and ANGLE compiles the whole source), which made first-frame load look frozen.
+  const cutBlock = (text, startMarker, endMarker) => {
+    const i = text.indexOf(startMarker); if (i < 0) return text;
+    const j = text.indexOf(endMarker, i + startMarker.length); return j < 0 ? text : text.slice(0, i) + text.slice(j);
+  };
+  if (!coloredResolve && !paletteConstraints) {
+    const la = POST_FS.indexOf('vec3 lookAt(ivec2 p) {');
+    const rp = POST_FS.indexOf('  return plainAt(p);', la);
+    if (la >= 0 && rp > la) POST_FS = POST_FS.slice(0, la) + 'vec3 lookAt(ivec2 p) {\n' + POST_FS.slice(rp);
+    POST_FS = cutBlock(POST_FS, '#define PIXEL_NATIVE', '#ifdef INK_PALETTE_LOOKUP');
+    POST_FS = cutBlock(POST_FS, 'vec3 pixelMapped(int i)', '// a hole a pixel across in a surface');
+  }
   const KEY_FS = POST_FS.replace('out vec4 o;', 'out ivec4 o;').replace(/void main\(\)\{[\s\S]*$/, 'void main(){ ivec2 p = ivec2(gl_FragCoord.xy); ivec3 k = keyCalc(p); o = ivec4(k, k.x == -99999 ? 0 : 1); }');
   return { POST_VS, POST_FS, KEY_FS, CLEAN_FS, COPY_FS, SPR_VS, SPR_FS };
 }

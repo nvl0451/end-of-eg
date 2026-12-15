@@ -200,7 +200,7 @@ Use `references/quality-checklist.md` after every significant edit. The short ve
 **Composition** — focal point unambiguous; hero + secondary lights; frame corners dark; nothing focal clipped; eye leads to the hero; foreground/mid/background layers read.
 **Palette & light** — ≥4 hue families visible (indigo, amber/gold, crimson, green/emerald, bone); deepest darks near-black; warm pools and cool shadow zones; no muddy in-between speckle; hue-shifted ramps.
 **Craft (zoom ×2)** — brick joints/plank seams are 1-px crisp; dither grain looks intentional; painted art reads (moon, crest, text, banners); props have clean silhouettes (no bread-blobs); no z-fighting/poke-through; emissive cores sit inside dark frames.
-**Tech** — 1280×720 delivered from 640×360 art; splats ≤ ~800k; build < ~35 s; `compat.issues: []`; no console errors; cast excluded / `actors: []` when doing environment-only work.
+**Tech** — 1280×720 delivered from 640×360 art (2× nearest); **splats 100–150k including up to five characters**; **locked 60 FPS at 720p**; poster unfolding while the world bakes + live reveal; dragging never freezes fire/cast; `compat.issues: []`; no console errors; cast excluded / `actors: []` when doing environment-only work. See `references/character-animation.md`.
 
 ---
 
@@ -213,6 +213,7 @@ Never rebuild an imported character out of splats or hand-paint its face into a 
 3. Create **`KIT.sceneMeshes.create({positions, uvs, indices, materials:[{texture:{width,height,indices,palette}, mipmaps:{ambient:1, protectCoverage:0.06}}]})`**, pass `meshes:[…]` to `B.finish`. Meshes depth-test with splats and resolve through the same palette + dither, so the imported character grains and hue-shifts like the room.
 4. Animate with `KIT.sceneMeshes.pose(mesh, posedFloat32Array)` (skinning weights for root/head/arms/legs, same Euler `Rx·Ry·Rz` channels as the splat puppet) inside the world's `anim` pose callback; force full redraws while posed meshes exist.
 5. Gotchas: UV (0,0) is top-left; positions/UVs/indices are flat typed arrays; bone-splat rows are culled by their rest positions (keep free splat marks near the room or set `W.moving`); the first renderer frame can use a stale bone buffer (render twice in single-shot previews).
+6. Cast animation: `cast.js` has an action registry + snapshot crossfade mixer + continuous `patrol` schedules + distance-driven walk with knee bend; Mira/Bram use an **11-bone chain with a waist joint and real elbows/knees** (root, torso→head/arms/legs, armL→foreL, armR→foreR, legL→shinL, legR→shinR) and two-bone skin blending; 31 pose channels include `bodyLean/bodyRoll`, torso `lean/twist/roll`, `elbowL/R(x,y,z)` and `kneeL/R`. Never fake sitting/kneeling/bent arms by rotating whole straight limbs, and remember armLz positive / armRz negative tuck arms toward the body (negative/positive abduct). The whole library was FK-tuned and screenshot-verified on both Mira and Bram. The v2 Animation Lab (`examples/elderglen-v2/public/scene/tavern-stage.js`) exposes all 81 actions and interprets Director `VisualState`/`visualCues` (light, smoke/fog, weather, chandelier drop, camera, scene frames) on the baked tavern without rebaking. See `references/character-animation.md`.
 
 ---
 
@@ -222,6 +223,7 @@ Never rebuild an imported character out of splats or hand-paint its face into a 
 - `references/palette-and-lighting.md` — palette table, ramp library, hue-zone `rf` patterns, light rig recipes, dither tuning, emissive finishes.
 - `references/sprite-surface-painting.md` — painted face workflow, orientation math, dither helpers, transparent cutouts, worked examples (window, crest, banners, tapestry, doors).
 - `references/imported-characters.md` — GLB → Ink Studio character pipeline: decode, chart-preserving pre-collapse, Ink QEM, indexed pigment atlas, `sceneMeshes`, rigid-part skinning, bone-splat gotchas, budgets and Elderglen wiring.
+- `references/character-animation.md` — cast animation system: continuous `patrol` schedule, action registry + snapshot crossfade, **11-bone rig with waist + real knees and elbows** (ink-mesh bone chains + skin weights; splat-tag foreL/shinL mirrors), 31 channels (torso lean/twist/roll + whole-body bodyLean/bodyRoll), 81-action library re-authored and FK/screenshot-tuned for both Mira and Bram (sit/kneel/confess/crouch/curtsey/bow, arms crossed, hands on hips, face-covering cry, listening/thinking, wave/salute, clap/plead, work, combat, dance, faint/dead), natural walk, Animation Lab, and the v2 Stage Director bridge (VisualState/visualCues → lights, smoke/fog, weather, chandelier drop, camera, scene frames).
 - `references/rendering-webgl-preview.md` — art-grid vs buffer, WebGL renderer options, preview harness, debugging, performance notes.
 - `references/tavern-case-study.md` — the Gilded Ram tavern: coordinates, camera, light list, material list, iteration history and what each fix changed.
 - `references/quality-checklist.md` — printable checklist.

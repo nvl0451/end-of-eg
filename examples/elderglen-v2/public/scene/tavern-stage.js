@@ -1,0 +1,1236 @@
+// Elderglen v2 — The Gilded Ram tavern scene, Animation Lab and Director FX stage.
+// Uses the Ink Studio WebGL tavern diorama + imported Mira/Bram meshes (EGCast) inside the v2 app.
+// The kernel/Director never touches DOM or animation directly: this module deterministically interprets
+// VisualState + visualCues (lights, smoke, fog, weather, grades, prop drops, camera, scene frames) on top
+// of the baked scene, and exposes the full cast action library through the Animation Lab.
+import { createRenderer } from '/ink/webgl.mjs';
+
+const TAU = Math.PI * 2;
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
+const lerp = (a, b, k) => a + (b - a) * k;
+const ease = u => { u = clamp(u, 0, 1); return u * u * (3 - 2 * u); };
+const cap = s => String(s || '').replace(/(^|[\s_-])([a-z])/g, (m, p, c) => p + c.toUpperCase());
+const RENDER_W = 1280, RENDER_H = 720, FOV = 56 * Math.PI / 180;
+const GRADES = ['neutral', 'warm', 'cold', 'blood', 'ash'];
+const WEATHERS = ['clear', 'rain', 'storm', 'fog', 'snow'];
+const LAB_IDS = ['mira', 'bram'];
+const LAB_SPOTS = { mira: { x: -1.2, z: 2.2, yaw: 7 }, bram: { x: 1.2, z: 2.2, yaw: -7 } };
+const LAB_HOME = { target: [0.3, 1.08, 1.3], dist: 5.9, yaw: 0.02, pitch: 0.06 };
+const BUILD_ACTORS = [{ id: 'mira', mood: 'calm' }, { id: 'bram', mood: 'calm' }];
+const ACTION_GROUP_ORDER = ['Ambient', 'Social', 'Work', 'Movement', 'Combat', 'Fun', 'States'];
+
+const GFX = window.EGGraphics;
+if (GFX && typeof GFX.applyPreset === 'function') { try { GFX.applyPreset('quality'); } catch { /* keep saved */ } }
+const GFX_FALLBACK = { resolution: 1280, detail: 'medium', atmosphere: 'full', opaque: true, fps: 60, drift: true, cull: true, minRadius: 0, minAlpha: 0, supportRadius: 3, patterns: true, lightShape: true, edges: true, surfaces: true };
+function gfxState() { try { return (GFX && GFX.state) || GFX_FALLBACK; } catch { return GFX_FALLBACK; } }
+function pixelTarget() { try { return (GFX && GFX.pixels && GFX.pixels()) || { width: RENDER_W, height: RENDER_H }; } catch { return { width: RENDER_W, height: RENDER_H }; } }
+function artTarget() { try { return (GFX && GFX.artPixels && GFX.artPixels()) || { width: 640, height: 360 }; } catch { return { width: 640, height: 360 }; } }
+
+function defaultFxTarget() {
+  return { smoke: 0, fog: 0, dust: 0, vignette: 0.18, weather: 'clear', weatherInt: 0, ambient: 1, hearth: 1, lamps: 0.82, moon: 0.45, chandelier: 1, grade: 'neutral', flicker: false, alert: 0 };
+}
+
+const FX = {
+  T: defaultFxTarget(), C: defaultFxTarget(),
+  shake: 0, flash: 0, flashColor: '#fff', alertPulse: 0,
+  particles: [], lastGrade: 'neutral', chandelierDropped: false,
+  sceneFrame: null, noticeTimer: 0,
+};
+const DUST = Array.from({ length: 64 }, (_, i) => ({ x: (i * 197.3 + 31) % RENDER_W, y: 40 + (i * 83.7) % 610, ph: i * 1.37, sp: 0.25 + (i % 5) * 0.08, r: 1 + (i % 3) * 0.6 }));
+
+const S = {
+  inited: false, rig: null, frameEl: null, glCanvas: null, fxCanvas: null, ctx: null, sceneFrameEl: null, noticeEl: null, loadingEl: null, gameMount: null, labEl: null, labMount: null,
+  renderer: null, world: null, scene: null, worldCount: 0, building: null,
+  ready: false, running: false, raf: 0, lastTs: 0, t: 0, labClock: 0, fps: 0, fpsAcc: 0, fpsN: 0, fpsAt: 0, lastFilter: '', renderCam: null,
+  cam: null, home: null, camAnim: null, focusReturnAt: 0, lastVisualFocus: 'wide', sway: 1, drag: null, lastGameSession: null,
+  lab: { active: false, actor: 'mira', mode: 'center', current: { mira: 'idle', bram: 'idle' }, timers: { mira: 0, bram: 0 } },
+  game: { active: false, tavern: false, view: null, actors: [] },
+  fx: FX,
+};
+
+// ================================================================ helpers & DOM
+function $(id) { return document.getElementById(id); }
+function sceneStartedError(e) { console.error('[tavern-stage]', e); }
+
+function createDom() {
+  if (S.inited) return; S.inited = true;
+  const holder = document.createElement('div'); holder.id = 'eg-rig-holder'; document.body.appendChild(holder);
+  const rig = document.createElement('div'); rig.id = 'eg-tavern-rig';
+  rig.innerHTML = `
+    <div class="eg-tav-frame">
+      <canvas class="eg-tav-gl"></canvas>
+      <canvas class="eg-tav-fx"></canvas>
+      <div class="eg-tav-scene-frame"><div class="eg-frame-box"></div><div class="eg-frame-title"></div></div>
+      <div class="eg-tav-notice"></div>
+      <div class="eg-tav-hint">Drag to orbit · wheel to zoom</div>
+      <div class="eg-tav-loading hidden">
+        <div class="eg-load-poster-wrap"><img alt="The Gilded Ram"></div>
+        <div class="eg-load-sheen"><i></i></div>
+        <div class="eg-load-caption"><span class="eg-load-bar"><i></i></span><span class="eg-load-text">Unfolding the Gilded Ram…</span></div>
+      </div>
+    </div>`;
+  holder.appendChild(rig);
+  S.rig = rig;
+  S.frameEl = rig.querySelector('.eg-tav-frame');
+  S.glCanvas = rig.querySelector('.eg-tav-gl');
+  S.fxCanvas = rig.querySelector('.eg-tav-fx');
+  S.sceneFrameEl = rig.querySelector('.eg-tav-scene-frame');
+  S.noticeEl = rig.querySelector('.eg-tav-notice');
+  S.loadingEl = rig.querySelector('.eg-tav-loading');
+  S.loadingEl.querySelector('img').src = '/scene/tavern-poster.png';
+  S.ctx = S.fxCanvas.getContext('2d');
+  for (const c of [S.glCanvas, S.fxCanvas]) { c.width = RENDER_W; c.height = RENDER_H; }
+
+  // in-game mount inside #stage-wrap (below scene labels / people chips)
+  const wrap = $('stage-wrap');
+  if (wrap) {
+    const gm = document.createElement('div'); gm.id = 'tavern-game-mount'; gm.className = 'tavern-mount hidden';
+    const label = $('scene-label');
+    if (label && label.parentElement === wrap) wrap.insertBefore(gm, label); else wrap.appendChild(gm);
+    S.gameMount = gm;
+  }
+
+  // full-screen Animation Lab overlay
+  const lab = document.createElement('section'); lab.id = 'tavern-lab'; lab.className = 'hidden';
+  lab.innerHTML = `
+    <div id="tavern-lab-mount" class="tavern-mount"></div>
+    <header class="eg-lab-top">
+      <div class="eg-lab-title"><span class="kicker">The Gilded Ram · Animation Lab</span><h2>Mira &amp; Bram</h2></div>
+      <div class="eg-lab-status" id="eg-lab-status">loading…</div>
+      <div class="eg-lab-top-actions">
+        <button type="button" id="eg-lab-reset-cam">Reset camera</button>
+        <button type="button" id="eg-lab-close">Back · Esc</button>
+      </div>
+    </header>
+    <aside class="eg-lab-panel">
+      <div class="eg-lab-section">
+        <div class="eg-lab-row"><span>Actor</span><div class="eg-seg" id="eg-lab-actors"><button type="button" data-actor="mira" class="on">Mira</button><button type="button" data-actor="bram">Bram</button><button type="button" data-actor="both">Both</button></div></div>
+        <div class="eg-lab-row"><span>Mode</span><div class="eg-seg" id="eg-lab-modes"><button type="button" data-mode="center" class="on">Stage center</button><button type="button" data-mode="ambient">Ambient patrol</button></div></div>
+        <div class="eg-lab-current" id="eg-lab-current">Loading the room…</div>
+      </div>
+      <div class="eg-lab-section">
+        <div class="eg-lab-row"><span>Actions</span><span><button type="button" class="eg-mini" id="eg-lab-random">Random</button> <button type="button" class="eg-mini" id="eg-lab-idle">Idle</button></span></div>
+        <div id="eg-lab-actions"></div>
+      </div>
+      <div class="eg-lab-section">
+        <div class="eg-lab-head">Director FX</div>
+        <div class="eg-fx-grid" id="eg-fx-weather">
+          <button type="button" class="eg-fx-btn" data-weather="clear">Clear</button>
+          <button type="button" class="eg-fx-btn" data-weather="rain">Rain</button>
+          <button type="button" class="eg-fx-btn" data-weather="storm">Storm</button>
+          <button type="button" class="eg-fx-btn" data-weather="fog">Fog</button>
+          <button type="button" class="eg-fx-btn" data-weather="snow">Snow</button>
+        </div>
+        <div class="eg-fx-grid" id="eg-fx-atmo">
+          <button type="button" class="eg-fx-btn big" data-fx="smoke">Smoke puff</button>
+          <button type="button" class="eg-fx-btn big" data-fx="fogbank">Fog bank</button>
+          <button type="button" class="eg-fx-btn big" data-fx="dust">Dust burst</button>
+          <button type="button" class="eg-fx-btn big warn" data-fx="fire">Fire starts</button>
+          <button type="button" class="eg-fx-btn big warn" data-fx="chand">Drop chandelier</button>
+          <button type="button" class="eg-fx-btn big" data-fx="chandreset">Reset chandelier</button>
+          <button type="button" class="eg-fx-btn big" data-fx="shake">Shake camera</button>
+          <button type="button" class="eg-fx-btn big" data-fx="restore">Restore air &amp; light</button>
+        </div>
+        <div class="eg-fx-grid" id="eg-fx-grade">
+          <button type="button" class="eg-fx-btn" data-grade="neutral">Neutral</button>
+          <button type="button" class="eg-fx-btn" data-grade="warm">Warm</button>
+          <button type="button" class="eg-fx-btn" data-grade="cold">Cold</button>
+          <button type="button" class="eg-fx-btn" data-grade="blood">Blood</button>
+          <button type="button" class="eg-fx-btn" data-grade="ash">Ash</button>
+        </div>
+        <div class="eg-fx-grid" id="eg-fx-cam">
+          <button type="button" class="eg-fx-btn" data-cam="wide">Wide</button>
+          <button type="button" class="eg-fx-btn" data-cam="mira">Mira</button>
+          <button type="button" class="eg-fx-btn" data-cam="bram">Bram</button>
+          <button type="button" class="eg-fx-btn" data-cam="hearth">Hearth</button>
+          <button type="button" class="eg-fx-btn" data-cam="bar">Bar</button>
+        </div>
+        <div class="eg-fx-grid" id="eg-fx-scene">
+          <button type="button" class="eg-fx-btn" data-scene="trial">Trial frame</button>
+          <button type="button" class="eg-fx-btn" data-scene="feast">Feast</button>
+          <button type="button" class="eg-fx-btn" data-scene="duel">Duel</button>
+          <button type="button" class="eg-fx-btn" data-scene="close">Close scene</button>
+        </div>
+        <div class="eg-lab-sliders">
+          <label>Ambient <input type="range" id="eg-sl-ambient" min="0.2" max="1" step="0.01" value="1"></label>
+          <label>Smoke <input type="range" id="eg-sl-smoke" min="0" max="1" step="0.01" value="0"></label>
+          <label>Fog <input type="range" id="eg-sl-fog" min="0" max="1" step="0.01" value="0"></label>
+          <label>Hearth <input type="range" id="eg-sl-hearth" min="0" max="1" step="0.01" value="1"></label>
+          <label>Candles <input type="range" id="eg-sl-lamps" min="0" max="1" step="0.01" value="0.82"></label>
+          <label>Moon <input type="range" id="eg-sl-moon" min="0" max="1" step="0.01" value="0.45"></label>
+        </div>
+      </div>
+    </aside>`;
+  document.body.appendChild(lab);
+  S.labEl = lab; S.labMount = lab.querySelector('#tavern-lab-mount');
+  bindLabEvents(lab);
+  bindPointerEvents(rig);
+  installLabButtons();
+  window.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && S.lab.active) { e.preventDefault(); e.stopPropagation(); closeLab(); return; }
+    if (e.key === 'F2' && !S.lab.active) { e.preventDefault(); e.stopPropagation(); openLab(); }
+  }, true);
+}
+
+function installLabButtons() {
+  const addStart = () => {
+    if ($('tavern-lab-open')) return;
+    const btn = document.createElement('button'); btn.type = 'button'; btn.id = 'tavern-lab-open'; btn.className = 'eg-lab-open-btn';
+    btn.innerHTML = `<span><b>The Gilded Ram · Animation Lab</b><span class="sub">Mira &amp; Bram · every action · Director FX · no LLM needed · F2 in game</span></span><span class="eg-lab-open-arrow">→</span>`;
+    btn.addEventListener('click', e => { e.preventDefault(); openLab(); });
+    const actions = document.querySelector('#start-form .start-actions') || $('start-form');
+    if (actions) { const list = $('resume-list'); if (list && list.parentElement === actions) actions.insertBefore(btn, list); else actions.appendChild(btn); }
+    else if ($('start-screen')) $('start-screen').appendChild(btn);
+  };
+  addStart();
+  // Some UI rebuilds (chapter/ending/new game) may replace the start form; keep the entry button present.
+  try {
+    const obs = new MutationObserver(() => { addStart(); });
+    const sc = $('start-screen');
+    if (sc) obs.observe(sc, { childList: true, subtree: true });
+  } catch { /* ignore */ }
+}
+
+// ================================================================ camera & pointer controls
+function cloneCam(c) { return c ? { target: [...c.target], dist: c.dist, yaw: c.yaw, pitch: c.pitch } : null; }
+function gameHomeCam() {
+  const c = S.world && S.world.cam;
+  return c ? { target: [...c.target], dist: c.dist, yaw: c.yaw, pitch: c.pitch } : { target: [-0.05, 1.82, -1.85], dist: 6.9, yaw: -0.2, pitch: 0.09 };
+}
+// In-game tavern guard rails: keep the eye in front of the open side, inside the walls and under the roof beams.
+const GAME_CAM_LIMITS = { yaw: [-0.62, 0.62], pitch: [-0.04, 0.55], eyeMinY: 0.75, eyeMaxY: 5.9, wallX: 4.9 };
+function clampGameCam(cam) {
+  if (!cam || S.lab.active) return cam;
+  const L = GAME_CAM_LIMITS, target = cam.target || [0, 0, 0], dist = Math.max(0.5, Number(cam.dist) || 1);
+  let yMin = L.yaw[0], yMax = L.yaw[1], pMin = L.pitch[0], pMax = L.pitch[1];
+  const cp = Math.max(0.2, Math.cos(Number(cam.pitch) || 0));
+  const lim = Math.asin(Math.max(0.05, Math.min(0.98, L.wallX / (dist * cp))));
+  yMin = Math.max(yMin, -lim); yMax = Math.min(yMax, lim);
+  const minY = (L.eyeMinY - target[1]) / dist, maxY = (L.eyeMaxY - target[1]) / dist;
+  pMin = Math.max(pMin, Math.asin(Math.max(-1, Math.min(1, minY))));
+  pMax = Math.min(pMax, Math.asin(Math.max(-1, Math.min(1, maxY))));
+  if (yMax < yMin) yMax = yMin;
+  if (pMax < pMin) pMax = pMin;
+  cam.yaw = clamp(Number(cam.yaw) || 0, yMin, yMax);
+  cam.pitch = clamp(Number(cam.pitch) || 0, pMin, pMax);
+  return cam;
+}
+function labHomeCam() { return cloneCam(LAB_HOME); }
+function activeHome() { return S.lab.active ? labHomeCam() : gameHomeCam(); }
+
+function setCameraHome(cam) {
+  S.home = cloneCam(cam); S.cam = cloneCam(cam); S.camAnim = null; S.focusReturnAt = 0;
+}
+function focusTargetFor(name) {
+  const n = String(name || 'wide').toLowerCase();
+  const base = S.lab.active ? labHomeCam() : gameHomeCam();
+  if (n === 'wide' || n === 'player' || n === 'all' || n === 'room' || n === 'none') return base;
+  if (S.lab.active) {
+    if (n === 'mira' || n === 'bram') {
+      const h = S.world && S.world.getHotspots ? S.world.getHotspots().find(p => p.id === n) : null;
+      return h ? { target: [h.x, 1.1, h.z], dist: 4.3, yaw: 0.06, pitch: 0.07 } : base;
+    }
+  } else if (S.world && n !== 'hearth' && n !== 'bar' && n !== 'chandelier' && n !== 'window') {
+    const h = S.world.getHotspots ? S.world.getHotspots().find(p => String(p.id).toLowerCase() === n) : null;
+    if (h) return { target: [h.x, Math.min(h.y || 1.2, 1.6), h.z], dist: 4.6, yaw: S.game.view && S.game.view.player ? 0.06 : 0.06, pitch: 0.09 };
+  }
+  if (/hearth|fire|flame/.test(n)) return { target: [-0.9, 1.35, -3.1], dist: 4.3, yaw: -0.08, pitch: 0.12 };
+  if (/bar|counter|bottle|tankard/.test(n)) return { target: [3.55, 1.5, -1.2], dist: 5.0, yaw: -0.42, pitch: 0.12 };
+  if (/chand/.test(n)) return { target: [2.1, 2.5, 0.5], dist: 5.2, yaw: -0.28, pitch: 0.22 };
+  if (/window|moon/.test(n)) return { target: [-4.5, 2.7, -2.9], dist: 4.8, yaw: 0.42, pitch: 0.14 };
+  if (/table|ledger|well|stairs|door|gallery/.test(n)) return { target: [0.4, 1.2, 1.2], dist: 5.2, yaw: 0.1, pitch: 0.08 };
+  return base;
+}
+function focusCamera(name, dur = 0.85, hold = 0) {
+  if (!S.cam) return;
+  const to = focusTargetFor(name);
+  S.camAnim = { from: cloneCam(S.cam), to, t: 0, dur: Math.max(0.05, dur) };
+  S.focusReturnAt = hold > 0 ? S.t + hold : 0;
+}
+function bindPointerEvents(rig) {
+  let drag = null;
+  const frame = rig.querySelector('.eg-tav-frame');
+  const gl = rig.querySelector('.eg-tav-gl');
+  const down = e => {
+    if (e.button !== undefined && e.button !== 0) return;
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, yaw: S.cam ? S.cam.yaw : 0, pitch: S.cam ? S.cam.pitch : 0 };
+    S.drag = drag; S.camAnim = null; S.focusReturnAt = 0; gl.classList.add('dragging');
+    try { gl.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    if (S.lab.active) e.preventDefault();
+  };
+  const move = e => {
+    if (!drag || !S.cam) return;
+    const dx = (e.clientX - drag.x) / Math.max(160, frame.clientWidth || 640);
+    const dy = (e.clientY - drag.y) / Math.max(120, frame.clientHeight || 360);
+    drag.x = e.clientX; drag.y = e.clientY;
+    if (S.lab.active) {
+      S.cam.yaw = clamp(S.cam.yaw - dx * 1.5, -1.35, 1.35);
+      S.cam.pitch = clamp(S.cam.pitch + dy * 1.1, -0.22, 0.78);
+    } else {
+      // Accumulate per-move deltas and clamp each step so reversing at a guard rail responds immediately.
+      S.cam.yaw -= dx * 1.5;
+      S.cam.pitch += dy * 1.1;
+      clampGameCam(S.cam);
+    }
+  };
+  const up = e => {
+    if (!drag) return;
+    drag = null; S.drag = null; gl.classList.remove('dragging');
+    try { if (gl.hasPointerCapture && e.pointerId !== undefined && gl.hasPointerCapture(e.pointerId)) gl.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
+  };
+  gl.addEventListener('pointerdown', down);
+  gl.addEventListener('pointermove', move);
+  gl.addEventListener('pointerup', up);
+  gl.addEventListener('pointercancel', up);
+  gl.addEventListener('lostpointercapture', up);
+  gl.addEventListener('wheel', e => {
+    if (!S.cam) return;
+    e.preventDefault();
+    S.camAnim = null;
+    const homeDist = S.home ? S.home.dist : 6.9;
+    S.cam.dist = clamp(S.cam.dist * Math.exp(e.deltaY * 0.0011), homeDist * 0.55, homeDist * 1.65);
+    clampGameCam(S.cam);
+  }, { passive: false });
+}
+
+// ================================================================ world build & renderer
+function showLoading(text) {
+  if (!S.loadingEl) return;
+  const img = S.loadingEl.querySelector('img');
+  S.loadingEl.querySelector('.eg-load-text').textContent = text || 'Unfolding the Gilded Ram…';
+  S.loadingEl.classList.remove('hidden', 'leaving');
+  if (img) { img.style.animation = 'none'; void img.offsetWidth; img.style.animation = ''; }
+}
+function hideLoading() {
+  if (!S.loadingEl) return;
+  S.loadingEl.classList.add('leaving');
+  setTimeout(() => { if (S.loadingEl) { S.loadingEl.classList.add('hidden'); S.loadingEl.classList.remove('leaving'); } }, 460);
+}
+function revealCanvas() {
+  if (!S.frameEl) return;
+  S.frameEl.classList.remove('reveal'); void S.frameEl.offsetWidth; S.frameEl.classList.add('reveal');
+  clearTimeout(S.revealTimer); S.revealTimer = setTimeout(() => S.frameEl && S.frameEl.classList.remove('reveal'), 760);
+}
+
+function makeScene() {
+  if (typeof window.EGMakeTavern !== 'function' || typeof window.EGCast === 'undefined') throw new Error('Tavern scene scripts did not load');
+  const SS = (typeof SpriteSurface !== 'undefined' ? SpriteSurface : window.SpriteSurface);
+  const kit = { KIT, makeBuilder, makeSculpt, PixelLook, ...(SS ? { SpriteSurface: SS } : {}) };
+  return window.EGMakeTavern(kit, window.EGCast);
+}
+
+async function ensureWorld() {
+  if (S.world) return S.world;
+  if (S.building) return S.building;
+  S.building = (async () => {
+    showLoading('Unfolding the Gilded Ram…');
+    // Let the poster and loading overlay paint before the synchronous bake blocks the main thread.
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const scene = makeScene();
+    const world = scene.build(scene.seed || 11, { actors: BUILD_ACTORS.map(a => ({ ...a })) });
+    if (!S.renderer) {
+      S.renderer = createRenderer(S.glCanvas, { toolkit: { KIT, makeBuilder, makeSculpt, PixelLook } });
+    }
+    S.scene = scene; S.world = world; S.ready = false;
+    S.worldCount = world.count || (world.data ? Math.round(world.data.length / 16) : 0);
+    if (S.lab.active) setupLabScene();
+    else if (S.game.active && S.game.tavern) setupGameScene();
+    else { world.direct(BUILD_ACTORS); setCameraHome(gameHomeCam()); }
+    startLoop();
+    return world;
+  })();
+  try { return await S.building; } catch (e) {
+    console.error('[tavern-stage] world build failed', e);
+    if (S.loadingEl) S.loadingEl.querySelector('.eg-load-text').textContent = 'Could not build the tavern: ' + (e && e.message ? e.message : e);
+    throw e;
+  } finally { S.building = null; }
+}
+
+function setupGameScene(resetCamera = true) {
+  if (!S.world || S.lab.active) return;
+  S.world.clearActorOverrides();
+  const actors = [];
+  const chars = (S.game.view && S.game.view.characters) || [];
+  for (const id of LAB_IDS) {
+    const c = chars.find(x => x.id === id);
+    if (c && c.status === 'alive' && c.location === 'tavern' && !c.hidden) {
+      const mood = ['enraged', 'hunting', 'fighting', 'retaliator', 'provoked', 'calm'].includes(c.mode) ? c.mode : 'calm';
+      actors.push({ id, mood });
+    }
+  }
+  S.game.actors = actors;
+  S.world.direct(actors);
+  if (resetCamera) setCameraHome(gameHomeCam());
+}
+
+function setupLabScene() {
+  if (!S.world) return;
+  S.world.clearActorOverrides();
+  S.world.direct([{ id: 'mira', mood: 'calm' }, { id: 'bram', mood: 'calm' }]);
+  for (const id of LAB_IDS) {
+    const spot = LAB_SPOTS[id];
+    S.world.setActorOverride(id, { x: spot.x, z: spot.z, yaw: spot.yaw, mode: S.lab.current[id] || 'idle' });
+  }
+  setCameraHome(labHomeCam());
+}
+
+// ================================================================ actor lab state
+function actionDef(name) {
+  const G = window.EGCast;
+  return (G && G.DEFAULT_ACTIONS && G.DEFAULT_ACTIONS[name]) || null;
+}
+function applyLabAction(id, name) {
+  if (!S.world) return;
+  const def = actionDef(name);
+  if (!def) return;
+  if (S.lab.mode !== 'center') setLabMode('center', true);
+  S.lab.current[id] = name;
+  const spot = LAB_SPOTS[id];
+  const base = S.world.actorOverride && S.world.actorOverride[id] ? S.world.actorOverride[id] : null;
+  S.world.setActorOverride(id, { x: base ? base.x : spot.x, z: base ? base.z : spot.z, yaw: base ? base.yaw : spot.yaw, mode: name });
+  if (def.loop === false && def.dur > 0) S.lab.timers[id] = S.t + def.dur + 0.12;
+  else S.lab.timers[id] = 0;
+  updateLabUI();
+}
+function setLabMode(mode, silent = false) {
+  S.lab.mode = mode === 'ambient' ? 'ambient' : 'center';
+  if (!S.world) { if (!silent) updateLabUI(); return; }
+  if (S.lab.mode === 'ambient') {
+    S.world.clearActorOverrides();
+    S.lab.timers.mira = 0; S.lab.timers.bram = 0;
+    S.world.direct([{ id: 'mira', mood: 'calm' }, { id: 'bram', mood: 'calm' }]);
+  } else {
+    S.world.direct([{ id: 'mira', mood: 'calm' }, { id: 'bram', mood: 'calm' }]);
+    for (const id of LAB_IDS) {
+      if (!S.lab.current[id]) S.lab.current[id] = 'idle';
+      const spot = LAB_SPOTS[id];
+      S.world.setActorOverride(id, { x: spot.x, z: spot.z, yaw: spot.yaw, mode: S.lab.current[id] });
+      const def = actionDef(S.lab.current[id]);
+      if (def && def.loop === false && def.dur > 0) S.lab.timers[id] = S.t + def.dur + 0.12; else S.lab.timers[id] = 0;
+    }
+  }
+  if (!silent) updateLabUI();
+}
+function updateLabTimers() {
+  for (const id of LAB_IDS) {
+    if (S.lab.timers[id] && S.t >= S.lab.timers[id]) {
+      S.lab.timers[id] = 0;
+      if (S.lab.current[id] !== 'idle') {
+        S.lab.current[id] = 'idle';
+        const spot = LAB_SPOTS[id];
+        const base = S.world && S.world.actorOverride && S.world.actorOverride[id];
+        if (S.world && S.lab.mode === 'center') S.world.setActorOverride(id, { x: base ? base.x : spot.x, z: base ? base.z : spot.z, yaw: base ? base.yaw : spot.yaw, mode: 'idle' });
+        if (S.lab.active) updateLabUI();
+      }
+    }
+  }
+}
+
+// ================================================================ lab & game lifecycle
+function mountRig(container) {
+  if (!S.rig || !container) return;
+  if (S.rig.parentElement !== container) container.appendChild(S.rig);
+  container.classList.remove('hidden');
+}
+function parkRig() {
+  if (!S.rig) return;
+  const holder = $('eg-rig-holder');
+  if (holder && S.rig.parentElement !== holder) holder.appendChild(S.rig);
+  if (S.gameMount) S.gameMount.classList.add('hidden');
+  const wrap = $('stage-wrap'); if (wrap) wrap.classList.remove('tavern-live');
+}
+function loopWanted() { return !!(S.world && (S.lab.active || (S.game.active && S.game.tavern))); }
+function startLoop() {
+  if (S.running) return;
+  S.running = true; S.lastTs = 0;
+  S.raf = requestAnimationFrame(tick);
+}
+function stopLoop() {
+  S.running = false; cancelAnimationFrame(S.raf); S.raf = 0;
+}
+function ensureLoopIfNeeded() {
+  if (loopWanted()) {
+    if (!S.running) startLoop();
+    else if (!S.raf) S.raf = requestAnimationFrame(tick);
+  } else stopLoop();
+}
+
+function syncGame(view) {
+  if (!S.inited) createDom();
+  const prevTavern = S.game.tavern;
+  S.game.view = view || null;
+  const active = !!(view && view.player);
+  const loc = active ? view.player.location : null;
+  S.game.active = active;
+  S.game.tavern = loc === 'tavern';
+  if (S.lab.active) return;
+  const wrap = $('stage-wrap');
+  if (!S.game.tavern) {
+    parkRig(); stopLoop();
+    if (wrap) { wrap.classList.remove('tavern-live'); wrap.style.filter = ''; wrap.classList.remove('grade-blood', 'grade-cold', 'grade-ash', 'grade-warm', 'shake'); }
+    return;
+  }
+  // New session: reset transient staging before applying the first view visual.
+  const sid = view.sessionId || (view.meta && view.meta.sessionId) || null;
+  const newSession = !!(sid && sid !== S.lastGameSession);
+  if (newSession) { S.lastGameSession = sid; resetFx(true); closeSceneFrame(true); resetChandelierFx(true); }
+  const entered = newSession || !prevTavern;
+  const gm = S.gameMount || (createDom(), S.gameMount);
+  if (wrap) wrap.classList.add('tavern-live');
+  if (gm) { mountRig(gm); gm.classList.remove('hidden'); }
+  if (S.world) {
+    setupGameScene(entered);
+    applyVisualState(view.visual);
+    ensureLoopIfNeeded();
+    if (S.ready) revealCanvas();
+  } else {
+    if (wrap) wrap.classList.add('tavern-live');
+    ensureWorld().then(() => {
+      if (S.lab.active || !S.game.tavern) return;
+      setupGameScene(true);
+      applyVisualState(S.game.view && S.game.view.visual);
+      ensureLoopIfNeeded();
+    }).catch(sceneStartedError);
+  }
+}
+
+function openLab() {
+  if (!S.inited) createDom();
+  if (S.lab.active) return;
+  S.lab.active = true;
+  S.labEl.classList.remove('hidden');
+  S.labEl.classList.add('building');
+  const lm = S.labMount; mountRig(lm);
+  // keep game state; lab owns the rig now
+  const wrap = $('stage-wrap'); if (wrap) wrap.classList.remove('tavern-live');
+  const gm = S.gameMount; if (gm) gm.classList.add('hidden');
+  resetFx(false);
+  closeSceneFrame(true);
+  resetChandelierFx(true);
+  S.lab.actor = S.lab.actor || 'mira';
+  S.lab.mode = 'center';
+  for (const id of LAB_IDS) { S.lab.current[id] = 'idle'; S.lab.timers[id] = 0; }
+  updateLabUI();
+  if (S.world) {
+    setupLabScene();
+    S.labEl.classList.remove('building');
+    if (S.ready) { revealCanvas(); ensureLoopIfNeeded(); } else { ensureLoopIfNeeded(); }
+  } else {
+    ensureWorld().then(() => {
+      if (!S.lab.active) return;
+      setupLabScene();
+      S.labEl.classList.remove('building');
+      updateLabUI();
+    }).catch(sceneStartedError);
+  }
+}
+
+function closeLab() {
+  if (!S.lab.active) return;
+  S.lab.active = false;
+  S.labEl.classList.add('hidden');
+  S.labEl.classList.remove('building');
+  if (S.game.active && S.game.tavern) {
+    const wrap = $('stage-wrap'); if (wrap) wrap.classList.add('tavern-live');
+    const gm = S.gameMount; if (gm) { mountRig(gm); gm.classList.remove('hidden'); }
+    if (S.world) {
+      setupGameScene();
+      applyVisualState(S.game.view && S.game.view.visual);
+      ensureLoopIfNeeded();
+    }
+  } else {
+    parkRig(); stopLoop();
+  }
+}
+
+// ================================================================ Director / VisualState mapping
+function resetFx(instant) {
+  FX.T = defaultFxTarget();
+  if (instant) FX.C = defaultFxTarget();
+  FX.particles.length = 0;
+  FX.shake = 0; FX.flash = 0; FX.alertPulse = 0;
+  S.lastVisualFocus = 'wide'; S.focusReturnAt = 0;
+}
+function resetChandelierFx(silent) {
+  if (S.world && S.world.resetChandelier) S.world.resetChandelier();
+  FX.chandelierDropped = false;
+  FX.T.chandelier = 1;
+  if (!silent) notify('Chandelier reset');
+}
+function triggerChandelierFall() {
+  if (!S.world || !S.world.dropChandelier) return;
+  const cf = S.world.stageFx && S.world.stageFx.chand;
+  if (cf && (cf.falling || cf.fallen)) return;
+  if (FX.chandelierDropped) return;
+  FX.chandelierDropped = true;
+  FX.T.chandelier = 0.08;
+  S.world.dropChandelier();
+  notify('The chandelier is falling!');
+}
+function onChandelierImpact() {
+  FX.shake = Math.max(FX.shake, 0.95);
+  FX.flash = Math.max(FX.flash, 0.28); FX.flashColor = '#ffcf8a';
+  FX.T.dust = Math.max(FX.T.dust, 0.5);
+  FX.T.chandelier = 0;
+  const p = projectWorld(2.62, 0.35, 0.95);
+  if (p) spawnBurst(p.x, p.y, 34, 'dust', 1.5);
+  if (p) spawnBurst(p.x, p.y, 18, 'spark', 1.1);
+  notify('The chandelier crashes to the floor!');
+}
+function addShake(intensity) { FX.shake = Math.min(1, Math.max(FX.shake, clamp(num(intensity, 0.5), 0, 1))); }
+function notify(text) {
+  if (!S.noticeEl) return;
+  S.noticeEl.textContent = text;
+  S.noticeEl.classList.add('on');
+  clearTimeout(FX.noticeTimer);
+  FX.noticeTimer = setTimeout(() => { if (S.noticeEl) S.noticeEl.classList.remove('on'); }, 2600);
+}
+function propState(p) { return p && typeof p === 'object' ? String(p.state || p.mode || p.verb || '') : String(p || ''); }
+
+function applyVisualState(v) {
+  if (!v || typeof v !== 'object') return;
+  const t = FX.T;
+  if (v.weather && typeof v.weather === 'object') {
+    if (WEATHERS.includes(v.weather.type)) t.weather = v.weather.type;
+    if (v.weather.intensity != null) t.weatherInt = clamp(num(v.weather.intensity, 0), 0, 1);
+  }
+  if (v.atmosphere && typeof v.atmosphere === 'object') {
+    for (const k of ['fog', 'smoke', 'dust', 'vignette']) if (v.atmosphere[k] != null) t[k] = clamp(num(v.atmosphere[k], t[k]), 0, 1);
+  }
+  if (v.lighting && typeof v.lighting === 'object') {
+    if (v.lighting.ambient != null) t.ambient = clamp(num(v.lighting.ambient, t.ambient), 0.05, 1);
+    t.flicker = !!v.lighting.flicker;
+    const src = v.lighting.sources;
+    if (src && typeof src === 'object') {
+      if (src.hearth != null) t.hearth = clamp(num(src.hearth, t.hearth), 0, 1);
+      if (src.lamps != null) t.lamps = clamp(num(src.lamps, t.lamps), 0, 1);
+      if (src.moon != null) t.moon = clamp(num(src.moon, t.moon), 0, 1);
+    }
+  }
+  if (v.colorGrade && GRADES.includes(v.colorGrade)) t.grade = v.colorGrade;
+  if (v.props && typeof v.props === 'object') {
+    for (const [name, raw] of Object.entries(v.props)) {
+      const key = name.toLowerCase(), state = propState(raw).toLowerCase();
+      if (/chand/.test(key)) {
+        if (/drop|broken|fallen|fall/.test(state)) { if (!FX.chandelierDropped) triggerChandelierFall(); }
+        else if (/out|douse/.test(state)) { t.chandelier = 0.05; }
+        else if (/normal|lit|burn|ignite|ok/.test(state) && FX.chandelierDropped) resetChandelierFx(true);
+      } else if (/hearth/.test(key)) {
+        if (/out|douse/.test(state)) t.hearth = 0.06;
+        else if (/burn|ignite|lit/.test(state)) t.hearth = Math.max(t.hearth, 0.9);
+      } else if (/lamp|lantern|candle/.test(key)) {
+        if (/out|douse/.test(state)) t.lamps = Math.min(t.lamps, 0.08);
+        else if (/burn|ignite|lit/.test(state)) t.lamps = Math.max(t.lamps, 0.9);
+      }
+    }
+  }
+  if (v.camera && typeof v.camera === 'object') {
+    if (v.camera.shake > 0.03) addShake(num(v.camera.shake, 0.4) * 0.55);
+    if (v.camera.focus) {
+      const f = String(v.camera.focus);
+      if (f !== S.lastVisualFocus) {
+        S.lastVisualFocus = f;
+        if (f === 'wide' || f === 'player' || f === 'none') focusCamera('wide', 0.85, 0);
+        else focusCamera(f, 0.9, 0);
+      }
+    }
+  }
+}
+
+function applyCue(c) {
+  if (!c || typeof c !== 'object') return;
+  const type = String(c.type || '').toUpperCase();
+  const t = FX.T;
+  if (type === 'PROP') {
+    const prop = String(c.prop || c.target || '').toLowerCase();
+    const mode = String(c.mode || c.verb || c.state || '').toLowerCase();
+    if (/chand/.test(prop)) {
+      if (/drop|break|broken|fall/.test(mode) || /drop|broken/.test(String(c.state || '').toLowerCase())) triggerChandelierFall();
+      else if (/douse|out/.test(mode)) { t.chandelier = 0.05; }
+      else if (/ignite|burn|lit/.test(mode)) { t.chandelier = 1; if (S.world && S.world.stageFx) S.world.stageFx.chandelier = 1; }
+      else if (/reset|normal/.test(mode)) resetChandelierFx(true);
+    } else if (/hearth/.test(prop)) {
+      if (/douse|out|extinguish/.test(mode)) t.hearth = 0.06;
+      else if (/ignite|light|burn|drop/.test(mode)) t.hearth = 1;
+    } else if (/lamp|lantern|candle/.test(prop)) {
+      if (/douse|out|extinguish/.test(mode)) t.lamps = 0.08;
+      else if (/ignite|light|burn/.test(mode)) t.lamps = 1;
+    } else if (/drop|break|dropped|broken/.test(mode)) {
+      addShake(0.35); notify(cap(prop || 'Something') + ' hits the floor');
+      const p = projectWorld(0.6, 0.5, 0.4); if (p) spawnBurst(p.x, p.y, 12, 'dust', 0.9);
+    }
+  } else if (type === 'LIGHT') {
+    const target = String(c.target || '').toLowerCase(), verb = String(c.verb || '').toLowerCase();
+    if (c.level != null) t.ambient = clamp(num(c.level, t.ambient), 0.05, 1);
+    if (c.ambient != null) t.ambient = clamp(num(c.ambient, t.ambient), 0.05, 1);
+    if (c.flicker != null) t.flicker = !!c.flicker;
+    if (c.sources && typeof c.sources === 'object') {
+      if (c.sources.hearth != null) t.hearth = clamp(num(c.sources.hearth, t.hearth), 0, 1);
+      if (c.sources.lamps != null) t.lamps = clamp(num(c.sources.lamps, t.lamps), 0, 1);
+      if (c.sources.moon != null) t.moon = clamp(num(c.sources.moon, t.moon), 0, 1);
+    }
+    if (target && /hearth/.test(target)) t.hearth = /douse|out/.test(verb) ? 0.06 : /ignite|light/.test(verb) ? 1 : t.hearth;
+    else if (target && /lamp|candle|lantern/.test(target)) t.lamps = /douse|out/.test(verb) ? 0.08 : /ignite|light/.test(verb) ? 1 : t.lamps;
+    else if (verb) {
+      if (/douse|out|extinguish/.test(verb)) { t.lamps = 0.12; t.hearth = 0.25; t.chandelier = 0.08; }
+      else if (/ignite|light/.test(verb)) { t.hearth = 1; t.lamps = 1; t.chandelier = 1; }
+    }
+  } else if (type === 'ATMOSPHERE') {
+    for (const k of ['fog', 'smoke', 'dust', 'vignette']) if (c[k] != null) t[k] = clamp(num(c[k], t[k]), 0, 1);
+  } else if (type === 'SMOKE') {
+    if (c.density != null) t.smoke = clamp(num(c.density, t.smoke), 0, 1);
+    if (c.smoke != null) t.smoke = clamp(num(c.smoke, t.smoke), 0, 1);
+    notify('Smoke curls through the room');
+  } else if (type === 'WEATHER') {
+    if (WEATHERS.includes(c.weather)) t.weather = c.weather;
+    if (c.intensity != null) t.weatherInt = clamp(num(c.intensity, t.weatherInt), 0, 1);
+  } else if (type === 'COLOR') {
+    if (GRADES.includes(c.grade)) t.grade = c.grade;
+  } else if (type === 'FIRE' || type === 'FIRE_STARTS') {
+    t.hearth = 1; t.smoke = Math.min(1, Math.max(t.smoke, 0.35));
+    FX.flash = Math.max(FX.flash, 0.18); FX.flashColor = '#ffb05a'; addShake(0.3);
+    spawnFireBurst(); notify('Fire catches in the rafters!');
+  } else if (type === 'SHAKE') {
+    addShake(num(c.intensity, 0.5));
+  } else if (type === 'STRIKE') {
+    addShake(0.75); FX.flash = Math.max(FX.flash, 0.28); FX.flashColor = '#ffd9a0';
+  } else if (type === 'FOCUS') {
+    if (c.target) focusCamera(String(c.target), 0.85, 2.6);
+  } else if (type === 'SCENE_FRAME') {
+    if (c.open) openSceneFrame(c.sceneId || c.scene || 'scene'); else closeSceneFrame();
+  } else if (type === 'SECURITY') {
+    t.alert = clamp(num(c.level, 2) / 5, 0, 1); notify('Guards are on alert');
+  } else if (type === 'NPC_ARRIVE') {
+    notify('A newcomer steps in from the night');
+  } else if (type === 'CROWD') {
+    notify('A crowd gathers in the square');
+  } else if (type === 'RUMOR_RIPPLE') {
+    notify('A rumour ripples through the room');
+  } else if (type === 'ALERT' || type === 'PATROL') {
+    notify('The watch is moving');
+  } else if (type === 'CHAPTER_CARD' || type === 'SAY' || type === 'SPEECH' || type === 'MOVE' || type === 'SCENE') {
+    // handled by the surrounding v2 UI / location sync
+  }
+}
+
+function applyVisual(v, cues) {
+  if (!S.inited) createDom();
+  if (S.lab.active) return;
+  if (!S.game.active || !S.game.tavern) return;
+  applyVisualState(v);
+  if (Array.isArray(cues)) for (const c of cues) applyCue(c);
+}
+
+function openSceneFrame(sceneId) {
+  const id = String(sceneId || 'scene').toLowerCase();
+  const titles = { trial: 'The Trial · The Gilded Ram', feast: 'The Feast · The Gilded Ram', duel: 'The Duel · The Gilded Ram', interrogation: 'Interrogation · The Gilded Ram' };
+  FX.sceneFrame = id;
+  if (S.sceneFrameEl) {
+    S.sceneFrameEl.querySelector('.eg-frame-title').textContent = titles[id] || id.replace(/_/g, ' ').toUpperCase();
+    S.sceneFrameEl.classList.add('on');
+  }
+  notify(titles[id] || cap(id) + ' begins');
+}
+function closeSceneFrame(silent) {
+  FX.sceneFrame = null;
+  if (S.sceneFrameEl) S.sceneFrameEl.classList.remove('on');
+  if (!silent) notify('Scene closes');
+}
+
+// ================================================================ FX simulation (lights, smoke, particles)
+function spawnParticle(p) {
+  if (FX.particles.length > 230) FX.particles.shift();
+  FX.particles.push(p);
+}
+function spawnSmokePuff(x, y, size) {
+  spawnParticle({ kind: 'smoke', x, y, vx: 8 + Math.random() * 16, vy: -10 - Math.random() * 16, r: size || (34 + Math.random() * 36), grow: 14 + Math.random() * 20, age: 0, life: 2.8 + Math.random() * 2.4, a: 0.14 + Math.random() * 0.12, ph: Math.random() * TAU });
+}
+function spawnBurst(x, y, count, kind, power = 1) {
+  for (let i = 0; i < count; i++) {
+    const a = Math.random() * TAU, sp = (30 + Math.random() * 150) * power;
+    if (kind === 'spark') spawnParticle({ kind: 'spark', x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 50, r: 1.5 + Math.random() * 2.2, age: 0, life: 0.45 + Math.random() * 0.5, a: 0.7 + Math.random() * 0.3 });
+    else spawnParticle({ kind: 'dust', x, y, vx: Math.cos(a) * sp * 0.8, vy: Math.sin(a) * sp * 0.55 - 35, r: 8 + Math.random() * 18, grow: 20 + Math.random() * 30, age: 0, life: 1.2 + Math.random() * 1.4, a: 0.12 + Math.random() * 0.2 });
+  }
+}
+function spawnFireBurst() {
+  const p = projectWorld(-0.9, 1.0, -3.45);
+  if (p) { spawnBurst(p.x, p.y, 26, 'spark', 1.2); spawnBurst(p.x, p.y, 14, 'dust', 0.8); }
+}
+function addEmber(p) {
+  spawnParticle({ kind: 'ember', x: p.x + (Math.random() - 0.5) * 55, y: p.y + (Math.random() - 0.5) * 35, vx: (Math.random() - 0.5) * 24, vy: -20 - Math.random() * 40, r: 1 + Math.random() * 1.8, age: 0, life: 0.7 + Math.random() * 1.1, a: 0.7 + Math.random() * 0.3, ph: Math.random() * TAU });
+}
+
+function updateFx(dt) {
+  const T = FX.T, C = FX.C, k = 1 - Math.exp(-dt * 2.6), kf = 1 - Math.exp(-dt * 1.5);
+  for (const key of ['smoke', 'fog', 'dust', 'vignette', 'ambient', 'hearth', 'lamps', 'moon', 'chandelier', 'alert']) C[key] += (T[key] - C[key]) * k;
+  C.weatherInt += (T.weatherInt - C.weatherInt) * kf;
+  C.weather = T.weather; C.grade = T.grade; C.flicker = T.flicker;
+  FX.shake *= Math.exp(-dt * 4.2); if (FX.shake < 0.002) FX.shake = 0;
+  FX.flash *= Math.exp(-dt * 5.5); if (FX.flash < 0.002) FX.flash = 0;
+  FX.alertPulse += dt;
+
+  // ambient smoke puffs / embers (projected from the room each frame; camera motion simply re-seeds positions)
+  if (C.smoke > 0.03 && Math.random() < dt * C.smoke * 15) {
+    const src = Math.random() < 0.55 ? projectWorld(-0.9, 1.7 + Math.random() * 1.2, -3.1) : projectWorld(0.2 + Math.random() * 2.0, 2.8 + Math.random() * 1.3, -0.8 + Math.random() * 1.8);
+    if (src) spawnSmokePuff(src.x + (Math.random() - 0.5) * 90, src.y + (Math.random() - 0.5) * 40, 30 + Math.random() * 44);
+  }
+  if (C.hearth > 0.25 && Math.random() < dt * C.hearth * (C.flicker ? 16 : 8)) {
+    const p = projectWorld(-0.9 + (Math.random() - 0.5) * 0.7, 0.55 + Math.random() * 0.7, -3.5);
+    if (p) addEmber(p);
+  }
+  if (C.fog > 0.05 && Math.random() < dt * C.fog * 5) {
+    const p = projectWorld(-2 + Math.random() * 4, 0.5 + Math.random() * 2.0, -2.5 + Math.random() * 3.5);
+    if (p) spawnParticle({ kind: 'fog', x: p.x + (Math.random() - 0.5) * 200, y: p.y, vx: (Math.random() - 0.5) * 22 + 8, vy: (Math.random() - 0.5) * 5, r: 140 + Math.random() * 170, grow: 0, age: 0, life: 5 + Math.random() * 4, a: 0.06 + Math.random() * 0.07, ph: Math.random() * TAU });
+  }
+
+  const arr = FX.particles;
+  for (let i = arr.length - 1; i >= 0; i--) {
+    const p = arr[i]; p.age += dt;
+    if (p.age >= p.life) { arr.splice(i, 1); continue; }
+    p.x += p.vx * dt; p.y += p.vy * dt;
+    if (p.kind === 'smoke' || p.kind === 'fog') { p.vx += 1.5 * dt; p.r += (p.grow || 0) * dt; p.vx *= 0.998; }
+    else if (p.kind === 'spark' || p.kind === 'ember') { p.vy += 55 * dt; p.vx *= 0.985; p.vy *= 0.985; }
+    else if (p.kind === 'dust') { p.vx *= 0.955; p.vy = p.vy * 0.955 + 12 * dt; p.r += (p.grow || 0) * dt; }
+  }
+}
+
+// ================================================================ FX drawing
+function projectWorld(x, y, z) {
+  const cam = S.renderCam || S.cam;
+  if (!cam) return null;
+  const yaw = cam.yaw, pitch = cam.pitch, dist = cam.dist;
+  const cp = Math.cos(pitch), sp = Math.sin(pitch), sy = Math.sin(yaw), cy = Math.cos(yaw);
+  const cx = cam.target[0] + dist * sy * cp, cyy = cam.target[1] + dist * sp, cz = cam.target[2] + dist * cy * cp;
+  const fx = cam.target[0] - cx, fy = cam.target[1] - cyy, fz = cam.target[2] - cz;
+  const fl = Math.hypot(fx, fy, fz) || 1;
+  const f = [fx / fl, fy / fl, fz / fl];
+  const rl = Math.hypot(f[2], f[0]) || 1;
+  const right = [-f[2] / rl, 0, f[0] / rl];
+  const up = [right[1] * f[2] - right[2] * f[1], right[2] * f[0] - right[0] * f[2], right[0] * f[1] - right[1] * f[0]];
+  const qx = x - cx, qy = y - cyy, qz = z - cz;
+  const zc = qx * f[0] + qy * f[1] + qz * f[2];
+  if (zc <= 0.25) return null;
+  const xc = qx * right[0] + qy * right[1] + qz * right[2];
+  const yc = qx * up[0] + qy * up[1] + qz * up[2];
+  const focal = 0.5 / Math.tan(FOV / 2);
+  return { x: RENDER_W * (0.5 + (xc / zc) * focal / (RENDER_W / RENDER_H)), y: RENDER_H * (0.5 - (yc / zc) * focal), z: zc, s: focal / zc * RENDER_H };
+}
+function radial(ctx, x, y, r, stops) {
+  const g = ctx.createRadialGradient(x, y, 0, x, y, Math.max(1, r));
+  for (const [o, c] of stops) g.addColorStop(o, c);
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, Math.max(1, r), 0, TAU); ctx.fill();
+}
+function lightGlow(ctx, point, color, alpha, radius) {
+  if (!point || alpha <= 0.005) return;
+  const r = clamp(radius * (point.s / 150), 70, 620);
+  radial(ctx, point.x, point.y, r, [[0, `rgba(${color},${alpha.toFixed(3)})`], [0.45, `rgba(${color},${(alpha * 0.42).toFixed(3)})`], [1, `rgba(${color},0)`]]);
+}
+
+function renderFxOverlay(dt, renderCam) {
+  const ctx = S.ctx;
+  if (!ctx) return;
+  const C = FX.C, T = FX.T, t = S.t;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, RENDER_W, RENDER_H);
+  ctx.globalCompositeOperation = 'source-over';
+
+  const alert = clamp(C.alert, 0, 1);
+  const fogEff = clamp(C.fog + (C.weather === 'fog' ? C.weatherInt * 0.65 : 0), 0, 1);
+  const dim = clamp((1 - C.ambient) * 0.52 + C.smoke * 0.10 + fogEff * 0.08 + (C.weather === 'storm' ? C.weatherInt * 0.12 : 0) + (C.weather === 'rain' ? C.weatherInt * 0.05 : 0), 0, 0.78);
+  if (dim > 0.004) { ctx.fillStyle = `rgba(3,7,11,${dim.toFixed(3)})`; ctx.fillRect(0, 0, RENDER_W, RENDER_H); }
+
+  // ---- additive light pools (screen blend)
+  ctx.globalCompositeOperation = 'screen';
+  const flick = C.flicker ? (0.86 + 0.09 * Math.sin(t * 12.3) + 0.06 * Math.sin(t * 23.7 + 1.2)) : (0.95 + 0.05 * Math.sin(t * 7.1));
+  const flick2 = C.flicker ? (0.85 + 0.1 * Math.sin(t * 9.7 + 0.5) + 0.05 * Math.sin(t * 17.3)) : 0.96;
+  const hearthP = projectWorld(-0.9, 1.15, -3.2);
+  lightGlow(ctx, hearthP, '255,138,60', 0.42 * clamp(C.hearth, 0, 1.2) * flick, 320);
+  const chandDrop = S.world && S.world.stageFx && S.world.stageFx.chand ? clamp(S.world.stageFx.chand.t / 0.92, 0, 1) : 0;
+  const chandY = 3.72 - 3.02 * chandDrop * chandDrop;
+  const chandP = projectWorld(2.35 + 0.34 * chandDrop, chandY, 0.75 + 0.22 * chandDrop);
+  lightGlow(ctx, chandP, '255,184,98', 0.34 * clamp(C.chandelier, 0, 1.1) * (1 - 0.65 * chandDrop) * flick, 250);
+  const lampsOn = clamp(C.lamps, 0, 1.1);
+  lightGlow(ctx, projectWorld(-5.15, 2.42, -3.9), '255,170,85', 0.24 * lampsOn * flick2, 170);
+  lightGlow(ctx, projectWorld(0.5, 1.05, 0.15), '255,179,71', 0.17 * lampsOn * flick2, 150);
+  lightGlow(ctx, projectWorld(-2.6, 1.05, 0.55), '255,179,71', 0.15 * lampsOn * flick2, 140);
+  lightGlow(ctx, projectWorld(4.1, 1.3, -2.1), '255,179,71', 0.13 * lampsOn * flick2, 140);
+  const moonOn = clamp(C.moon, 0, 1.1);
+  lightGlow(ctx, projectWorld(-5.2, 3.0, -3.0), '130,200,230', 0.25 * moonOn, 220);
+  lightGlow(ctx, projectWorld(-4.6, 0.25, -2.5), '110,175,210', 0.15 * moonOn, 200);
+  if (C.weather === 'storm' && C.weatherInt > 0.1) lightGlow(ctx, projectWorld(-5.2, 3.0, -3.0), '190,220,255', 0.22 * C.weatherInt * (0.5 + 0.5 * Math.sin(t * 2.1)), 260);
+  ctx.globalCompositeOperation = 'source-over';
+
+  // ---- fog / smoke / dust / spark particles
+  for (const p of FX.particles) {
+    const u = p.age / p.life, fade = Math.sin(Math.PI * Math.min(1, Math.max(0, u)));
+    if (p.kind === 'smoke') {
+      const a = p.a * (0.55 + 0.45 * C.smoke) * fade;
+      if (a < 0.005) continue;
+      radial(ctx, p.x, p.y, p.r, [[0, `rgba(38,34,30,${a.toFixed(3)})`], [0.55, `rgba(30,28,26,${(a * 0.5).toFixed(3)})`], [1, 'rgba(20,20,20,0)']]);
+    } else if (p.kind === 'fog') {
+      const a = p.a * fade * clamp(fogEff + (C.weather === 'fog' ? C.weatherInt * 0.3 : 0), 0, 1);
+      if (a < 0.004) continue;
+      ctx.save(); ctx.translate(p.x + Math.sin(t * 0.22 + p.ph) * 26, p.y + Math.cos(t * 0.17 + p.ph) * 10);
+      radial(ctx, 0, 0, p.r, [[0, `rgba(170,190,195,${a.toFixed(3)})`], [0.5, `rgba(140,165,175,${(a * 0.55).toFixed(3)})`], [1, 'rgba(110,140,150,0)']]);
+      ctx.restore();
+    } else if (p.kind === 'dust') {
+      const a = p.a * fade * (0.3 + 0.7 * (FX.curDust == null ? C.dust : FX.curDust));
+      radial(ctx, p.x, p.y, p.r, [[0, `rgba(155,132,106,${a.toFixed(3)})`], [1, 'rgba(120,105,90,0)']]);
+    } else if (p.kind === 'spark' || p.kind === 'ember') {
+      const a = p.a * fade * (p.kind === 'ember' ? clamp(C.hearth * 1.2, 0, 1) : 1);
+      ctx.save(); ctx.globalCompositeOperation = 'screen';
+      radial(ctx, p.x, p.y, p.r * 4.5, [[0, `rgba(255,205,120,${a.toFixed(3)})`], [0.35, `rgba(255,140,60,${(a * 0.6).toFixed(3)})`], [1, 'rgba(255,90,20,0)']]);
+      ctx.restore();
+    }
+  }
+
+  // ---- dust motes
+  if (C.dust > 0.02) {
+    ctx.save(); ctx.globalCompositeOperation = 'screen';
+    for (const d of DUST) {
+      if ((Math.sin(d.ph) + 1) * 0.5 > C.dust * 1.15) continue;
+      const x = (d.x + Math.sin(t * d.sp + d.ph) * 34 + t * 8) % RENDER_W, y = (d.y + Math.cos(t * d.sp * 0.8 + d.ph) * 18) % RENDER_H;
+      const a = 0.14 + 0.24 * C.dust + 0.1 * Math.sin(t * 1.4 + d.ph);
+      ctx.fillStyle = `rgba(255,220,170,${clamp(a, 0, 0.65).toFixed(3)})`;
+      ctx.beginPath(); ctx.arc(x, y, d.r, 0, TAU); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // ---- smoke / fog sheet veils
+  if (C.smoke > 0.02) {
+    ctx.save();
+    for (let i = 0; i < 3; i++) {
+      const x = (RENDER_W * (0.25 + 0.3 * i) + Math.sin(t * 0.16 + i * 2.1) * 110) % RENDER_W;
+      const y = RENDER_H * (0.25 + 0.16 * i) + Math.sin(t * 0.23 + i) * 30;
+      radial(ctx, x, y, 440, [[0, `rgba(24,22,21,${(0.22 * C.smoke).toFixed(3)})`], [0.55, `rgba(20,20,20,${(0.1 * C.smoke).toFixed(3)})`], [1, 'rgba(10,10,10,0)']]);
+    }
+    ctx.restore();
+  }
+  if (fogEff > 0.02) {
+    ctx.save(); ctx.globalCompositeOperation = 'screen';
+    for (let i = 0; i < 4; i++) {
+      const x = (RENDER_W * (0.15 + 0.25 * i) + Math.sin(t * 0.1 + i * 1.8) * 160 + RENDER_W) % RENDER_W;
+      const y = RENDER_H * (0.55 + 0.09 * Math.sin(i * 1.7 + t * 0.12));
+      radial(ctx, x, y, 360, [[0, `rgba(120,145,155,${(0.10 * fogEff).toFixed(3)})`], [0.6, `rgba(100,125,140,${(0.06 * fogEff).toFixed(3)})`], [1, 'rgba(80,110,125,0)']]);
+    }
+    ctx.restore();
+  }
+
+  // ---- weather
+  drawWeather(ctx, t, C);
+  if (alert > 0.03) {
+    ctx.save(); ctx.globalCompositeOperation = 'screen';
+    const pulse = 0.55 + 0.45 * Math.sin(t * 2.6);
+    radial(ctx, RENDER_W / 2, RENDER_H / 2, 760, [[0.45, 'rgba(0,0,0,0)'], [1, `rgba(200,32,28,${(0.22 * alert * pulse).toFixed(3)})`]]);
+    ctx.fillStyle = `rgba(200,28,24,${(0.05 * alert * pulse).toFixed(3)})`; ctx.fillRect(0, 0, RENDER_W, RENDER_H);
+    ctx.restore();
+  }
+
+  // ---- colour grade veil
+  const grade = C.grade;
+  if (grade === 'warm') { ctx.fillStyle = 'rgba(255,166,84,0.065)'; ctx.fillRect(0, 0, RENDER_W, RENDER_H); }
+  else if (grade === 'cold') { ctx.fillStyle = 'rgba(68,125,178,0.10)'; ctx.fillRect(0, 0, RENDER_W, RENDER_H); }
+  else if (grade === 'blood') { ctx.fillStyle = 'rgba(122,10,18,0.15)'; ctx.fillRect(0, 0, RENDER_W, RENDER_H); }
+  else if (grade === 'ash') { ctx.fillStyle = 'rgba(95,100,102,0.17)'; ctx.fillRect(0, 0, RENDER_W, RENDER_H); }
+
+  // ---- vignette
+  const vg = clamp(0.32 + C.vignette * 0.52 + C.smoke * 0.08, 0, 0.95);
+  const vc = grade === 'blood' ? '48,5,9' : grade === 'cold' ? '6,12,20' : '2,5,8';
+  const vgrd = ctx.createRadialGradient(RENDER_W / 2, RENDER_H / 2, RENDER_H * 0.3, RENDER_W / 2, RENDER_H / 2, RENDER_W * 0.68);
+  vgrd.addColorStop(0, `rgba(${vc},0)`); vgrd.addColorStop(0.62, `rgba(${vc},${(vg * 0.35).toFixed(3)})`); vgrd.addColorStop(1, `rgba(${vc},${vg.toFixed(3)})`);
+  ctx.fillStyle = vgrd; ctx.fillRect(0, 0, RENDER_W, RENDER_H);
+
+  // ---- flash (lightning, impacts, fire)
+  let flash = FX.flash;
+  if (C.weather === 'storm' && C.weatherInt > 0.25) {
+    const ph = (t % 4.7) / 4.7;
+    if (ph < 0.035) flash = Math.max(flash, (1 - ph / 0.035) * 0.45 * C.weatherInt);
+    else if (ph > 0.06 && ph < 0.085) flash = Math.max(flash, (1 - (ph - 0.06) / 0.025) * 0.3 * C.weatherInt);
+  }
+  if (flash > 0.004) {
+    ctx.save(); ctx.globalCompositeOperation = 'screen';
+    const col = FX.flashColor || '#fff';
+    const rgb = col === '#ffcf8a' || col === '#ffb05a' ? '255,190,110' : col === '#ffd9a0' ? '255,220,170' : '230,240,255';
+    ctx.fillStyle = `rgba(${rgb},${clamp(flash, 0, 0.85).toFixed(3)})`; ctx.fillRect(0, 0, RENDER_W, RENDER_H);
+    ctx.restore();
+  }
+  if (FX.sceneFrame) {
+    // subtle darkening outside the formal scene frame, keeps the actors readable
+    ctx.fillStyle = 'rgba(2,4,7,0.12)'; ctx.fillRect(0, 0, RENDER_W, RENDER_H);
+  }
+}
+
+function drawWeather(ctx, t, C) {
+  const w = C.weather, I = C.weatherInt;
+  if (w !== 'rain' && w !== 'storm' && w !== 'snow') return;
+  // The Gilded Ram is an interior: weather is seen through the great gothic window on the left wall.
+  // Project that window so rain/snow stays outside as the camera orbits or focuses elsewhere.
+  const wp = projectWorld(-5.25, 3.0, -2.9);
+  const hasWindow = !!(wp && wp.x > -250 && wp.x < RENDER_W + 250 && wp.y > -250 && wp.y < RENDER_H + 250);
+  ctx.save();
+  if (hasWindow) {
+    const ww = clamp(wp.s * 1.75, 150, 470), wh = clamp(wp.s * 2.5, 220, 660);
+    ctx.beginPath(); ctx.rect(wp.x - ww * 0.5, wp.y - wh * 0.42, ww, wh); ctx.clip();
+  }
+  if (w === 'rain' || w === 'storm') {
+    const n = w === 'storm' ? 190 : 130, speed = w === 'storm' ? 1250 : 820;
+    ctx.strokeStyle = `rgba(185,215,240,${(0.17 + 0.24 * I).toFixed(3)})`; ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    for (let i = 0; i < n; i++) {
+      const x = (i * 73.3 + t * speed * 0.22) % (RENDER_W + 150) - 75;
+      const y = (i * 137.9 + t * speed * (0.8 + (i % 4) * 0.1)) % (RENDER_H + 80) - 40;
+      ctx.moveTo(x, y); ctx.lineTo(x - 11, y + 24 + (i % 4) * 3);
+    }
+    ctx.stroke();
+  } else if (w === 'snow') {
+    for (let i = 0; i < 95; i++) {
+      const x = (i * 117.1 + Math.sin(t * 0.6 + i * 1.7) * 36 + t * 20) % RENDER_W;
+      const y = (i * 83.9 + t * (32 + (i % 5) * 9)) % RENDER_H;
+      ctx.fillStyle = `rgba(235,242,255,${(0.3 + 0.35 * I).toFixed(3)})`;
+      ctx.beginPath(); ctx.arc(x, y, 1.2 + (i % 3) * 0.7, 0, TAU); ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+// ================================================================ render loop
+function computeRenderCam(dt) {
+  const cam = S.cam || gameHomeCam();
+  if (!S.cam) S.cam = cloneCam(cam);
+  // camera tween (focus / reset)
+  if (S.camAnim) {
+    const a = S.camAnim; a.t += dt;
+    const k = ease(clamp(a.t / a.dur, 0, 1));
+    S.cam.target = [lerp(a.from.target[0], a.to.target[0], k), lerp(a.from.target[1], a.to.target[1], k), lerp(a.from.target[2], a.to.target[2], k)];
+    S.cam.dist = lerp(a.from.dist, a.to.dist, k); S.cam.yaw = lerp(a.from.yaw, a.to.yaw, k); S.cam.pitch = lerp(a.from.pitch, a.to.pitch, k);
+    if (a.t >= a.dur) S.camAnim = null;
+  }
+  if (S.focusReturnAt && S.t >= S.focusReturnAt) { S.focusReturnAt = 0; focusCamera('wide', 0.8, 0); }
+  const gfx = gfxState();
+  const drift = !S.drag && gfx.drift !== false;
+  S.sway += ((S.drag ? 0 : 1) - S.sway) * Math.min(1, dt / 0.18);
+  const yawDrift = drift ? Math.sin(S.t * 0.18) * 0.055 * S.sway : 0;
+  const pitchDrift = drift ? Math.sin(S.t * 0.13) * 0.008 * S.sway : 0;
+  const sh = FX.shake;
+  const shakeX = sh ? Math.sin(S.t * 67) * 0.05 * sh : 0, shakeY = sh ? Math.sin(S.t * 53 + 0.8) * 0.04 * sh : 0;
+  const view = {
+    target: [S.cam.target[0] + shakeX, S.cam.target[1] + shakeY, S.cam.target[2]],
+    dist: S.cam.dist, yaw: S.cam.yaw + yawDrift + (sh ? Math.sin(S.t * 71) * 0.006 * sh : 0), pitch: S.cam.pitch + pitchDrift + (sh ? Math.cos(S.t * 59) * 0.005 * sh : 0)
+  };
+  if (!S.lab.active) clampGameCam(view);
+  return view;
+}
+
+function applyCanvasFilter() {
+  const C = FX.C;
+  let bright = clamp(0.55 + 0.5 * C.ambient, 0.42, 1.12);
+  if (C.weather === 'storm') bright *= 0.93; else if (C.weather === 'fog') bright *= 0.97;
+  let sat = 1, contrast = 1, gray = 0, sepia = 0, hue = 0;
+  if (C.grade === 'warm') { sepia = 0.22; sat = 1.08; }
+  else if (C.grade === 'cold') { sat = 0.86; hue = -12; }
+  else if (C.grade === 'ash') { gray = 0.72; bright *= 0.93; }
+  else if (C.grade === 'blood') { sat = 1.14; contrast = 1.06; sepia = 0.1; }
+  const str = `brightness(${bright.toFixed(3)}) saturate(${sat.toFixed(2)}) contrast(${contrast.toFixed(2)})${gray ? ` grayscale(${gray})` : ''}${sepia ? ` sepia(${sepia})` : ''}${hue ? ` hue-rotate(${hue}deg)` : ''}`;
+  if (str !== S.lastFilter) { S.lastFilter = str; if (S.glCanvas) S.glCanvas.style.filter = str; }
+}
+
+function updateHud() {
+  const el = $('eg-lab-status');
+  if (!el) return;
+  if (!S.lab.active) return;
+  el.textContent = `${S.lab.mode === 'ambient' ? 'Ambient choreography' : 'Stage center'} · splats ${S.worldCount.toLocaleString('en-US')} · ${S.fps.toFixed(0)} fps`;
+}
+
+function tick(now) {
+  S.raf = 0;
+  if (!S.running) return;
+  if (!loopWanted()) { S.running = false; return; }
+  if (!S.lastTs) S.lastTs = now;
+  let dt = (now - S.lastTs) / 1000; S.lastTs = now;
+  if (!(dt > 0)) dt = 1 / 60; dt = Math.min(dt, 0.05);
+  S.t += dt; S.labClock += dt;
+  S.fpsAcc += dt; S.fpsN++;
+  if (S.fpsAcc >= 0.5) { S.fps = S.fpsN / S.fpsAcc; S.fpsAcc = 0; S.fpsN = 0; }
+  if (S.lab.active) updateLabTimers();
+  if (S.world && S.renderer) {
+    try {
+      let changedRows;
+      if (S.world.anim && typeof S.world.anim.update === 'function') {
+        S.world.anim.update(dt, S.t);
+        const flags = S.world.anim.rows;
+        if (flags) { let rows = null; for (let i = 0; i < flags.length; i++) if (flags[i]) { (rows || (rows = [])).push(i); flags[i] = 0; } if (rows) changedRows = rows; }
+      }
+      if (changedRows === undefined) changedRows = [];
+      const cf = S.world.stageFx && S.world.stageFx.chand;
+      if (cf && cf.impact) { cf.impact = false; onChandelierImpact(); }
+      updateFx(dt);
+      const view = computeRenderCam(dt);
+      S.renderCam = view;
+      const g = gfxState(), out = pixelTarget(), art = artTarget();
+      if (S.glCanvas.width !== out.width || S.glCanvas.height !== out.height) { S.glCanvas.width = out.width; S.glCanvas.height = out.height; }
+      S.renderer.render(S.world, {
+        width: art.width, height: art.height, outputWidth: out.width, outputHeight: out.height, time: S.t, colored: false,
+        dither: S.world.dither == null ? 0 : S.world.dither, damp: false, stepAnimation: false,
+        camera: { target: view.target, dist: view.dist, yaw: view.yaw, pitch: view.pitch },
+        atmosphere: (g.atmosphere || 'full') !== 'off', opaque: g.opaque !== false, cull: g.cull !== false,
+        minProjectedRadius: g.minRadius || 0, minAlpha: g.minAlpha || 0, supportRadius: g.supportRadius || 3,
+        patterned: g.patterns !== false, lightShape: g.lightShape !== false, edges: g.edges !== false,
+        spriteSurfaces: g.surfaces !== false,
+        ...(changedRows !== undefined ? { changedRows } : {})
+      });
+      if (!S.ready) { S.ready = true; hideLoading(); revealCanvas(); if (S.lab.active) { S.labEl.classList.remove('building'); updateLabUI(); } }
+      renderFxOverlay(dt, view);
+      applyCanvasFilter();
+      updateHud();
+    } catch (e) { console.error('[tavern-stage] render failed', e); }
+  }
+  S.raf = requestAnimationFrame(tick);
+}
+
+// ================================================================ Lab UI bindings
+function bindLabEvents(lab) {
+  $('eg-lab-close').addEventListener('click', closeLab);
+  $('eg-lab-reset-cam').addEventListener('click', () => { setCameraHome(activeHome()); updateLabUI(); });
+  for (const b of lab.querySelectorAll('#eg-lab-actors button')) b.addEventListener('click', () => {
+    S.lab.actor = b.dataset.actor;
+    for (const x of lab.querySelectorAll('#eg-lab-actors button')) x.classList.toggle('on', x === b);
+    updateLabUI();
+  });
+  for (const b of lab.querySelectorAll('#eg-lab-modes button')) b.addEventListener('click', () => {
+    setLabMode(b.dataset.mode);
+    for (const x of lab.querySelectorAll('#eg-lab-modes button')) x.classList.toggle('on', x.dataset.mode === S.lab.mode);
+  });
+  $('eg-lab-random').addEventListener('click', () => {
+    const names = Object.keys((window.EGCast && window.EGCast.DEFAULT_ACTIONS) || {});
+    if (!names.length) return;
+    const name = names[Math.floor(Math.random() * names.length)];
+    chooseLabAction(name);
+  });
+  $('eg-lab-idle').addEventListener('click', () => chooseLabAction('idle'));
+  for (const b of lab.querySelectorAll('[data-weather]')) b.addEventListener('click', () => labWeather(b.dataset.weather));
+  for (const b of lab.querySelectorAll('[data-grade]')) b.addEventListener('click', () => { FX.T.grade = b.dataset.grade; notify('Colour grade: ' + b.dataset.grade); });
+  for (const b of lab.querySelectorAll('[data-cam]')) b.addEventListener('click', () => focusCamera(b.dataset.cam, 0.8, 0));
+  for (const b of lab.querySelectorAll('[data-scene]')) b.addEventListener('click', () => { if (b.dataset.scene === 'close') closeSceneFrame(); else openSceneFrame(b.dataset.scene); });
+  for (const b of lab.querySelectorAll('[data-fx]')) b.addEventListener('click', () => labFx(b.dataset.fx));
+  const sl = { ambient: 'eg-sl-ambient', smoke: 'eg-sl-smoke', fog: 'eg-sl-fog', hearth: 'eg-sl-hearth', lamps: 'eg-sl-lamps', moon: 'eg-sl-moon' };
+  for (const [key, id] of Object.entries(sl)) {
+    const el = $(id); if (!el) continue;
+    el.addEventListener('input', () => { FX.T[key] = clamp(num(parseFloat(el.value), FX.T[key]), 0, 1); if (key === 'ambient') S.lastVisualFocus = S.lastVisualFocus; });
+    el.addEventListener('dblclick', () => { const d = defaultFxTarget(); FX.T[key] = d[key]; el.value = String(d[key]); });
+  }
+  renderActionButtons();
+}
+
+function renderActionButtons() {
+  const host = $('eg-lab-actions');
+  if (!host) return;
+  const G = window.EGCast;
+  const defs = (G && G.DEFAULT_ACTIONS) || {};
+  const byGroup = {};
+  for (const [name, def] of Object.entries(defs)) { const g = def.group || 'Other'; (byGroup[g] = byGroup[g] || []).push([name, def]); }
+  const order = ACTION_GROUP_ORDER.filter(g => byGroup[g]).concat(Object.keys(byGroup).filter(g => !ACTION_GROUP_ORDER.includes(g)));
+  let html = '';
+  for (const g of order) {
+    html += `<div class="eg-lab-group"><h4>${g}</h4><div class="eg-action-grid">`;
+    for (const [name, def] of byGroup[g]) {
+      const label = def.label || name.replace(/_/g, ' ');
+      html += `<button type="button" class="eg-action-btn${def.loop === false ? ' once' : ''}" data-action="${name}" title="${def.loop === false ? 'one-shot · ' + def.dur + 's' : 'loop'}">${label}</button>`;
+    }
+    html += '</div></div>';
+  }
+  host.innerHTML = html;
+  for (const b of host.querySelectorAll('[data-action]')) b.addEventListener('click', () => chooseLabAction(b.dataset.action));
+}
+
+function chooseLabAction(name) {
+  if (!S.world || S.labEl.classList.contains('building')) return;
+  const def = actionDef(name); if (!def) return;
+  const targets = S.lab.actor === 'both' ? LAB_IDS.slice() : [S.lab.actor];
+  for (const id of targets) applyLabAction(id, name);
+  updateLabUI();
+}
+
+function labWeather(type) {
+  if (!WEATHERS.includes(type)) return;
+  FX.T.weather = type;
+  FX.T.weatherInt = type === 'clear' ? 0 : type === 'storm' ? 0.95 : type === 'fog' ? 0.75 : type === 'snow' ? 0.7 : 0.75;
+  notify('Weather: ' + type);
+  updateLabUI();
+}
+function labFx(name) {
+  if (!S.world) { if (name === 'chand' || name === 'chandreset') { /* no-op */ } return; }
+  const T = FX.T;
+  if (name === 'smoke') { T.smoke = Math.min(1, Math.max(0.45, T.smoke + 0.35)); notify('Smoke curls through the room'); }
+  else if (name === 'fogbank') { T.fog = Math.min(1, Math.max(0.45, T.fog + 0.35)); notify('Fog rolls in'); }
+  else if (name === 'dust') { T.dust = 0.75; const p = projectWorld(0.6, 1.2, 0.2); if (p) spawnBurst(p.x, p.y, 26, 'dust', 1.0); notify('Dust fills the air'); }
+  else if (name === 'fire') { applyCue({ type: 'FIRE' }); }
+  else if (name === 'chand') { if (S.lab.active) focusCamera('chandelier', 0.65, 4.4); triggerChandelierFall(); }
+  else if (name === 'chandreset') { resetChandelierFx(); }
+  else if (name === 'shake') { addShake(0.85); notify('The room shudders'); }
+  else if (name === 'restore') {
+    const d = defaultFxTarget();
+    FX.T.hearth = 1; FX.T.lamps = d.lamps; FX.T.moon = d.moon; FX.T.ambient = 1; FX.T.smoke = 0; FX.T.fog = 0; FX.T.dust = 0; FX.T.vignette = d.vignette; FX.T.grade = 'neutral'; FX.T.weather = 'clear'; FX.T.weatherInt = 0; FX.T.alert = 0;
+    notify('Air and light restored');
+  }
+  updateLabUI();
+}
+
+function updateLabUI() {
+  if (!S.inited) return;
+  const G = window.EGCast;
+  const actions = $('eg-lab-actions');
+  if (actions) {
+    const activeSet = new Set();
+    const targets = S.lab.actor === 'both' ? LAB_IDS : [S.lab.actor];
+    if (S.lab.mode === 'center') for (const id of targets) activeSet.add(S.lab.current[id]);
+    for (const b of actions.querySelectorAll('[data-action]')) b.classList.toggle('on', S.lab.mode === 'center' && activeSet.has(b.dataset.action) && (S.lab.actor === 'both' ? LAB_IDS.every(id => S.lab.current[id] === b.dataset.action) : true));
+  }
+  const cur = $('eg-lab-current');
+  if (cur) {
+    const labelOf = n => { const d = actionDef(n); return d ? (d.label || n) : n; };
+    if (S.lab.mode === 'ambient') cur.innerHTML = `<b>Ambient choreography</b> — Mira serves the tables, Bram minds the bar.<br>Pick any action or “Stage center” to place both actors on stage.`;
+    else cur.innerHTML = `<b>Mira:</b> ${labelOf(S.lab.current.mira)} &nbsp;·&nbsp; <b>Bram:</b> ${labelOf(S.lab.current.bram)}<br><span style="color:#8fa09b">${Object.keys((G && G.DEFAULT_ACTIONS) || {}).length} actions · one-shot marked with a dot</span>`;
+  }
+  const slMap = { ambient: ['eg-sl-ambient', FX.T.ambient], smoke: ['eg-sl-smoke', FX.T.smoke], fog: ['eg-sl-fog', FX.T.fog], hearth: ['eg-sl-hearth', FX.T.hearth], lamps: ['eg-sl-lamps', FX.T.lamps], moon: ['eg-sl-moon', FX.T.moon] };
+  for (const [key, [id, val]] of Object.entries(slMap)) { const el = $(id); if (el && document.activeElement !== el) el.value = String(clamp(val, 0, 1)); }
+  for (const b of document.querySelectorAll('#eg-lab-modes button')) b.classList.toggle('on', b.dataset.mode === S.lab.mode);
+  const st = $('eg-lab-status'); if (st && S.lab.active) st.textContent = `${S.lab.mode === 'ambient' ? 'Ambient choreography' : 'Stage center'} · splats ${S.worldCount ? S.worldCount.toLocaleString('en-US') : '…'} · ${S.fps ? S.fps.toFixed(0) + ' fps' : 'loading…'}`;
+}
+
+// ================================================================ boot & public API
+function init() {
+  if (S.inited) return;
+  try { createDom(); } catch (e) { sceneStartedError(e); }
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true }); else init();
+
+window.EGTavernStage = {
+  syncGame, applyVisual, openLab, closeLab,
+  isTavernActive: () => !S.lab.active && !!(S.game.active && S.game.tavern),
+  applyCue: c => applyCue(c),
+  debug: () => ({
+    ready: S.ready, running: S.running, lab: { ...S.lab }, game: { active: S.game.active, tavern: S.game.tavern, actors: S.game.actors }, worldCount: S.worldCount,
+    splats: S.world && S.world.count, fps: +S.fps.toFixed(1), t: +S.t.toFixed(2), fxTarget: { ...FX.T }, fxCur: { ...FX.C },
+    chand: S.world && S.world.stageFx ? { ...S.world.stageFx.chand } : null, actions: Object.keys((window.EGCast && window.EGCast.DEFAULT_ACTIONS) || {}),
+    camera: S.cam ? cloneCam(S.cam) : null, sceneFrame: FX.sceneFrame
+  }),
+  // lab/test hooks
+  labAction: (actor, name) => { S.lab.actor = actor || 'mira'; chooseLabAction(name); },
+  labBoth: name => { S.lab.actor = 'both'; chooseLabAction(name); },
+  labMode: mode => setLabMode(mode),
+  labFx: name => labFx(name),
+  labWeather: type => labWeather(type),
+  labGrade: g => { if (GRADES.includes(g)) FX.T.grade = g; },
+  labFocus: target => focusCamera(target, 0.7, 0),
+  labResetCamera: () => setCameraHome(activeHome()),
+  dropChandelier: () => triggerChandelierFall(),
+  resetChandelier: () => resetChandelierFx(),
+  setFx: patch => { if (patch && typeof patch === 'object') for (const [k, v] of Object.entries(patch)) if (k in FX.T) FX.T[k] = v; },
+  world: () => S.world,
+  renderCam: () => { const c = S.renderCam || S.cam; return c ? { target: [...c.target], dist: c.dist, yaw: c.yaw, pitch: c.pitch } : null; },
+  getCam: () => cloneCam(S.cam),
+  renderCam: () => S.renderCam ? { target: [...S.renderCam.target], dist: S.renderCam.dist, yaw: S.renderCam.yaw, pitch: S.renderCam.pitch } : null,
+  cameraLimits: () => ({ ...GAME_CAM_LIMITS }),
+};

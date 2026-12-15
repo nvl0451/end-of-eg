@@ -1,0 +1,129 @@
+/* ============================================================
+   The Gilded Ram — Ink Studio tavern scene, Animation Lab & Director FX
+   Scoped under #eg-tavern-rig / #tavern-lab / .eg-lab-open-btn
+   ============================================================ */
+.eg-lab-open-btn {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  width: 100%; margin-top: 10px; padding: 10px 14px;
+  background: linear-gradient(180deg, rgba(34, 46, 30, .82), rgba(18, 26, 20, .92));
+  border: 1px solid rgba(229, 191, 109, .5); border-radius: 10px;
+  color: #f1e7d0; cursor: pointer; text-align: left;
+  transition: border-color .18s ease, transform .18s ease, background .18s ease;
+}
+.eg-lab-open-btn:hover { border-color: #e5bf6d; background: linear-gradient(180deg, rgba(48, 60, 34, .9), rgba(22, 32, 24, .96)); transform: translateY(-1px); }
+.eg-lab-open-btn b { display: block; font-family: Georgia, 'Times New Roman', serif; font-weight: 500; font-size: 16px; letter-spacing: .02em; }
+.eg-lab-open-btn span.sub { display: block; font-size: 11px; color: #a9b6b0; margin-top: 2px; }
+.eg-lab-open-btn .eg-lab-open-arrow { font-family: Consolas, monospace; color: #e5bf6d; font-size: 16px; }
+.eg-lab-top-btn { border-color: rgba(229, 191, 109, .45) !important; color: #f0d798 !important; }
+
+#stage-wrap.tavern-live { background: #050708 !important; }
+#stage-wrap.tavern-live > #scene-bg,
+#stage-wrap.tavern-live > #fx-weather,
+#stage-wrap.tavern-live > #fx-fog,
+#stage-wrap.tavern-live > #fx-smoke,
+#stage-wrap.tavern-live > #fx-vignette { display: none !important; }
+#stage-wrap.tavern-live #scene-label { z-index: 6; }
+#stage-wrap.tavern-live #scene-people { z-index: 6; }
+.tavern-mount { position: absolute; inset: 0; overflow: hidden; z-index: 2; }
+#tavern-game-mount .eg-tav-hint { display: none; }
+.tavern-mount.hidden { display: none !important; }
+
+#eg-rig-holder { display: none; }
+#eg-tavern-rig { position: absolute; inset: 0; overflow: hidden; background: #04060a; user-select: none; touch-action: none; }
+.eg-tav-frame { position: absolute; inset: 0; overflow: hidden; transform-origin: 50% 90%; }
+.eg-tav-frame.reveal { animation: egTavReveal .65s cubic-bezier(.18, .86, .24, 1) both; }
+@keyframes egTavReveal {
+  0% { transform: perspective(1500px) rotateX(18deg) scale(.975); opacity: .35; }
+  70% { transform: perspective(1500px) rotateX(-1.5deg) scale(1.003); opacity: 1; }
+  100% { transform: none; opacity: 1; }
+}
+#eg-tavern-rig .eg-tav-gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; background: #04060a; }
+#eg-tavern-rig .eg-tav-gl.dragging { cursor: grabbing; }
+#eg-tavern-rig .eg-tav-fx { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
+#eg-tavern-rig .eg-tav-fxcanvas { pointer-events: none; }
+
+/* Chandelier / fire / weather overlays are drawn on the 2D canvas; CSS only handles scene frame and captions. */
+.eg-tav-scene-frame { position: absolute; inset: 0; z-index: 5; pointer-events: none; opacity: 0; transition: opacity .6s ease; }
+.eg-tav-scene-frame.on { opacity: 1; }
+.eg-tav-scene-frame::before, .eg-tav-scene-frame::after { content: ''; position: absolute; left: 0; right: 0; height: 9%; background: #020405; }
+.eg-tav-scene-frame::before { top: 0; }
+.eg-tav-scene-frame::after { bottom: 0; }
+.eg-tav-scene-frame .eg-frame-box { position: absolute; inset: 3.5% 3%; border: 1px solid rgba(229, 191, 109, .36); border-radius: 4px; box-shadow: inset 0 0 80px rgba(0, 0, 0, .55); }
+.eg-tav-scene-frame .eg-frame-title { position: absolute; left: 50%; top: 4.8%; transform: translateX(-50%); font-family: Georgia, 'Times New Roman', serif; font-size: 17px; letter-spacing: .28em; color: #f0d798; text-transform: uppercase; text-shadow: 0 2px 10px #000; white-space: nowrap; }
+#tavern-game-mount .eg-tav-scene-frame .eg-frame-title { top: 10.4%; }
+.eg-tav-notice { position: absolute; left: 50%; bottom: 22px; transform: translate(-50%, 8px); z-index: 8; padding: 7px 16px; border-radius: 999px; border: 1px solid rgba(229, 191, 109, .45); background: rgba(5, 10, 12, .86); color: #f0dfb9; font-family: Georgia, 'Times New Roman', serif; font-size: 14px; letter-spacing: .06em; opacity: 0; transition: opacity .3s ease, transform .3s ease; pointer-events: none; text-shadow: 0 1px 4px #000; white-space: nowrap; max-width: 80%; overflow: hidden; text-overflow: ellipsis; }
+.eg-tav-notice.on { opacity: 1; transform: translate(-50%, 0); }
+
+/* Loading poster with unfolding-screen animation (compositor-only so it animates while the bake blocks JS). */
+.eg-tav-loading { position: absolute; inset: 0; z-index: 20; background: #04060a; display: flex; align-items: center; justify-content: center; overflow: hidden; opacity: 1; transition: opacity .45s ease; }
+.eg-tav-loading.leaving { opacity: 0; pointer-events: none; }
+.eg-tav-loading.hidden { display: none !important; }
+.eg-tav-loading .eg-load-poster-wrap { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; perspective: 1400px; perspective-origin: 50% 60%; overflow: hidden; }
+.eg-tav-loading img { width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; transform-origin: 50% 92%; opacity: 0; will-change: transform, opacity; animation: egLoadUnfold 1.1s cubic-bezier(.18, .86, .24, 1) forwards, egLoadBreathe 3.6s ease-in-out 1.1s infinite; }
+@keyframes egLoadUnfold {
+  0% { transform: rotateX(74deg) translateY(22%) scale(.92) scaleY(.38); opacity: 0; }
+  38% { opacity: 1; }
+  72% { transform: rotateX(-6deg) translateY(-1.2%) scale(1.01) scaleY(1.02); opacity: 1; }
+  100% { transform: rotateX(0) translateY(0) scale(1) scaleY(1); opacity: 1; }
+}
+@keyframes egLoadBreathe { 0%, 100% { transform: rotateX(0) scale(1); } 50% { transform: rotateX(1deg) scale(1.012); } }
+.eg-tav-loading .eg-load-sheen { position: absolute; inset: 0; overflow: hidden; pointer-events: none; mix-blend-mode: screen; }
+.eg-tav-loading .eg-load-sheen i { position: absolute; top: -10%; bottom: -10%; left: 0; width: 40%; background: linear-gradient(105deg, transparent 0%, rgba(255,225,160,.14) 38%, rgba(255,244,214,.3) 50%, rgba(255,225,160,.14) 62%, transparent 100%); transform: translateX(-160%) skewX(-12deg); will-change: transform; animation: egLoadSheen 2.2s cubic-bezier(.35, 0, .25, 1) .18s infinite; }
+@keyframes egLoadSheen { 0% { transform: translateX(-160%) skewX(-12deg); } 60%, 100% { transform: translateX(360%) skewX(-12deg); } }
+.eg-tav-loading .eg-load-caption { position: absolute; left: 0; right: 0; bottom: 24px; display: flex; flex-direction: column; align-items: center; gap: 9px; color: #e8dcc1; font-family: Georgia, 'Times New Roman', serif; font-size: 15px; letter-spacing: .08em; text-shadow: 0 2px 12px #000; pointer-events: none; }
+.eg-tav-loading .eg-load-bar { width: 210px; height: 3px; border-radius: 2px; overflow: hidden; background: rgba(232, 220, 193, .16); }
+.eg-tav-loading .eg-load-bar i { display: block; width: 42%; height: 100%; background: linear-gradient(90deg, transparent, #ffdc8a, transparent); will-change: transform; animation: egLoadBar 1.25s ease-in-out infinite; }
+@keyframes egLoadBar { 0% { transform: translateX(-110%); } 100% { transform: translateX(260%); } }
+
+/* ============================================================ Animation Lab overlay */
+#tavern-lab { position: fixed; inset: 0; z-index: 80; background: #04070a; color: #e8e3d5; font-family: system-ui, 'Segoe UI', Arial, sans-serif; overflow: hidden; }
+#tavern-lab.hidden { display: none !important; }
+#tavern-lab-mount { position: absolute; inset: 0; z-index: 1; }
+.eg-lab-top { position: absolute; top: 0; left: 0; right: 378px; z-index: 6; display: flex; align-items: center; gap: 16px; padding: 12px 18px; background: linear-gradient(180deg, rgba(4, 8, 10, .9), rgba(4, 8, 10, 0)); pointer-events: none; }
+.eg-lab-title { pointer-events: auto; }
+.eg-lab-title .kicker { display: block; font-family: Consolas, monospace; font-size: 10px; letter-spacing: .2em; color: #e5bf6d; text-transform: uppercase; }
+.eg-lab-title h2 { margin: 2px 0 0; font-family: Georgia, 'Times New Roman', serif; font-weight: 500; font-size: 22px; color: #f4ead2; text-shadow: 0 2px 10px #000; }
+.eg-lab-status { flex: 1; font-family: Consolas, monospace; font-size: 11px; color: #a9b6b0; text-shadow: 0 1px 4px #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.eg-lab-top-actions { display: flex; gap: 8px; pointer-events: auto; }
+.eg-lab-top-actions button, .eg-lab-close { background: rgba(8, 14, 16, .86); border: 1px solid rgba(229, 191, 109, .4); color: #ead8b0; border-radius: 8px; padding: 6px 11px; font-size: 12px; cursor: pointer; }
+.eg-lab-top-actions button:hover { border-color: #e5bf6d; color: #fff3da; }
+
+.eg-lab-panel { position: absolute; top: 0; right: 0; bottom: 0; width: 372px; z-index: 7; overflow-y: auto; padding: 14px 12px 24px; background: linear-gradient(180deg, rgba(8, 14, 16, .94), rgba(7, 12, 14, .96)); border-left: 1px solid #263536; box-shadow: -18px 0 44px rgba(0, 0, 0, .45); scrollbar-width: thin; scrollbar-color: #2f4847 transparent; }
+.eg-lab-panel::-webkit-scrollbar { width: 7px; }
+.eg-lab-panel::-webkit-scrollbar-thumb { background: #2f4847; border-radius: 6px; }
+.eg-lab-section { border-bottom: 1px dashed rgba(56, 78, 77, .8); padding: 9px 2px 11px; }
+.eg-lab-section:last-child { border-bottom: 0; }
+.eg-lab-head { font-family: Georgia, 'Times New Roman', serif; color: #e5bf6d; font-size: 15px; letter-spacing: .04em; margin: 0 0 8px; }
+.eg-lab-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 7px; }
+.eg-lab-row > span { font-family: Consolas, monospace; font-size: 10px; letter-spacing: .14em; color: #98a3a0; text-transform: uppercase; }
+.eg-seg { display: inline-flex; gap: 3px; background: #0b1315; border: 1px solid #263536; border-radius: 8px; padding: 2px; }
+.eg-seg button { border: 0; background: transparent; color: #a9b6b0; font-size: 11.5px; padding: 4px 9px; border-radius: 6px; cursor: pointer; }
+.eg-seg button.on { background: rgba(111, 224, 184, .16); color: #c7f9e8; box-shadow: inset 0 0 0 1px rgba(111, 224, 184, .45); }
+.eg-seg button:hover { color: #fff; }
+.eg-lab-current { font-family: Consolas, monospace; font-size: 11px; color: #cfd8d5; background: #0a1214; border: 1px solid #1e2f31; border-radius: 7px; padding: 6px 8px; line-height: 1.45; }
+.eg-lab-current b { color: #e5bf6d; font-weight: 600; }
+.eg-mini { background: #0e1819; border: 1px solid #263536; color: #c7d3cf; border-radius: 6px; font-size: 10.5px; padding: 3px 8px; cursor: pointer; }
+.eg-mini:hover { border-color: #e5bf6d; color: #fff0cb; }
+.eg-lab-group { margin: 0 0 8px; }
+.eg-lab-group h4 { margin: 0 0 4px; font-family: Consolas, monospace; font-weight: 500; font-size: 9.5px; letter-spacing: .16em; color: #7d928e; text-transform: uppercase; }
+.eg-action-grid { display: flex; flex-wrap: wrap; gap: 4px; }
+.eg-action-btn { position: relative; border: 1px solid #253636; background: #0d1718; color: #c4d0cc; border-radius: 6px; font-size: 11px; line-height: 1.15; padding: 4px 7px; cursor: pointer; transition: border-color .12s, background .12s, color .12s; }
+.eg-action-btn:hover { border-color: rgba(229, 191, 109, .7); color: #fff0cd; }
+.eg-action-btn.on { background: rgba(229, 191, 109, .17); border-color: #e5bf6d; color: #ffe9bc; }
+.eg-action-btn.once::after { content: ''; position: absolute; top: 3px; right: 3px; width: 4px; height: 4px; border-radius: 50%; background: #6fe0b8; opacity: .8; }
+#tavern-lab.building .eg-lab-panel { opacity: .55; pointer-events: none; }
+.eg-fx-grid { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 7px; }
+.eg-fx-btn { border: 1px solid #263536; background: #0d1718; color: #c4d0cc; border-radius: 6px; font-size: 10.5px; padding: 4px 7px; cursor: pointer; }
+.eg-fx-btn:hover { border-color: #e5bf6d; color: #fff0cd; }
+.eg-fx-btn.warn { border-color: rgba(224, 96, 111, .55); color: #ffc7cd; }
+.eg-fx-btn.big { padding: 6px 9px; font-size: 11px; }
+.eg-lab-sliders { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 10px; }
+.eg-lab-sliders label { display: flex; flex-direction: column; gap: 2px; font-family: Consolas, monospace; font-size: 9.5px; color: #98a3a0; letter-spacing: .05em; }
+.eg-lab-sliders input[type=range] { width: 100%; accent-color: #6fe0b8; height: 14px; margin: 0; }
+.eg-tav-hint { position: absolute; left: 16px; bottom: 14px; z-index: 6; font-family: Consolas, monospace; font-size: 10px; color: rgba(220, 230, 225, .55); text-shadow: 0 1px 4px #000; pointer-events: none; }
+
+@media (max-width: 900px) {
+  .eg-lab-panel { width: 300px; }
+  .eg-lab-top { right: 306px; }
+  .eg-tav-hint { display: none; }
+}

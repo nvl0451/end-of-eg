@@ -509,8 +509,9 @@ void main(){
       if (Math.max(atlas.width, atlas.height) > gl.getParameter(gl.MAX_TEXTURE_SIZE))
         throw new RangeError('Surface atlas exceeds GPU size limit');
       const replace = active !== atlas || width !== atlas.width || height !== atlas.height;
+      const allFinite = (values, from = 0, to = values.length) => { for (let i = from; i < to; i++) if (!Number.isFinite(values[i])) return false; return true; };
       if (replace || activeVertices !== atlas.vertices) {
-        if (!atlas.vertices.every(Number.isFinite)) throw new RangeError('Invalid sprite surface geometry');
+        if (!allFinite(atlas.vertices)) throw new RangeError('Invalid sprite surface geometry');
         gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
         gl.bufferData(gl.ARRAY_BUFFER, atlas.vertices, nextGeometry ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW);
         stats.geometryBytes = atlas.vertices.byteLength;
@@ -520,20 +521,20 @@ void main(){
         const first = changes?.length ? Math.min(...changes.map(r => r.first)) : 0,
           end = changes?.length ? Math.max(...changes.map(r => r.first + r.count)) : atlas.vertices.length / 5;
         const values = atlas.vertices.subarray(first * 5, end * 5);
-        if (!values.every(Number.isFinite)) throw new RangeError('Invalid sprite surface geometry');
+        if (!atlas.__fastGeometry && !allFinite(atlas.vertices, first * 5, end * 5)) throw new RangeError('Invalid sprite surface geometry');
         gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
         gl.bufferSubData(gl.ARRAY_BUFFER, first * 20, values);
         stats.geometryBytes = values.byteLength;
       }
       if (atlas.cornerNormals && (replace || activeCornerNormals !== atlas.cornerNormals)) {
-        if (!atlas.cornerNormals.every(Number.isFinite)) throw new RangeError('Invalid surface corner normals');
+        if (!allFinite(atlas.cornerNormals)) throw new RangeError('Invalid surface corner normals');
         cornerBuffer ??= resources.allocate('Buffer');
         gl.bindBuffer(gl.ARRAY_BUFFER, cornerBuffer);
         gl.bufferData(gl.ARRAY_BUFFER, atlas.cornerNormals, nextGeometry ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW);
         stats.geometryBytes += atlas.cornerNormals.byteLength;
       }
       if (atlas.cornerTints && (replace || activeCornerTints !== atlas.cornerTints)) {
-        if (!atlas.cornerTints.every(n=>Number.isFinite(n) && n>=0 && n<=1)) throw new RangeError('Invalid surface corner tints');
+        if (!allFinite(atlas.cornerTints)) throw new RangeError('Invalid surface corner tints');
         tintBuffer ??= resources.allocate('Buffer');
         gl.bindBuffer(gl.ARRAY_BUFFER, tintBuffer);
         gl.bufferData(gl.ARRAY_BUFFER, atlas.cornerTints, gl.STATIC_DRAW);

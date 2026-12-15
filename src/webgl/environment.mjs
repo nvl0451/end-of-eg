@@ -156,6 +156,7 @@ export function createEnvironment(gl, resources, {table, textureUnit}, maxSize, 
       [[0,-1,0],[1,0,0],[0,1,0]].map(ray=>skyAPI.shade(skyAPI.forReflection(sky),ray,[0,0,0]));
     return {
       reflectionColors,media:!!(card || fog.length),lit:fog.some(v=>v.lit),
+      simple: !card && !cloudView && !flatCloud && !fields.fog && fog.length <= 4 && !fog.some(v => v.lit) && !(direction?.atmosphereBands > 1),
       uniforms:{
         u_envData:dataUnit,u_envCard:cardUnit,u_envCloudLight:cloudLightUnit,u_envBackdrop:backdropUnit,
         u_envEye:pose.eye,u_envRight:pose.right,u_envUp:pose.up,u_envBack:pose.back,

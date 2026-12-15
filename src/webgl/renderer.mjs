@@ -190,7 +190,7 @@ uniform sampler2D u_src; uniform vec2 u_srcSize, u_outSize; out vec4 o;
 void main(){ ivec2 p = ivec2(floor(gl_FragCoord.xy * u_srcSize / u_outSize)); o = vec4(texelFetch(u_src, clamp(p, ivec2(0), ivec2(u_srcSize) - 1), 0).rgb, 1.0); }`;
     const wetVariants = new Map(), filteredTargets = new Map();
     let halfColor;
-    let graphOwnership, normalOwner, wetGeometry, wetContours, waterTexture, packedWater, maskOwner, glassBoundary, dryGlassGeometry, wetGlassGeometry;
+    let graphOwnership, normalOwner, wetGeometry, wetContours, waterTexture, packedWater, maskOwner, glassBoundary, dryGlassGeometry, wetGlassGeometry, dryGeometryAux;
     let portalSpriteLayer;
     const portalPrograms = new Map();
     const portalTargets = { destinations: [] }, reflectedPortalTargets = { destinations: [] };
@@ -246,7 +246,7 @@ void main(){ ivec2 p = ivec2(floor(gl_FragCoord.xy * u_srcSize / u_outSize)); o 
         transparency: new WeakMap(), afterimages: afterimagesAPI?.history(), clusters: clusterAPI?.history()
       };
     }
-    let post, simpleUnavailable = false, keyProgram, copy, spriteProgram, spriteEnvProgram, spriteLayer, spriteTable, anchors;
+    let post, simpleUnavailable = false, keyProgram, copy, spriteProgram, spriteEnvProgram, spriteEnvLiteProgram, spriteEnvLite, spriteLayer, spriteTable, anchors;
     const patternedSourceCache = new Map();
     let patternedKeyPrograms, patternedResolvePrograms;
     let staticScan = null;
@@ -276,7 +276,7 @@ void main(){ ivec2 p = ivec2(floor(gl_FragCoord.xy * u_srcSize / u_outSize)); o 
     function patternedSources(key, options) {
       let cached = patternedSourceCache.get(key);
       if (!cached) {
-        cached = pixelSources({ patternMask: options.mask, outlineFeatures: options.outlineFeatures, glassSplats: options.glassSplats, aoLook: options.aoLook, toneLook: options.toneLook, ownerInDepth: options.ownerInDepth, usePaletteLookup: options.usePaletteLookup });
+        cached = pixelSources({ patternMask: options.mask, outlineFeatures: options.outlineFeatures, glassSplats: options.glassSplats, aoLook: options.aoLook, toneLook: options.toneLook, ownerInDepth: options.ownerInDepth, usePaletteLookup: options.usePaletteLookup, glassBeam: options.glassBeam !== false, coloredResolve: false });
         if (options.usePaletteLookup) cached.POST_FS = cached.POST_FS.replace('#version 300 es', '#version 300 es\n#define INK_PALETTE_LOOKUP');
         patternedSourceCache.set(key, cached);
       }
@@ -827,6 +827,7 @@ void main(){ ivec2 p = ivec2(floor(gl_FragCoord.xy * u_srcSize / u_outSize)); o 
           } else {
             gl.clearBufferfv(gl.COLOR, 0, options.background);
             gl.clearBufferfv(gl.COLOR, 1, [1, 0, 0, 1]);
+            if (buffer.textures.length > 2 && !options.layeredGlass) gl.clearBufferfv(gl.COLOR, 2, zero);
           }
           if (options.layeredGlass && !water) {
             const at = buffer.textures.length-2;
@@ -991,18 +992,19 @@ void main(){ ivec2 p = ivec2(floor(gl_FragCoord.xy * u_srcSize / u_outSize)); o 
       gl.depthFunc(gl.LESS);
       let sprites;
       if (relighting || section) {
-        const key = [!!wet, wet?.airPockets, wet?.layered, wet?.atlas, !!env?.media, !!relighting,!!env?.lit, !!section].join('/');
+        const key = [!!wet, wet?.airPockets, wet?.layered, wet?.atlas, !!env?.media, !!env?.lit, !!relighting, !!section, !!(env?.media && env.simple)].join('/');
         if (!relitSprites.has(key)) {
           const shaders = pixelSources({
             water: !!wet, airPockets: wet?.airPockets, layered: wet?.layered, atlas: wet?.atlas,
-            environment: !!env?.media,emitterFog:!!env?.lit, relighting, cutaway:section ? cutawayAPI.glsl : undefined
+            environment: !!env?.media, environmentLite: !!(env?.media && env.simple && !env?.lit), emitterFog:!!env?.lit, relighting, cutaway:section ? cutawayAPI.glsl : undefined
           });
           relitSprites.set(key, resources.program(shaders.SPR_VS, shaders.SPR_FS));
         }
         sprites = relitSprites.get(key);
       } else sprites = wet ? (wet.sprites ??= resources.program(wet.sources.SPR_VS, wet.sources.SPR_FS)) :
-        env?.media ? (spriteEnvProgram ??= resources.program(sources.SPR_VS,
-          pixelSources({environment:true}).SPR_FS)) : spriteProgram;
+        env?.media ? (env.simple && !env.lit
+          ? (spriteEnvLiteProgram ??= resources.program(sources.SPR_VS, pixelSources({environment:true, environmentLite:true}).SPR_FS))
+          : (spriteEnvProgram ??= resources.program(sources.SPR_VS, pixelSources({environment:true}).SPR_FS))) : spriteProgram;
       gl.useProgram(sprites.p);
       sprites.set({
         u_anc: 14, u_sprTex: 12, u_dat: 0, u_depth: 2, u_idxTex: 9, u_pixTex: 10,
@@ -1531,6 +1533,7 @@ void main(){ ivec2 p = ivec2(floor(gl_FragCoord.xy * u_srcSize / u_outSize)); o 
         frame.reflectionDetail!==false,frame);
       if (water) water.u_waterWindGain = (windResponse?.water ?? 0) * Math.hypot(...flex('water'));
       const env = environment.prepare(world,frame,camera,t,width,height,reflectionCapture,plane);
+      const envLite = !!(env?.media && env.simple && !env?.lit);
       if(water?.u_waterReflectionProxyBase){
         const base=rgb(world.pal[0]??0), [ground,horizon,sky]=env?.reflectionColors??[base,base,base];
         Object.assign(water,{u_waterProxyGround:ground,u_waterProxyHorizon:horizon,u_waterProxySky:sky});
@@ -1788,7 +1791,28 @@ void main(){ ivec2 p = ivec2(floor(gl_FragCoord.xy * u_srcSize / u_outSize)); o 
           !wantsEmitters && !wantsRelight && !wantsShot && !opticalMaterials && !materialPalette && !pbr && !(meshLayers.length || brickLayers.length || decals?.length || spriteMask || spriteRows?.length || emitterFrame?.display || world.scalePreviews)) {
         mrtOwner = !(meshLayers.length || brickLayers.length || decals?.length || spriteMask || spriteRows?.length || emitterFrame?.display);
       }
-      if (mrtOwner) drawOwnership = false;
+      // Sorted patterned scenes (the Elderglen dioramas) can write the owner map into a third geometry attachment
+      // during the main splat/surface pass instead of drawing every splat and surface a second time into the owner
+      // target. The owner code is premultiplied by a 0/1 qualifier, so the standard ONE / ONE_MINUS_SRC_ALPHA blend
+      // overwrites it on solid front fragments and leaves the previous owner untouched elsewhere.
+      let ownerInAux = false;
+      if (!opaque && patterned && !raw && plane === zero && !cover && !reflectionCapture && !group && !frame.order &&
+          !glass && !sourceWater && !layeredGlass && !coverage && !filter && !vote && !liveBoundaryPass && !temporal &&
+          !dampingAllowed && !tolerance && !portableStages && !masked && !constraints && !pbr && !frameTone && !spatialMarks &&
+          !world.opticalSplats && !gaussianProfile && !proxyPlan && !cutaway && !localOrder && !engraved &&
+          frame.portal === undefined && !frame.fade && !frame.reconstruction && !world.dataMarks && !splatPaint &&
+          !trails && !rules.length && !diffuseRamps && !lastDiffuseRamps && !paintActive && !paintOnPatterns &&
+          !needsPresentationDepth && !clusters && !boundaries && !historyOwner && !scopedCleanup && !frame[graphOwner] &&
+          !hybridDepthCapture && !finiteCurves && !wantsEmitters && !wantsRelight && !wantsShot && !opticalMaterials &&
+          !materialPalette && !(brickLayers.length || decals?.length || spriteMask || spriteRows?.length || reliefMeshes.length ||
+          emitterFrame?.display || curvePlan?.count || marks || engraving || captureNormals || footprints ||
+          frame.instances !== undefined || world.scalePreviews && frame.scalePreviews !== false)) ownerInAux = true;
+      if (ownerInAux) {
+        dryGeometryAux ??= target(3);
+        if (geometry !== dryGeometryAux) { historyValid = false; geometry = dryGeometryAux; }
+        geometry.resize(rw, rh);
+      }
+      if (mrtOwner || ownerInAux) drawOwnership = false;
       const staticSplats = canStaticSplats(world, frame, opaque, patterned, null, waterScene, layeredGlass, marks, engraving, section, meshLayers, spriteRows, spriteMask, emitterFrame);
       const pointMode = opaque && mrtOwner && frame.points !== false && maxPointSize >= 64;
       orderFor(world, frame, camera, time, isNew, plan, width, height, scale, tolerance, histories, source, rainClocks, rainWind,
@@ -1841,8 +1865,8 @@ void main(){ ivec2 p = ivec2(floor(gl_FragCoord.xy * u_srcSize / u_outSize)); o 
         const aoLook = !!(world.ao && (world.ao.k ?? 0.5) > 0);
         const toneLook = !!(frameTone || grade || (raw ? false : frame.tone ?? look.tone));
         const usePaletteLookup = !!(paletteLookup && palCount >= paletteLookup.minColors);
-        lookOptions = { mask: patternMask, outlineFeatures, glassSplats, aoLook, toneLook, ownerInDepth: mrtOwner, usePaletteLookup };
-        lookKey = [patternMask, +outlineFeatures, +glassSplats, +aoLook, +toneLook, +mrtOwner, +usePaletteLookup].join('|');
+        lookOptions = { mask: patternMask, outlineFeatures, glassSplats, aoLook, toneLook, ownerInDepth: mrtOwner, usePaletteLookup, glassBeam: !!glass };
+        lookKey = [patternMask, +outlineFeatures, +glassSplats, +aoLook, +toneLook, +mrtOwner, +usePaletteLookup, +!!glass].join('|');
         if (usePaletteLookup) {
           const stable = lookupColors?.length === palCount && lookupColors.every((c, i) => c === world.pal[i]);
           if (!stable) { lookupColors = world.pal.slice(0, palCount); lookupTable = null; }
@@ -1921,7 +1945,7 @@ void main(){ ivec2 p = ivec2(floor(gl_FragCoord.xy * u_srcSize / u_outSize)); o 
         water: !!wet, airPockets: wet?.airPockets, layered: wet?.layered, atlas: wet?.atlas, portal: plane !== zero || !!cover,
         gaussianDegree: gaussianUniforms ? harmonics.degree : undefined, gaussianFilter:!!gaussianProfile, splatPaint: !!splatPaint, gaussianProxy:!!proxy, depthMeshProxy:!!depthProxy, gaussianMaterials:!!gaussianMaterial, coverageVote:!!vote, coverageFilter:!!filterBuffers?.centerMatte, surfaceOrder:!!ordering,
         instances: !!plan, contributions:coverage && !!constraints, masked, textured:constraints?.textured, layeredGlass,
-        engraving:engraved, marks:!!marks, footprints, materialStyles, ownerInDepth:mrtOwner, staticSplats, pointMode, facingColors:facing && facingAPI, environment:env?.media,emitterFog:!!env?.lit, relighting, optical:opticalMaterials, cutaway:!!section, spriteReconstruction:!!spriteMask
+        engraving:engraved, marks:!!marks, footprints, materialStyles, ownerInDepth:mrtOwner, ownerInAux, staticSplats, pointMode, facingColors:facing && facingAPI, environment:env?.media && !patterned,emitterFog:!!env?.lit, relighting, optical:opticalMaterials, cutaway:!!section, spriteReconstruction:!!spriteMask
       });
       shader.bindFilterRows = filterBuffers?.centerMatte ? filterBuffers.bindRows : undefined;
       shader.footprints=footprints;
@@ -2166,7 +2190,7 @@ void main(){ ivec2 p = ivec2(floor(gl_FragCoord.xy * u_srcSize / u_outSize)); o 
       textureUnit(2, geometry.textures[1]);
       textureUnit(5, paintOnPatterns ? paintOverlay.textures[0] : contours.textures[0]);
       textureUnit(6, paintOnPatterns ? paintOverlay.textures[1] : contours.textures[1]);
-      textureUnit(9, owner.textures[0]);
+      textureUnit(9, ownerInAux ? geometry.textures[2] : owner.textures[0]);
       const pixelOutline = look.outline === true ? {} : look.outline;
       const mat = materials?.gpu;
       const patternedUniforms = patterned ? {
@@ -2234,14 +2258,26 @@ void main(){ ivec2 p = ivec2(floor(gl_FragCoord.xy * u_srcSize / u_outSize)); o 
           16*Number(masked) + 32*Number(layeredGlass) + 64*Number(styledPattern) + 128*Number(!!constraints) +
           256*Number(!!env?.media) + 512*Number(relitPattern)+1024*Number(!!env?.lit)+2048*Number(!!facingPattern) +
           4096*Number(protectResolve) + 8192*Number(patterned) + 16384*Number(colored) +
-          32768*Number(paintOnPatterns)+65536*Number(!!markOutput);
-        if (!cache.has(mode)) cache.set(mode,program(pixelSources({
+          32768*Number(paintOnPatterns)+65536*Number(!!markOutput)+131072*Number(envLite);
+        // Keep the pattern-kind / plain-look specialization for atmosphere-enabled patterned dioramas too:
+        // without these flags the resolve shader compiles every pattern kind, stays ~54 KB and makes ANGLE/FXC
+        // spend up to a minute linking it on first load.
+        const cacheKey = mode + '|' + lookKey;
+        if (!cache.has(cacheKey)) cache.set(cacheKey, program(pixelSources({
           water:!!wet,airPockets:wet?.airPockets,layered:wet?.layered,atlas:wet?.atlas,
           paletteConstraints:!!constraints && !coverage,masked,contributions:coverage,layeredGlass,materialStyles:styledPattern, facingColors:facingPattern && facingAPI,
-          environment:!!env?.media,emitterFog:!!env?.lit,relighting:relitPattern,protectGaps:protectResolve,
-          marks:!!markOutput,patternedResolve:patterned,coloredResolve:colored,paintResolve:paintOnPatterns
+          environment:!!env?.media,environmentLite:envLite,emitterFog:!!env?.lit,relighting:relitPattern,protectGaps:protectResolve,
+          marks:!!markOutput,patternedResolve:patterned,coloredResolve:colored,paintResolve:paintOnPatterns,
+          patternMask: lookOptions?.mask ?? 0xFFFF,
+          outlineFeatures: lookOptions?.outlineFeatures ?? true,
+          glassSplats: lookOptions?.glassSplats ?? true,
+          aoLook: lookOptions?.aoLook ?? true,
+          toneLook: lookOptions?.toneLook ?? true,
+          ownerInDepth: lookOptions?.ownerInDepth ?? false,
+          usePaletteLookup: lookOptions?.usePaletteLookup ?? false,
+          glassBeam: !!glass
         }).POST_FS));
-        resolve = cache.get(mode);
+        resolve = cache.get(cacheKey);
         if (constraints && !coverage) {
           constraintSlots.bind();
           textureUnit(8,constraintRows);
