@@ -210,22 +210,24 @@ Files:
   - **Hands on hips:** `P_HIP_L`, `N_HIP_L`, `HIP_L` and `N_HIP_R`, `HIP_R` are solved with palms facing the hip
     and fingers forward-down; keep the whole hand outside the hip/sash silhouette (previous inward-rolled
     fingers sank 4-8 cm into the hip). Many Social loops use `P_HIP_L` for the left hand.
-  - **Seated / kneeling / crouched / hovering:** `sit` reuses the relaxed crouch arm fold (`N_SIT_L/R` =
-    `N_CROUCH_L/R` for Mira, `N_SITB_L/R` = `N_CROUCHB_L/R` for Bram): upper arms hang down from the shoulders,
-    elbows low at the sides, forearms/hands reach forward-DOWN over the knees (fingers dir ≈ (∓0.23..0, −0.37..
-    −0.47, +0.85..+0.93), palms tilted down-forward), fingers drooping over the knee fronts instead of sticking
-    out horizontally. This removes the raised-forearm "T-Rex" silhouette; hand contact penetration is only
-    0.9 cm (Mira) / 1.2 cm (Bram). Keep body sway amplitudes small (twist 0.5, lean 0.3, roll 0.2, arm swing
-    0.15-0.2°) so the resting hands stay planted during the loop. `kneel` = hands resting on the front of the
-    upper thighs. `crouch` = the same arm fold with lean 26 and forward torso. `hover` = arms out to the sides,
-    elbows softly bent, palms down for a levitating balance.
-  - **Crossed arms / shiver:** `arms_crossed` uses `N_XARM_L/R` (Bram `N_XARMB_L/R`): both elbows low at the
-    sides about the same height (right elbow y≈1.20, left y≈1.23), and both forearms+hands run diagonally UP
-    across the chest to the opposite shoulder (fingers dir ≈ ∓0.84, +0.53, −0.06), palms toward the chest, the
-    left hand lying over the right one (right wrist ≈(-0.15,1.20,0.25), left wrist ≈(0.155,1.285,0.30), ~5 cm
-    depth separation). This reads as a clear X-fold from front/3-4/side; a few mm of hand-on-hand overlap at the
-    crossing is acceptable, body penetration is still checked strictly. Older `N_CROSS_L/R` stays for `shiver`
-    (tight self-hug with fast roll/twist tremble + lean 6).
+  - **Seated / kneeling / crouched / hovering:** `sit` uses a symmetric relaxed hands-on-knees fold (`N_SIT_L/R`
+    for Mira, `N_SITB_L/R` for Bram; each rig's left arm is the exact anatomical mirror of its solved right arm
+    so both wrists stay smooth): upper arms hang down from the shoulders, elbows near the hips (≈±0.30, 0.73,
+    0.11), forearms slope slightly down-forward to wrists ≈(±0.26, 0.74, 0.25), fingers point forward-down
+    over the knee fronts (dir ≈ (∓0.15, −0.10, 0.98), palm ≈ (∓0.45, −0.87, −0.17) — down and slightly inward).
+    Wrist channels are limited (|wx|≤26, |wy|≤25, |wz|≤42) with the pronation carried by `elbowLy` so the hand
+    mesh does not kink at the cuff (the earlier copy of the crouch constants left Mira's left wrist twisted
+    −85° and visibly broken). Hand contact penetration is only ~1.0-1.1 cm. Keep body sway amplitudes small
+    (twist 0.5, lean 0.3, roll 0.2, arm swing 0.15-0.2°) so the resting hands stay planted during the loop.
+    `kneel` = hands on the front of the upper thighs. `crouch` = same arm fold with lean 26 / forward torso.
+    `hover` = arms out to the sides, elbows softly bent, palms down for a levitating balance.
+  - **Crossed arms / shiver:** `arms_crossed` uses `N_XARM_L/R` (Bram `N_XARMB_L/R`): both elbows draw in front
+    of the chest about ±0.17..0.20 x, y≈1.20..1.27, and the full hands swap sides horizontally across the torso
+    (left hand palm-DOWN on top at upper chest, wrist ≈(0.08,1.39,0.285), fingertips reach x≈−0.18, y≈1.36;
+    right hand palms the chest below at the belly, wrist ≈(−0.05,1.185,0.255), fingertips reach x≈+0.18,
+    y≈1.21; 6-7 cm vertical separation so the two hand meshes do not interpenetrate). From front/3-4 it reads
+    as a clear folded-arms bar across the chest with hands tucked out the opposite sides. Older
+    `N_CROSS_L/R` stays for `shiver` (tight self-hug with fast roll/twist tremble + lean 6).
   - **Social gestures:** `think` right hand sits vertically at the right cheek/jaw (palm toward the face) with
     the left hand folded under the right elbow, both elbows forward of the chest; `talk` both hands in front of
     the waist palms up-inward with elbows at the sides (small forearm wag); `listen` right hand cupped beside

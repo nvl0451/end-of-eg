@@ -952,10 +952,10 @@
 
 
   // ---- Ambient / Social rework poses (solved with small wrist angles; see character-animation.md) ----
-  const N_SIT_L = { armLx: -16.8, armLy: -32, armLz: 8.5, elbowL: -78, elbowLy: 38, elbowLz: 83, wristLx: -27.2, wristLy: -85, wristLz: -0.8 };
-  const N_SIT_R = { armRx: -23.4, armRy: 8.3, armRz: 1.2, elbowR: -43.2, elbowRy: -38, elbowRz: -54.8, wristRx: -32, wristRy: 52.3, wristRz: 48 };
-  const N_SITB_L = { armLx: -30.3, armLy: -32, armLz: -3.4, elbowL: -150, elbowLy: 38, elbowLz: 155, wristLx: -32, wristLy: -20.4, wristLz: 0.3 };
-  const N_SITB_R = { armRx: -18.4, armRy: 23.4, armRz: -11.5, elbowR: -57.2, elbowRy: -38, elbowRz: -56.8, wristRx: -32, wristRy: 79.3, wristRz: 31.7 };
+  const N_SIT_L = { armLx: -15.9, armLy: 30, armLz: 7.6, elbowL: -37.4, elbowLy: 65, elbowLz: -9.9, wristLx: -19.1, wristLy: -25, wristLz: 0.3 };
+  const N_SIT_R = { armRx: -15.9, armRy: -30, armRz: -7.6, elbowR: -37.4, elbowRy: -65, elbowRz: 9.9, wristRx: -19.1, wristRy: 25, wristRz: -0.3 };
+  const N_SITB_L = { armLx: -18.6, armLy: 30, armLz: 12, elbowL: -45.5, elbowLy: 65, elbowLz: -9.9, wristLx: -21.4, wristLy: -25, wristLz: 2.6 };
+  const N_SITB_R = { armRx: -18.6, armRy: -30, armRz: -12, elbowR: -45.5, elbowRy: -65, elbowRz: 9.9, wristRx: -21.4, wristRy: 25, wristRz: -2.6 };
   const N_KNEEL_L = { armLx: -6.1, armLy: 21.7, armLz: -16.8, elbowL: -38.6, elbowLy: 32.2, elbowLz: 73.3, wristLx: -32, wristLy: -28.4, wristLz: 4.2 };
   const N_KNEEL_R = { armRx: -30.2, armRy: -22.6, armRz: -11.2, elbowR: 5, elbowRy: 36, elbowRz: -9.1, wristRx: 32, wristRy: 57.9, wristRz: -46.7 };
   const N_KNEELB_L = { armLx: -24.6, armLy: 29.8, armLz: 8.9, elbowL: -7.9, elbowLy: 31.4, elbowLz: 47.1, wristLx: -32, wristLy: 12.5, wristLz: -7.6 };
@@ -968,10 +968,10 @@
   const N_HOVER_R = { armRx: 14.8, armRy: -1.8, armRz: 23, elbowR: -35.5, elbowRy: -2.5, elbowRz: -20.5, wristRx: -3.6, wristRy: 43, wristRz: 58 };
   const N_HIP_L = { armLx: 18.4, armLy: -4.8, armLz: -13.8, elbowL: -115.9, elbowLy: 52.5, elbowLz: 131.9, wristLx: 0, wristLy: 20.9, wristLz: -58 };
   const N_HIP_R = { armRx: 29.1, armRy: -21.1, armRz: 19.1, elbowR: -40.6, elbowRy: -8.6, elbowRz: -81, wristRx: 9.9, wristRy: 49.7, wristRz: 58 };
-  const N_XARM_L = { armLx: -43.4, armLy: 1, armLz: 10.3, elbowL: -56.5, elbowLy: 29.4, elbowLz: 83.3, wristLx: 8.4, wristLy: 14, wristLz: 25.2 };
-  const N_XARM_R = { armRx: -34.8, armRy: -16.2, armRz: -9.7, elbowR: -40.4, elbowRy: -20.7, elbowRz: -74.7, wristRx: 26.4, wristRy: 2.1, wristRz: -25 };
-  const N_XARMB_L = { armLx: -44.5, armLy: 0.4, armLz: 16, elbowL: -56.1, elbowLy: 30.5, elbowLz: 79.7, wristLx: 6.1, wristLy: 12.5, wristLz: 21.5 };
-  const N_XARMB_R = { armRx: -31.9, armRy: -13.4, armRz: -17.1, elbowR: -46.8, elbowRy: -18.4, elbowRz: -63.8, wristRx: 16.1, wristRy: 3.9, wristRz: -32.7 };
+  const N_XARM_L = { armLx: -42.5, armLy: -28.4, armLz: 28.5, elbowL: -134.4, elbowLy: 37.8, elbowLz: 146.2, wristLx: -24, wristLy: -7, wristLz: 48 };
+  const N_XARM_R = { armRx: -48.1, armRy: -11.6, armRz: -28.7, elbowR: 10, elbowRy: -27.2, elbowRz: -49, wristRx: 29.3, wristRy: 17.5, wristRz: -13.7 };
+  const N_XARMB_L = { armLx: -53.8, armLy: -2.4, armLz: 32.4, elbowL: -142.3, elbowLy: 50, elbowLz: 128, wristLx: -32, wristLy: -6.3, wristLz: 45.6 };
+  const N_XARMB_R = { armRx: -48.1, armRy: -11.6, armRz: -28.7, elbowR: 10, elbowRy: -27.2, elbowRz: -49, wristRx: 29.3, wristRy: 17.5, wristRz: -13.7 };
   const N_CROSS_L = { armLx: -41.4, armLy: 2.9, armLz: -6.9, elbowL: -40.3, elbowLy: -0.3, elbowLz: 101.6, wristLx: -9.7, wristLy: -18.6, wristLz: 23.1 };
   const N_CROSS_R = { armRx: -34.2, armRy: 0.4, armRz: 3.9, elbowR: -56.9, elbowRy: -22.1, elbowRz: -91.5, wristRx: -4, wristRy: -0.5, wristRz: -35.5 };
   const N_THINK_R = { armRx: -60.5, armRy: 39.7, armRz: -26.5, elbowR: 6.5, elbowRy: -28.5, elbowRz: -142.6, wristRx: 11.4, wristRy: 70, wristRz: 37.5 };
