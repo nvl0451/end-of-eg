@@ -227,7 +227,8 @@ function barWidth(v, min, max) { return Math.max(0, Math.min(100, ((Number(v) ||
 /* ---------- HUD / view rendering ---------- */
 function renderHud(view) {
   const v = view || S.view; if (!v) return;
-  const bits = [`Turn ${v.turn} / ${v.maxTurns}`, `Chapter ${v.chapter}`];
+  const narrow = !!(window.matchMedia && window.matchMedia('(max-width: 820px)').matches);
+  const bits = [`Turn ${v.turn}${narrow ? '/' : ' / '}${v.maxTurns}`, `${narrow ? 'Ch.' : 'Chapter'} ${v.chapter}`];
   if (v.atmosphereText) bits.push(v.atmosphereText);
   $('turn-line').textContent = bits.join('  ·  ');
   $('scene-loc').textContent = locName(v.player && v.player.location);
@@ -240,6 +241,7 @@ function renderHud(view) {
 function setLogOpen(open, silent) {
   const next = !!open, changed = UI.logOpen !== next;
   UI.logOpen = next; const p = $('log-panel'); if (!p) return; p.classList.toggle('hidden', !next); if (next) $('feed').scrollTop = $('feed').scrollHeight;
+  const sl = $('speech-layer'); if (sl) sl.style.visibility = next ? 'hidden' : '';
   if (changed && !silent && S.view) sfx(next ? 'log_open' : 'log_close');
 }
 function addLog(html) {
@@ -598,7 +600,7 @@ function renderBag() {
   if (!UI.bag.sel || !entries.some(e => e.key === UI.bag.sel)) UI.bag.sel = entries.length ? entries[0].key : null;
   const sel = entries.find(e => e.key === UI.bag.sel) || null;
   const nItems = entries.filter(e => e.kind === 'item').length, nEv = entries.filter(e => e.kind === 'evidence').length;
-  $('bag-sub').textContent = `${entries.length}/${SLOTS} SLOTS · ${nItems} ITEMS · ${nEv} EVIDENCE`;
+  $('bag-sub').textContent = `${entries.length}/${SLOTS} · ${nItems} ITEM${nItems === 1 ? '' : 'S'} · ${nEv} EVIDENCE`;
   const pockets = [];
   for (let i = 0; i < SLOTS; i++) {
     const e = entries[i];
@@ -615,7 +617,13 @@ function renderBag() {
       <div class="pk-cap pk-cap2"><span>ON YOUR PERSON</span><span>4 SLOTS</span></div>
       <div class="pk-worn">${worn}</div>
     </div>${note}`;
-  for (const btn of $('bag-body').querySelectorAll('[data-bagkey]')) btn.addEventListener('click', () => { sfx('pick'); UI.bag.sel = btn.dataset.bagkey; renderBag(); });
+  for (const btn of $('bag-body').querySelectorAll('[data-bagkey]')) btn.addEventListener('click', () => {
+    sfx('pick'); UI.bag.sel = btn.dataset.bagkey; renderBag();
+    if (window.matchMedia && window.matchMedia('(max-width: 820px)').matches) {
+      const card = $('bag-body') && $('bag-body').querySelector('.pk-card');
+      if (card && card.scrollIntoView) card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  });
   const useBtn = $('bag-body').querySelector('[data-bag-use]');
   if (useBtn) useBtn.addEventListener('click', () => { const name = useBtn.dataset.bagUse; sfx('confirm'); closeBag(true); const inp = $('action-input'); if (inp && !inp.disabled) { inp.value = 'Use ' + name; inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); } });
   const clueBtn = $('bag-body').querySelector('[data-bag-clue]');
@@ -811,9 +819,14 @@ function updateSpeechLayer() {
     if (hit) {
       const hx = hit.topX, hy = hit.topY - 4, rx = hit.rx, fy = hit.footY;
       for (let k = 0; k < 5; k++) push(hx - w / 2, hy - gap - h - k * (h + 6), 0.35 + k * 0.45);
-      for (let k = -2; k <= 2; k++) push(hx + rx + gap, hy - h / 2 + k * (h + 6), 0.9 + Math.abs(k) * 0.3);
-      for (let k = -2; k <= 2; k++) push(hx - rx - gap - w, hy - h / 2 + k * (h + 6), 0.95 + Math.abs(k) * 0.3);
-      for (let k = 0; k < 3; k++) push(hx - w / 2, fy + 10 + k * (h + 6), 1.5 + k * 0.45);
+      for (let k = -5; k <= 5; k++) push(hx + rx + gap, hy - h / 2 + k * (h + 6), 0.9 + Math.abs(k) * 0.25);
+      for (let k = -5; k <= 5; k++) push(hx - rx - gap - w, hy - h / 2 + k * (h + 6), 0.95 + Math.abs(k) * 0.25);
+      for (let k = -3; k <= 6; k++) push(hx - w / 2, hy - h / 2 + k * (h + 6), 0.85 + Math.abs(k) * 0.3);
+      for (let k = 0; k < 4; k++) push(hx - w / 2, fy + 10 + k * (h + 6), 1.5 + k * 0.45);
+      for (let k = -2; k <= 3; k++) {
+        push(hx - rx - gap - w, hy - gap - h - k * (h + 6), 1.25 + Math.abs(k) * 0.25);
+        push(hx + rx + gap, hy - gap - h - k * (h + 6), 1.25 + Math.abs(k) * 0.25);
+      }
     } else {
       // unanchored lines (other locations / CSS backdrop) stack quietly along the left edge
       while (cands.length < 12) { push(26, 118 + freeSlot * (h + 8), 0.2 + freeSlot * 0.05); freeSlot++; }
@@ -833,7 +846,7 @@ function updateSpeechLayer() {
         else tail = 'y' + Math.round(Math.max(16, Math.min(h - 16, (hit.topY - 4) - ct)));
         var extra = shift * 0.8;
       } else { side = 'none'; tail = ''; var extra = Math.abs(cl - c.left) * 2; }
-      const score = overlap * 5 + anchorPenalty + extra + c.pref * 12;
+      const score = overlap * 30 + anchorPenalty + extra + c.pref * 12;
       if (score < bestScore) { bestScore = score; best = { left: cl, top: ct, side, tail }; }
     }
     obstacles.push({ left: best.left, top: best.top, width: w, height: h });
@@ -850,13 +863,25 @@ function updateSpeechLayer() {
 }
 
 /* ---------- hotspot projection (tavern diorama) ---------- */
+// The 16:9 WebGL buffer is drawn with CSS object-fit: cover, so map NDC through the visible drawn rect.
+function sceneViewRect() {
+  const vw = window.innerWidth || 1280, vh = window.innerHeight || 720;
+  const gl = document.querySelector('#eg-tavern-rig .eg-tav-gl');
+  const r = gl && gl.getBoundingClientRect ? gl.getBoundingClientRect() : null;
+  const baseAspect = gl && gl.width > 0 && gl.height > 0 ? gl.width / gl.height : 16 / 9;
+  if (!r || !(r.width > 4 && r.height > 4)) return { left: 0, top: 0, width: vw, height: vh, aspect: baseAspect };
+  let dw, dh;
+  if (r.width / r.height > baseAspect) { dh = r.height; dw = dh * baseAspect; }
+  else { dw = r.width; dh = dw / baseAspect; }
+  return { left: r.left + (r.width - dw) / 2, top: r.top + (r.height - dh) / 2, width: dw, height: dh, aspect: baseAspect };
+}
 function stageHotspots() {
   const T = stageApi(); if (!T || !stageActive()) return [];
   let world = null, view = null;
   try { world = T.world && T.world(); view = T.renderCam && T.renderCam(); } catch (e) { return []; }
   if (!world || !view || typeof world.getHotspots !== 'function') return [];
   const list = world.getHotspots(); if (!Array.isArray(list) || !list.length) return [];
-  const vw = window.innerWidth || 1280, vh = window.innerHeight || 720, aspect = 1280 / 720;
+  const map = sceneViewRect(), aspect = map.aspect || (1280 / 720);
   const fov = (world.cam && world.cam.fov) || (56 * Math.PI / 180);
   const sy = Math.sin(view.yaw), cy = Math.cos(view.yaw), sp = Math.sin(view.pitch), cp = Math.cos(view.pitch);
   const bx = cp * sy, by = sp, bz = cp * cy;
@@ -868,7 +893,7 @@ function stageHotspots() {
     const fwd = -(rx * bx + ry * by + rz * bz); if (!(fwd > 0.08)) return null;
     const xc = rx * cy - rz * sy, yc = -rx * sp * sy + ry * cp - rz * sp * cy;
     const nx = xc / (fwd * tan * aspect), ny = yc / (fwd * tan);
-    return { x: (nx * 0.5 + 0.5) * vw, y: (0.5 - ny * 0.5) * vh, depth: fwd, scale: vh / (2 * fwd * tan), inside: Math.abs(nx) <= 1.06 && Math.abs(ny) <= 1.08 };
+    return { x: map.left + (nx * 0.5 + 0.5) * map.width, y: map.top + (0.5 - ny * 0.5) * map.height, depth: fwd, scale: map.height / (2 * fwd * tan), inside: Math.abs(nx) <= 1.06 && Math.abs(ny) <= 1.08 };
   };
   const out = [];
   for (const h of list) {

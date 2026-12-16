@@ -532,6 +532,92 @@ cast_spell/faint/mark/tense/wave/salute/stir + exact-time `shot_one` frames; `no
 `v2-cast-audit` 82 actions bad:0; live server `cast.js` byte length matches disk. Hot prop/arm-helper scripts in
 `Temp/opencode/`: `armlib.mjs`, `s_*.mjs`, `patch_consts.mjs`, `clip_phase.mjs`, `v2batch.mjs`, `genjobs.mjs`.
 
+### Mobile / touch UI pass (v2 stage, Animation Lab, overlay UI)
+
+The v2 UI was unusable on phones: the Lab was a fixed 372px-tall side slab that covered the whole portrait
+viewport, the WebGL 16:9 buffer was CSS-stretched to the portrait window (tall distorted room), inputs used
+12-13px fonts (iOS auto-zoom), buttons were below 36px touch targets, the log drawer was translucent over speech
+bubbles, and pinned character cards were fixed 304px desktop popovers clipped off small screens.
+
+**Files:** `public/index.html` (viewport-fit=cover, theme-color, short "Bag" label span),
+`public/scene/tavern-stage.css` (Lab layout + canvas `object-fit: cover`),
+`public/scene/tavern-stage.js` (responsive lab/game home cameras + pinch zoom),
+`public/app.js` (cover-aware hotspot projection, speech solver, log/speech isolation, bag mobile auto-scroll,
+compact HUD text, viewport helper), `public/style.css` (mobile/tablet/landscape overlay UI layer).
+
+**WebGL presentation**
+- Both `.eg-tav-gl` and `.eg-tav-fx` use `object-fit: cover; object-position: 50% 50%` (keeps the 16:9 buffer
+  undistorted in any viewport; FX overlay shares the same crop as the lit scene).
+- `app.js sceneViewRect()` maps projection NDC through the *drawn* cover rectangle (uses canvas rect + buffer
+  aspect), and `stageHotspots()` uses it so character taps, tooltips, and speech bubbles align with the
+  undistorted scene at every aspect. Old projection assumed the canvas was stretched to `innerWidth/innerHeight`.
+- Lab portrait camera (`labHomeCam`): `matchMedia('(max-width: 820px) and (orientation: portrait)')` -> Tavern
+  `target [0.05, 1.05, 1.35] dist 4.3`, studio `target [0.05, 1.02, 1.05] dist 4.0`; desktop keeps
+  `LAB_HOME` (dist 5.9) and studio dist 5.2.
+- Game portrait camera (`gameHomeCam`): frames Mira & Bram at the bar (`target [3.55, 1.25, -1.6] dist 6.4`,
+  yaw -0.1) so the pair sit above the command deck; landscape phone (`orientation: landscape`, max-height
+  560px, max-width 960px) uses `target [3.55, 1.02, -1.6] dist 6.5`; desktop keeps the world camera.
+  A `matchMedia` change listener resets the appropriate camera on rotation/layout change.
+- `bindPointerEvents()` now tracks a pointer Map: one finger orbits as before, two fingers pinch-zoom through
+  `S.cam.dist` (clamped to `homeDist * 0.55..1.65`); wheel zoom uses the same limits. Verified with synthetic
+  touch events: one-finger drag changed yaw (`0.030 -> -0.201`), pinch-out changed dist (`4.30 -> 2.37`).
+
+**Animation Lab layout**
+- Desktop (>900px) unchanged: fixed 372px right panel, title/status top bar.
+- `<=900px` (landscape phones / narrow windows): right panel 320px, top bar right 326px, stage mount
+  `right: 320px` so the 3D canvas centers in the visible left stage; kicker/status hidden; touch targets
+  (actions/FX/segments/mini buttons) 34-38px; segmented controls wrap-friendly.
+- Portrait phones/tablets (`<=820px portrait`): `#tavern-lab` is a flex column: compact 48px top bar
+  (`Mira & Bram`, Reset camera, Back), stage mount `order:1` with
+  `height: clamp(210px, 39dvh, 380px)` and `position: relative`, then the scrollable panel `order:2`
+  (`position: relative; flex:1 1 auto; min-height:0; overscroll-behavior: contain`). The stage stays pinned
+  above while controls scroll; panel scrolls independently (460px visible at 390x844, 1903px content).
+  Action buttons 38px min-height, 13px; FX/segments/mini 36-38px. Start-screen Lab button hides the
+  `· no LLM needed · F2 in game` suffix on <=820px (`eg-lab-f2`).
+- Loading poster/caption and `.eg-tav-notice` fit inside the shorter stage band.
+
+**Whole-app mobile layout (`style.css` mobile/tablet/landscape layers)**
+- `<=820px` portrait/general phones: start screen compact (title clamp, 44px inputs at 16px font to prevent
+  iOS zoom, 22px checkbox, 46-48px buttons, safe-area bottom); `@media (max-width:820px) and
+  (max-height:800px) and (orientation:portrait)` hides the second blurb paragraph and shrinks gaps/heights so
+  the Lab entry stays above the fold on 360x740 (form scrollHeight = viewport 740).
+- Game HUD (`<=820px`): single-row 64px top bar (brand + compact `Turn 1/50 · Ch. 1` line + icon "Bag" label
+  via `.lbl-short`), scene label below top bar (`top: calc(68px + safe-area)`), full-width bottom command deck
+  with dark gradient, full-width narration card (max 18dvh), horizontally scrollable quick-action chips
+  (`overflow-x:auto`, 36px), 44px 16px-font input, 42px Act button; speech bubbles narrower (max 210px).
+- Touch targets: `.icon-close` 40px, `.pixel-x` 40px (36px at <=380), `.tip-x` 36px, bag action buttons 44px,
+  `touch-action: manipulation` on all buttons/chips.
+- Pinned character card on `<=820px`: becomes a bottom sheet (`left/right 10px + safe area`, `bottom:
+  safe-area`, `top:auto`, width auto, max-height 68dvh + overflow-y auto, arrow + Esc hint hidden).
+  Landscape phones also get bottom sheet (width min(360px, 100vw-20px), max-height 86dvh).
+- Notification layer moves below top bar and spans width minus 20px; toasts center above command deck.
+- Log drawer: full-width on phones, opaque (0.975) background, 40px close; `setLogOpen()` sets
+  `#speech-layer.style.visibility = hidden` while open so speech bubbles cannot show through the drawer
+  (fixes ghost bubbles visible over the log screenshot).
+- Speech solver (`updateSpeechLayer`): overlap weight increased 5 -> 30, more vertical/horizontal candidate
+  slots (±5/±3 rows, above/below anchor); verified no bubble-bubble overlap at 390x844, 360x740, 844x390
+  and desktop.
+- Journal/Bag overlays: phones use stretched full-height sheets with one-row headers (kicker hidden for bag,
+  compact `.tome-sub` = `1/24 · 1 ITEM · 0 EVIDENCE`, wrapped text ellipsized); bag grid 4 cols on phones,
+  item click auto-scrolls `.pk-card` detail into view on <=820px; `<=380px` hides bag summary, shrinks title/
+  crest/close so header never overlaps. Tablet portrait (640-820px) restores two-page journal and two-column
+  bag master-detail (6-col grid, 4-col worn) so cells are not giant. Landscape phone (`orientation:landscape`,
+  max-height 560px) uses compact HUD + linear quick actions, two-page journal, two-column bag 6-col grid,
+  compact modal/chapter/ending sheets. Dossier modal, chapter sheet, ending screen all fit and scroll
+  (ending 390px wide, scrollHeight 1063 over 844 viewport, no horizontal overflow).
+
+**Verification (this pass)**
+- `mobile_interact.mjs` (390x844, real touch via CDP): 23/23 passed - start fits, inputs 16px, lab
+  stage/panel bounds + scrollable, touch orbit, pinch zoom, actor/action selection (`bram` -> `sneak` UI/scene
+  state), isolated black toggle, close lab, game topbar 64px single-row, scene label clears, input 16px,
+  character tap pins bottom-sheet card inside viewport, full dossier modal fits, two speech bubbles don't
+  overlap/stay on screen, log hides speech layer, closing log restores it, bag item tap reveals detail card
+  (scrollTop 245), chapter sheet fits; console errors: none.
+- Visual single screenshots checked: 320x568, 360x740, 390x844, 768x1024, 844x390 landscape, 1280x800 desktop
+  for start, Lab Tavern/Isolated black/scrolled panel, game scene/speech/log/journal/bag/tip/modal/chapter/
+  ending/notification. Screenshot scripts in `Temp/opencode/`: `mobile_shots.mjs`, `mobile_states.mjs`,
+  `mobile_interact.mjs`, `mobile_extra.mjs`, `probe_ui.mjs`.
+
 ### Director VisualState / cue bridge (no rebake)
 `applyVisual(visual, cues)` maps declarative kernel state onto runtime-only effects:
 - `visual.lighting.{ambient,sources.{hearth,lamps,moon},flicker}` -> eased FX targets, CSS brightness/sat

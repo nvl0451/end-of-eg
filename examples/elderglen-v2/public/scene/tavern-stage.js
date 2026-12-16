@@ -172,13 +172,24 @@ function createDom() {
     if (e.key === 'Escape' && S.lab.active) { e.preventDefault(); e.stopPropagation(); closeLab(); return; }
     if (e.key === 'F2' && !S.lab.active) { e.preventDefault(); e.stopPropagation(); openLab(); }
   }, true);
+  try {
+    const mq = window.matchMedia('(max-width: 820px) and (orientation: portrait)');
+    const mql = window.matchMedia('(orientation: landscape) and (max-height: 560px) and (max-width: 960px)');
+    const onLayout = () => {
+      if (!S.cam) return;
+      if (S.lab.active) setCameraHome(labHomeCam());
+      else if (S.game.active && S.game.tavern) setCameraHome(gameHomeCam());
+    };
+    if (mq.addEventListener) mq.addEventListener('change', onLayout); else if (mq.addListener) mq.addListener(onLayout);
+    if (mql.addEventListener) mql.addEventListener('change', onLayout); else if (mql.addListener) mql.addListener(onLayout);
+  } catch { /* ignore */ }
 }
 
 function installLabButtons() {
   const addStart = () => {
     if ($('tavern-lab-open')) return;
     const btn = document.createElement('button'); btn.type = 'button'; btn.id = 'tavern-lab-open'; btn.className = 'eg-lab-open-btn';
-    btn.innerHTML = `<span><b>The Gilded Ram · Animation Lab</b><span class="sub">Mira &amp; Bram · every action · Director FX · no LLM needed · F2 in game</span></span><span class="eg-lab-open-arrow">→</span>`;
+    btn.innerHTML = `<span><b>The Gilded Ram · Animation Lab</b><span class="sub">Mira &amp; Bram · every action · Director FX<span class="eg-lab-f2"> · no LLM needed · F2 in game</span></span></span><span class="eg-lab-open-arrow">→</span>`;
     btn.addEventListener('click', e => { e.preventDefault(); openLab(); });
     const actions = document.querySelector('#start-form .start-actions') || $('start-form');
     if (actions) { const list = $('resume-list'); if (list && list.parentElement === actions) actions.insertBefore(btn, list); else actions.appendChild(btn); }
@@ -197,6 +208,14 @@ function installLabButtons() {
 function cloneCam(c) { return c ? { target: [...c.target], dist: c.dist, yaw: c.yaw, pitch: c.pitch } : null; }
 function gameHomeCam() {
   const c = S.world && S.world.cam;
+  if (labPortraitLayout()) {
+    // Portrait phone: frame Mira & Bram at the bar in the middle band between the HUD and the command deck.
+    return { target: [3.55, 1.25, -1.6], dist: 6.4, yaw: -0.1, pitch: 0.08 };
+  }
+  if (gameLandscapeLayout()) {
+    // Landscape phone: keep the pair above the compact command deck.
+    return { target: [3.55, 1.02, -1.6], dist: 6.5, yaw: -0.1, pitch: 0.08 };
+  }
   return c ? { target: [...c.target], dist: c.dist, yaw: c.yaw, pitch: c.pitch } : { target: [-0.05, 1.82, -1.85], dist: 6.9, yaw: -0.2, pitch: 0.09 };
 }
 // In-game tavern guard rails: keep the eye in front of the open side, inside the walls and under the roof beams.
@@ -217,7 +236,19 @@ function clampGameCam(cam) {
   cam.pitch = clamp(Number(cam.pitch) || 0, pMin, pMax);
   return cam;
 }
-function labHomeCam() { return cloneCam(S.isolated ? { target: [0, 1.05, 1.25], dist: 5.2, yaw: 0.04, pitch: 0.07 } : LAB_HOME); }
+function labPortraitLayout() {
+  try { return window.matchMedia('(max-width: 820px) and (orientation: portrait)').matches; } catch { return false; }
+}
+function gameLandscapeLayout() {
+  try { return window.matchMedia('(orientation: landscape) and (max-height: 560px) and (max-width: 960px)').matches; } catch { return false; }
+}
+function labHomeCam() {
+  if (labPortraitLayout()) {
+    // Bottom-sheet layout: the stage is a wide band at the top, so sit closer and keep both actors in the cropped frame.
+    return cloneCam(S.isolated ? { target: [0.05, 1.02, 1.05], dist: 4.0, yaw: 0.03, pitch: 0.04 } : { target: [0.05, 1.05, 1.35], dist: 4.3, yaw: 0.03, pitch: 0.06 });
+  }
+  return cloneCam(S.isolated ? { target: [0, 1.05, 1.25], dist: 5.2, yaw: 0.04, pitch: 0.07 } : LAB_HOME);
+}
 function activeHome() { return S.lab.active ? labHomeCam() : gameHomeCam(); }
 
 function setCameraHome(cam) {
@@ -250,18 +281,42 @@ function focusCamera(name, dur = 0.85, hold = 0) {
   S.focusReturnAt = hold > 0 ? S.t + hold : 0;
 }
 function bindPointerEvents(rig) {
+  const pointers = new Map();
   let drag = null;
+  let pinch = null;
   const frame = rig.querySelector('.eg-tav-frame');
   const gl = rig.querySelector('.eg-tav-gl');
+  const zoomLimits = () => { const homeDist = S.home ? S.home.dist : 6.9; return [homeDist * 0.55, homeDist * 1.65]; };
   const down = e => {
-    if (e.button !== undefined && e.button !== 0) return;
-    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, yaw: S.cam ? S.cam.yaw : 0, pitch: S.cam ? S.cam.pitch : 0 };
-    S.drag = drag; S.camAnim = null; S.focusReturnAt = 0; gl.classList.add('dragging');
+    if (e.pointerType !== 'touch' && e.button !== undefined && e.button !== 0) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     try { gl.setPointerCapture(e.pointerId); } catch { /* ignore */ }
     if (S.lab.active) e.preventDefault();
+    if (pointers.size === 2 && S.cam) {
+      const pts = [...pointers.values()];
+      pinch = { gap: Math.max(20, Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y)), dist: S.cam.dist };
+      drag = null; S.drag = null; gl.classList.remove('dragging');
+      S.camAnim = null; S.focusReturnAt = 0;
+      return;
+    }
+    if (pointers.size === 1) {
+      pinch = null;
+      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, yaw: S.cam ? S.cam.yaw : 0, pitch: S.cam ? S.cam.pitch : 0 };
+      S.drag = drag; S.camAnim = null; S.focusReturnAt = 0; gl.classList.add('dragging');
+    }
   };
   const move = e => {
-    if (!drag || !S.cam) return;
+    const p = pointers.get(e.pointerId); if (!p) return;
+    p.x = e.clientX; p.y = e.clientY;
+    if (pinch && pointers.size >= 2 && S.cam) {
+      const pts = [...pointers.values()];
+      const gap = Math.max(20, Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y));
+      const [lo, hi] = zoomLimits();
+      S.cam.dist = clamp(pinch.dist * pinch.gap / gap, lo, hi);
+      clampGameCam(S.cam);
+      return;
+    }
+    if (!drag || !S.cam || e.pointerId !== drag.id) return;
     const dx = (e.clientX - drag.x) / Math.max(160, frame.clientWidth || 640);
     const dy = (e.clientY - drag.y) / Math.max(120, frame.clientHeight || 360);
     drag.x = e.clientX; drag.y = e.clientY;
@@ -276,9 +331,16 @@ function bindPointerEvents(rig) {
     }
   };
   const up = e => {
-    if (!drag) return;
-    drag = null; S.drag = null; gl.classList.remove('dragging');
+    pointers.delete(e.pointerId);
     try { if (gl.hasPointerCapture && e.pointerId !== undefined && gl.hasPointerCapture(e.pointerId)) gl.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
+    if (pointers.size < 2) pinch = null;
+    if (pointers.size === 1 && S.cam) {
+      const [id, p] = [...pointers.entries()][0];
+      drag = { id, x: p.x, y: p.y, yaw: S.cam.yaw, pitch: S.cam.pitch };
+      S.drag = drag; gl.classList.add('dragging');
+    } else if (pointers.size === 0) {
+      drag = null; S.drag = null; gl.classList.remove('dragging');
+    }
   };
   gl.addEventListener('pointerdown', down);
   gl.addEventListener('pointermove', move);
@@ -289,8 +351,8 @@ function bindPointerEvents(rig) {
     if (!S.cam) return;
     e.preventDefault();
     S.camAnim = null;
-    const homeDist = S.home ? S.home.dist : 6.9;
-    S.cam.dist = clamp(S.cam.dist * Math.exp(e.deltaY * 0.0011), homeDist * 0.55, homeDist * 1.65);
+    const [lo, hi] = zoomLimits();
+    S.cam.dist = clamp(S.cam.dist * Math.exp(e.deltaY * 0.0011), lo, hi);
     clampGameCam(S.cam);
   }, { passive: false });
 }
