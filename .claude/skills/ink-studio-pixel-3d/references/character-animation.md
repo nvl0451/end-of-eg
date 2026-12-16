@@ -151,15 +151,17 @@ Files:
   cross-section into spikes. Splat-sculpted characters mirror the same bones with tags
   `armL/foreL/handL`, `armR/foreR/handR`, `legL/shinL`, `legR/shinR`; splat characters fold `lean/twist/roll`
   into root rotation.
-- **Wrist frames and the palm normal:** each hand gets an orthonormal rest frame `handFrame(wrist, grip)`
-  with canonical **+Y = wrist -> fingers**, **+Z = projected world forward = BACK of the hand in the A-pose**,
-  **+X = Y x Z**. The mesh's **actual palm faces -localZ** (in the rest A-pose the palms face medially toward
-  the thighs, not forward). Wrist channels are conjugated `H * eulerDeg(wx,wy,wz) * H^T` (`handFrame`,
-  `wristRot`, `matToEuler`): `wristRx` flexes/extends in the sagittal palm plane, `wristRz` side-bends, and
-  `wristRy` is forearm pronation/supination. **Keep wrist angles small** (roughly |x| ≤ 45°, |y| ≤ 45°,
-  |z| ≤ 45°); solve arm poses with FK so the fist reaches the target and the hand axes already point the right
-  way, then use one small wrist axis for polish. The clap/plead poses below need only up to ~21° on the wrist
-  (the earlier versions wrongly used ~168° wrist twist, which was the source of the mangled hands).
+- **Wrist frames and the palm normal (verified against the mesh):** each hand gets an orthonormal rest frame
+  `handFrame(wrist, grip)` with **+Y = wrist -> fingers**, **+Z = across the palm, forward-tilted toward the thumb
+  side**, **+X = Y x Z = the palm-plane normal** (the hand mesh is a flat slab whose smallest-variance eigenvector
+  is local X). The **anatomical palm outward normal is `+localX` on the LEFT hand (bone 5) and `-localX` on the
+  RIGHT hand (bone 8)** — the sides mirror, so the earlier `-localZ` note was a mislabel that produced palm-out
+  "jazz hands" and twisted fingers. Wrist channels are conjugated `H * eulerDeg(wx,wy,wz) * H^T` (`handFrame`,
+  `wristRot`, `matToEuler`): `wristX` bends the hand sideways in the palm plane, `wristZ` flexes/extends toward
+  the palm / back of hand, `wristY` twists around the finger axis (forearm pronation/supination). Solve arm
+  poses with FK (`fk2.mjs` + `solve5.mjs`) so grip position, finger direction, palm normal and elbow target are
+  already right with modest wrist angles (bounds used: |wx|<=32, |wz|<=48, |wy|<=75..85 only when pronation is
+  unavoidable); avoid hand twists >90 or wrist values pinned at bounds for whole actions.
 - **Ink pivots** (`G.INK_RIGS`): waist `(0,1.05,0)`, shoulders `(±0.275..0.28, 1.50, 0.02)`, elbows
   `(±0.527..0.545, 1.245, 0)`, wrists at the narrow wrist crease `(±0.630..0.632, 1.146..1.148, 0.012)`
   (positive X = left), grips `(±0.742..0.752, 1.022..1.032, 0.046..0.048)`, hips `(±0.105..0.115, 1.0, 0)`,
@@ -178,36 +180,75 @@ Files:
   `REST_POSE` fallback; `SEQ(t, [[time, pose], ...])` is the smooth keyframe sequencer used by one-shot
   actions (keys end at `REST_POSE` so the action returns to rest); `POSEMIX(REST_POSE, pose, e)` is used for
   envelope-driven one-shots. Tuned arm sets are stored as `P_*` constants next to the library. Key values:
-  - **sit**: thighs forward -86 / knees 84, bob -0.42, hands flat on thighs `armLx:-8, armLz:20, elbowL:-72,
-    elbowLz:40, wristL:0,116,-12` (+ mirrored right) — palms down on the lap.
-  - **think** / **talk** / **cry** / **taunt** keep the earlier clean values (think: right chin hand
-    `armRx:-71.3, armRz:-49.8, elbowR:-79.8, elbowRz:-84.3`, left supports the right elbow
-    `armLx:-20.7, armLz:20.5, elbowL:-42.3, elbowLz:91.3`; talk: right explaining gesture
-    `armRx:-30.2, armRz:-15.3, elbowR:-69.9, elbowRz:-60.9` + left lower; cry: hands in front of eyes
-    `armLx:-134.5, armLz:0.7, elbowL:-44.7, elbowLz:94.3`, `armRx:-120.8, armRz:-12.6, elbowR:-62.1,
-    elbowRz:-83.7`; taunt double clean beckon).
-  - **listen**: right hand cupped up beside/behind the ear, open palm forward: `armRx:-6.2, armRy:16.5,
-    armRz:108.1, elbowR:-175, elbowRy:13, elbowRz:-44.7, wristR:12.5,-1.5,45` + `P_HIP_L`, lean 5,
-    headY -14, headZ 8 (slight sway).
-  - **wave**: `armRx:-52, armRy:-2, armRz:23.6, elbowR:-125.9, elbowRy:-1, elbowRz:-40.1,
-    wristR:-2.8,0.5,-7.1`; envelope holds it up and adds small arm/elbow bounce and ±9° wristRz wave.
-  - **salute**: flat hand at the brow `armRx:-156.3, armRy:-1.9, armRz:23.4, elbowR:15, elbowRy:4.3,
-    elbowRz:-109.8, wristR:-7.9,-10.8,-4.6` + `P_HIP_L`.
-  - **flex**: double biceps `armLx:-37.4, armLy:11.9, armLz:-56.9, elbowL:-165, elbowLy:-35.9, elbowLz:18.2,
-    wristL:-10.4,44,-13.1` + mirrored right, with a small bounce.
-  - **clap** / **plead**: palms facing each other with small wrist angles. Closed `P_CLAP_C`: `armLx:-19.8,
-    armLy:3.3, armLz:33.1, elbowL:-71.9, elbowLy:-0.9, elbowLz:64.9, wristL:13.4,5,20.7` + mirror
-    (`armRx:-19.8, armRy:-3.3, armRz:-33.1, elbowR:-71.9, ...`); open `P_CLAP_O`: `armLx:-19.6, armLy:3.4,
-    armLz:24.3, elbowL:-84.2, elbowLy:-5.8, elbowLz:64.8, wristL:8.9,8.7,18.2`; clap blends the two with
-    `c = 0.5+0.5*sin(14t+ph)` (hand centres ≈ ±0.07 closed / ±0.16 open). Plead `P_PLEAD`: `armLx:-24.7,
-    armLy:4, armLz:38.8, elbowL:-80.3, elbowLy:-0.2, elbowLz:70.3, wristL:7.6,2.4,13.6` + mirror, lean 8.
-  - **yawn**: right hand covering the mouth palm inward `armRx:-98.3, armRy:-15.8, armRz:-85, elbowR:-150,
-    elbowRy:14.8, elbowRz:-24.1, wristR:-25.7,-14.5,0.7` + left arm stretched out to the side
-    `armLx:-15.9, armLy:2.5, armLz:-53.1, elbowL:-100.5, elbowLz:13.8, wristL:-19,1.7,-11`, head back.
-  - **toast**: goblet held upright in the right hand at shoulder height `armRx:-76.8, armRy:-9.7, armRz:45.1,
-    elbowR:-84.5, elbowRy:-8.7, elbowRz:-103.4, wristR:-6.6,5.1,-19.7` + `P_HIP_L`.
-  - **drink**: mug tilted at the mouth, face still visible above the rim: `armRx:-106.8, armRy:-9.2,
-    armRz:14.9, elbowR:-73.9, elbowRy:-10.9, elbowRz:-107, wristR:-4.6,5.8,-22.8` + `P_HIP_L`.
+  - **Ambient / Social rework (mesh-clipping-checked):** all 40 Ambient + Social actions are tuned with the
+    model's real proportions and verified by the mesh-level clipping detector (Z-ray body solid + nearest
+    triangle penetration depth, rest-pose baseline subtracted, per-class tolerances: hand 1.6 cm, wrist-side
+    forearm 2.0 cm, elbow-side forearm 5.5 cm, upper arm 7.5 cm; rear-armpit upper-arm skin excluded because it
+    naturally sits inside the torso when the arm flexes; detector + solver live in
+    `Temp/opencode/{clipdet,clipcheck,fk2,solve5}.mjs`). Do **not** judge arms from the visual hull alone: the
+    hull over-approximates concave areas (lap, chest) and a solver that only checks convex hand support points
+    can still leave fingers inside the lap/face. Flow: solve arms with `solve5.mjs` (grip position + finger dir
+    + anatomical palm normal + elbow target; objectives: target weights, body visual hull clearance with the
+    REAL hand mesh convex-hull support points, joint/twist regularisation), fill torso channels, then run
+    `clipcheck.mjs <action> --frames=24 --span=3` for **both** rigs and inspect isolated-studio multi-angle
+    sheets before accepting.
+  - **Per-rig arm sets (`info.id === 'bram'` selects the `...B...` constants):** Mira's upper arm/forearm
+    lengths are 0.359/0.143 and Bram's are 0.368/0.131, so one arm channel set reaches different spots on the
+    two bodies. Actions that touch the body use `N_*` for Mira and `N_*B*` for Bram: `N_SIT_L/R` vs
+    `N_SITB_L/R`, `N_KNEEL_*` vs `N_KNEELB_*`, `N_CROUCH_*` vs `N_CROUCHB_*`, `N_THINK_*` vs `N_THINKB_*`,
+    `N_TALK_*` vs `N_TALKB_*`, `N_HELP_*` vs `N_HELPB_*`, `N_PLEAD_*` vs `N_PLEADB_*`, `N_CLAP_*` vs
+    `N_CLAPB_*`, `N_CRY_*` vs `N_CRYB_*`, `N_LAUGH_R` vs `N_LAUGHB_R`, `N_OFFER_R` vs `N_OFFERB_R`,
+    `N_FLIRT_K/T` vs `N_FLIRTB_K/T`, `N_CHEST_R` vs `N_CHESTB_R`, `N_BOWARM_R` vs `N_BOWARMB_R`, `N_YAWN_*` vs
+    `N_YAWNB_*`. `info` is the actor entry passed to `W.direct` (`info.id` is `mira`/`bram`).
+  - **Relaxed standing arms:** `N_STAND_L/R` hang with a small clear gap from the hips (the old tuck pressed the
+    right forearm/hand into Mira's hip sash/pouch). Used by `idle`, `idle_look`, `nod`, `shake_head` with small
+    arm/elbow breathing offsets.
+  - **Hands on hips:** `P_HIP_L`, `N_HIP_L`, `HIP_L` and `N_HIP_R`, `HIP_R` are solved with palms facing the hip
+    and fingers forward-down; keep the whole hand outside the hip/sash silhouette (previous inward-rolled
+    fingers sank 4-8 cm into the hip). Many Social loops use `P_HIP_L` for the left hand.
+  - **Seated / kneeling / crouched / hovering:** `sit` = palms down over the thighs with the hands clear of
+    the lap by the detector (torso sway/arm swing amplitudes kept small: twist 0.5, lean 0.3, roll 0.2 so no
+    vertex enters the thighs). `kneel` = hands resting on the front of the upper thighs. `crouch` = hands
+    forward over the knees (lean 26, small sway amplitudes). `hover` = arms out to the sides, elbows softly
+    bent, palms down for a levitating balance.
+  - **Crossed arms / shiver:** one shared `N_CROSS_L/R` set: right forearm lower, left hand crossing above it
+    in front of the chest, both palms turned toward the body and fingers horizontal (not on the chest like a
+    pledge, not palm-out jazz hands). `shiver` reuses `N_CROSS_L/R` with fast roll/twist tremble + lean 6.
+  - **Social gestures:** `think` right hand sits vertically at the right cheek/jaw (palm toward the face) with
+    the left hand folded under the right elbow, both elbows forward of the chest; `talk` both hands in front of
+    the waist palms up-inward with elbows at the sides (small forearm wag); `listen` right hand cupped beside
+    the ear palm inward with `P_HIP_L`; `point` / `offer` / `accuse` / `help` / `threaten` extend the right
+    arm (or both) forward with the elbow at the side so the upper arm never crosses the chest; `salute` right
+    hand at the brow + `P_HIP_L`; `wave` raised open hand + `P_HIP_L`; `beckon` palm-up hand curling at the
+    wrist + `P_HIP_L`.
+  - **Bow / curtsey:** `N_BOW_L` (arm swept back) pairs with `N_BOWARM_R` (Mira) / `N_BOWARMB_R` (Bram) for
+    the bowed torso (lean 34); `N_CURTSEY_L` (arm extended out) pairs with `N_CHEST_R` / `N_CHESTB_R` (lean 10)
+    with the right palm flat on the chest. The old upright chest-hand pose sank into the chest when the torso
+    leaned.
+  - **Flirt:** right arm blends between `N_FLIRT_K` (fingertips at the lips, elbow raised, palm toward face)
+    and `N_FLIRT_T` (arm extended forward, palm up), per-rig; `P_HIP_L` stays on the hip.
+  - **Clap:** closed `N_CLAP_CL/CR` palms meet at the chest centre with fingers up-forward, open
+    `N_CLAP_OL/OR` hands separate with palms facing each other; only elbow and wrist channels are interpolated
+    with `c = 0.5 + 0.5*sin(14t+ph)` (shoulder channels stay fixed, so the hands clap instead of the whole
+    arms flapping); per-rig `N_CLAPB_*` for Bram.
+  - **Plead / confess / cry:** `plead` and kneeling `confess` share `N_PLEAD_L/R` (per-rig `N_PLEADB_*`):
+    palms pressed together in front of the chest, fingers up, elbows down at the sides. `cry` raises both
+    hands in front of the face palms toward the face (fingers up, elbows out) `N_CRY_L/R` / `N_CRYB_L/R`; keep
+    the hands ~5-8 cm forward of the face so sobbing (head pitch + lean) never pushes the palm mesh into the
+    nose/beard.
+  - **Cheer / laugh / flex / toast / drink / sneeze / stretch / yawn:** `cheer` both arms up open; `laugh`
+    right palm across the belly (holding the stomach) + `P_HIP_L`; `flex` double-biceps with hands vertical;
+    `toast` goblet raised in the right hand + `P_HIP_L`; `drink` mug at the mouth (face visible above rim) +
+    `P_HIP_L`; `sneeze` right hand brings the rag up to the nose/mouth + `P_HIP_L`; `stretch` both arms
+    overhead; `yawn` right hand in front of the open mouth, left arm stretched out palm up
+    (`N_YAWN_R/L` / `N_YAWNB_R/L`), head tilted back.
+  - **Torso sway amplitudes:** keep body oscillation small (±0.2..0.6° twist/roll) on precision-contact poses
+    (sit, crouch, gesture hands at face/belly); larger sway moves the mesh hull across the hand clearance
+    margin and produces single-vertex penetration peaks at other loop phases.
+  - **Work / combat sets below** (`P_WORK_*`, `P_STIR_R`, `P_POUR_*`, `P_LUTE_*`, `P_SC_*`, `P_SNEAK_*`,
+    `P_DUEL_*`, `P_SLASH_*`, `P_STAB_*`, `P_BLOCK`, `P_PARRY_*`, etc.) are unchanged from the previous pass;
+    their palm normal semantics should be re-read against the corrected `handFrame` note above if a held item
+    looks twisted.
   - **work / wipe tankards**: left hand holds `mugL` upright (handle in fist), right hand wipes its side with
     the rag: `P_WORK_L` `armLx:-30.3, armLy:18.4, armLz:67.3, elbowL:-132.1, elbowLy:15.2, elbowLz:20,
     wristL:-14.8,-3.5,17.6`, `P_WORK_R` `armRx:-26.7, armRy:-5.2, armRz:-35.3, elbowR:-59.2, elbowRy:2,
@@ -281,15 +322,16 @@ Files:
   below the grip), hammer, ladle, bottle, mug + mugL, goblet, rag + ragL, tray (with tankard/plate/bread/bottle),
   crate, sack, lute, juggling (3 balls). Actions declare props via the `extra` argument:
   `LOOP(..., { props: ['sword'] })` (non-blended; `res.props` can override for debug).
-  - **Hand grip frame:** prop +Y (shaft/up axis) maps to hand-local **+X** (across the closed fist, i.e.
-    `Q_ROD = eulerDeg(0,0,-90)`), prop +Z maps to hand-local +Z. For a prop point `(x,y,z)` in canonical
-    model space its world position is `grip - x*dir + y*sideX + z*localZ` (with `dir` = hand local +Y,
-    `sideX` = hand local +X, `localZ` = hand local +Z; note palm normal is `-localZ`). Thus sword blade
-    direction = `sideX`, broom bristles = `grip + 1.10*sideX`, hammer head = `grip + 0.335*sideX`, ladle
-    bowl = `grip + 0.485*sideX`, bottle mouth = `grip + 0.245*sideX`. `mug`/`mugL` use `off =
-    [0.103,-0.02,0]` so the fist wraps the handle and the tankard body sits 0.103 ahead along finger direction
-    (+ 0.088 along up for the rim). Cloth (`rag`/`ragL`) uses `Q_CLOTH = eulerDeg(-90,0,0)`: the rag normal
-    (+Y) maps to the palm side (-localZ), so the cloth lies flat on the palm (0.045 in front of it).
+  - **Hand grip frame:** `handFrame` gives local +Y = wrist->fingers, +Z = across the palm toward the thumb side,
+    +X = Y x Z = palm-plane normal (see wrist-frame note above). Prop +Y (shaft/up axis) maps to hand-local **+X**
+    (`Q_ROD = eulerDeg(0,0,-90)`) and prop +Z (face) maps to local +Z. For a prop point `(x,y,z)` in canonical
+    model space its world position is built with the actor's grip matrix `G = H * Q`: `origin + G * (p - off)`.
+    Sword blade = canonical +Y -> hand-local +X; broom bristles = `grip + 1.10*localX`, hammer head =
+    `grip + 0.335*localX`, ladle bowl = `grip + 0.485*localX`, bottle mouth = `grip + 0.245*localX` (localX here =
+    `sideX` in the prop code). `mug`/`mugL` model offset in canonical space: both use `[0.103,-0.02,0]`, but the
+    right-hand drinking `mug` now uses `[0.103,-0.08,0]` (grip lower on the handle so the tankard sits at the mouth
+    when tilted; `mugL` is unchanged). Cloth (`rag`/`ragL`) uses `Q_CLOTH = eulerDeg(-90,0,0)`: canonical +Y (normal)
+    maps to hand-local -localZ (across the palm toward the pinky side) and canonical +Z maps to +localY (fingers).
   - **Torso props** ride bone 1: tray origin `[0,1.09,0.45]`, crate `[0,1.07,0.43]`, sack `[0,1.04,0.36]`,
     lute origin `[0.02,1.04,0.29]` rot `[12,0,-34]` (neck to character's left), juggling origin
     `[0,1.22,0.42]` (balls orbit with local action time `lt`, radii x 0.21 / y 0.155).
