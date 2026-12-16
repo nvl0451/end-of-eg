@@ -224,11 +224,13 @@ Files:
   - **Crossed arms / shiver:** `arms_crossed` uses `N_XARM_L/R` (Bram `N_XARMB_L/R`): elbows are pulled in
     front of the chest (≈±0.18..0.19, y≈1.25, z≈0.25-0.27) and both arms fold horizontally across the torso
     with hands swapping sides: left hand lies palm-DOWN on top of the right hand/forearm across the chest
-    (wrist ≈(0.08,1.33,0.30), fingers point −X to x≈−0.17), right hand lies palm-to-chest below across the
-    belly (wrist ≈(−0.05,1.19,0.255), fingers point +X to x≈+0.21); the two hand layers are ~14 cm apart
-    vertically and ~5 cm in depth so the top hand rests on the bottom one without mesh pile-up. Reads as a
-    folded-arms bar across the torso from front/3-4/side. Older `N_CROSS_L/R` stays for `shiver` (tight
-    self-hug with fast roll/twist tremble + lean 6).
+    (elbow ≈(0.19,1.31,0.30), wrist ≈(0.054,1.34,0.32), fingers point −X to x≈−0.17), right hand lies
+    palm-to-chest below across the belly (wrist ≈(−0.05,1.19,0.255), fingers point +X to x≈+0.21); left arm
+    is solved from its rig's mirrored right-arm channels within moderate twist bounds (wrist |wy|≤30, elbowLz
+    ≈62-64, no 155° elbow inversion) so the left wrist/forearm stay smooth like the right one. The two hand
+    layers are ~14 cm apart vertically and ~5 cm in depth so the top hand rests on the bottom one without mesh
+    pile-up. Reads as a folded-arms bar across the torso from front/3-4/side. Older `N_CROSS_L/R` stays for
+    `shiver` (tight self-hug with fast roll/twist tremble + lean 6).
   - **Social gestures:** `think` right hand sits vertically at the right cheek/jaw (palm toward the face) with
     the left hand folded under the right elbow, both elbows forward of the chest; `talk` both hands in front of
     the waist palms up-inward with elbows at the sides (small forearm wag); `listen` right hand cupped beside
