@@ -210,19 +210,21 @@ Files:
   - **Hands on hips:** `P_HIP_L`, `N_HIP_L`, `HIP_L` and `N_HIP_R`, `HIP_R` are solved with palms facing the hip
     and fingers forward-down; keep the whole hand outside the hip/sash silhouette (previous inward-rolled
     fingers sank 4-8 cm into the hip). Many Social loops use `P_HIP_L` for the left hand.
-  - **Seated / kneeling / crouched / hovering:** `sit` = upper arms hang down from the shoulders, elbows near
-    the hips (y≈0.72), forearms almost level, hands resting palm-down on the thighs and reaching over the knee
-    fronts with relaxed curled fingers (NOT the raised-elbow/upward-forearm T-Rex pose; palms down, fingers
-    forward-slightly-down, palm side 3-5 cm below wrist centre). Per-rig `N_SIT_L/R` / `N_SITB_L/R`; keep body
-    sway amplitudes small (twist 0.5, lean 0.3, roll 0.2, arm swing 0.15-0.2°) so no hand vertex sinks into the
-    lap during the loop. `kneel` = hands resting on the front of the upper thighs. `crouch` = hands forward
-    over the knees (lean 26, small sway amplitudes). `hover` = arms out to the sides, elbows softly bent,
-    palms down for a levitating balance.
-  - **Crossed arms / shiver:** `arms_crossed` uses `N_XARM_L/R` (Bram `N_XARMB_L/R`): right elbow lower at the
-    side, left elbow higher; both forearms+hands cross diagonally over the chest with palms toward the body and
-    fingers pointing up across, the left hand lying over the right one (right hand around belly/lower chest
-    y≈1.29 z≈0.24, left hand around upper chest y≈1.37 z≈0.29; 4-5 cm depth separation avoids hand-hand
-    interpenetration while the silhouette still reads as an X-fold). Older `N_CROSS_L/R` stays for `shiver`
+  - **Seated / kneeling / crouched / hovering:** `sit` reuses the relaxed crouch arm fold (`N_SIT_L/R` =
+    `N_CROUCH_L/R` for Mira, `N_SITB_L/R` = `N_CROUCHB_L/R` for Bram): upper arms hang down from the shoulders,
+    elbows low at the sides, forearms/hands reach forward-DOWN over the knees (fingers dir ≈ (∓0.23..0, −0.37..
+    −0.47, +0.85..+0.93), palms tilted down-forward), fingers drooping over the knee fronts instead of sticking
+    out horizontally. This removes the raised-forearm "T-Rex" silhouette; hand contact penetration is only
+    0.9 cm (Mira) / 1.2 cm (Bram). Keep body sway amplitudes small (twist 0.5, lean 0.3, roll 0.2, arm swing
+    0.15-0.2°) so the resting hands stay planted during the loop. `kneel` = hands resting on the front of the
+    upper thighs. `crouch` = the same arm fold with lean 26 and forward torso. `hover` = arms out to the sides,
+    elbows softly bent, palms down for a levitating balance.
+  - **Crossed arms / shiver:** `arms_crossed` uses `N_XARM_L/R` (Bram `N_XARMB_L/R`): both elbows low at the
+    sides about the same height (right elbow y≈1.20, left y≈1.23), and both forearms+hands run diagonally UP
+    across the chest to the opposite shoulder (fingers dir ≈ ∓0.84, +0.53, −0.06), palms toward the chest, the
+    left hand lying over the right one (right wrist ≈(-0.15,1.20,0.25), left wrist ≈(0.155,1.285,0.30), ~5 cm
+    depth separation). This reads as a clear X-fold from front/3-4/side; a few mm of hand-on-hand overlap at the
+    crossing is acceptable, body penetration is still checked strictly. Older `N_CROSS_L/R` stays for `shiver`
     (tight self-hug with fast roll/twist tremble + lean 6).
   - **Social gestures:** `think` right hand sits vertically at the right cheek/jaw (palm toward the face) with
     the left hand folded under the right elbow, both elbows forward of the chest; `talk` both hands in front of
