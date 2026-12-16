@@ -952,10 +952,10 @@
 
 
   // ---- Ambient / Social rework poses (solved with small wrist angles; see character-animation.md) ----
-  const N_SIT_L = { armLx: -24.9, armLy: -29.9, armLz: 10.6, elbowL: -131.9, elbowLy: 36.9, elbowLz: 108.6, wristLx: -32, wristLy: -70.9, wristLz: 48 };
-  const N_SIT_R = { armRx: -27.1, armRy: 32, armRz: 2.6, elbowR: -150, elbowRy: -38, elbowRz: -126.8, wristRx: -32, wristRy: 50.3, wristRz: -48 };
-  const N_SITB_L = { armLx: -16, armLy: -3.5, armLz: 7.6, elbowL: -141.4, elbowLy: 35, elbowLz: 80, wristLx: -32, wristLy: -76.6, wristLz: 48 };
-  const N_SITB_R = { armRx: -16, armRy: -0.1, armRz: 0, elbowR: -141.2, elbowRy: -35, elbowRz: -76.2, wristRx: -32, wristRy: 78.5, wristRz: -48 };
+  const N_SIT_L = { armLx: -12.5, armLy: -31, armLz: 11.8, elbowL: -97.1, elbowLy: 45, elbowLz: 84.8, wristLx: -10.9, wristLy: -77.4, wristLz: 24.7 };
+  const N_SIT_R = { armRx: -13.6, armRy: 22.6, armRz: -10.4, elbowR: -96.5, elbowRy: -45, elbowRz: -80.1, wristRx: -28.6, wristRy: 76.3, wristRz: -6.9 };
+  const N_SITB_L = { armLx: -15.5, armLy: -14.5, armLz: 11.2, elbowL: -98.6, elbowLy: 45, elbowLz: 66.8, wristLx: -31.5, wristLy: -78.5, wristLz: 9.1 };
+  const N_SITB_R = { armRx: -16.1, armRy: 32.7, armRz: -9.4, elbowR: -102.2, elbowRy: -45, elbowRz: -89.1, wristRx: -32, wristRy: 72.7, wristRz: -9.2 };
   const N_KNEEL_L = { armLx: -6.1, armLy: 21.7, armLz: -16.8, elbowL: -38.6, elbowLy: 32.2, elbowLz: 73.3, wristLx: -32, wristLy: -28.4, wristLz: 4.2 };
   const N_KNEEL_R = { armRx: -30.2, armRy: -22.6, armRz: -11.2, elbowR: 5, elbowRy: 36, elbowRz: -9.1, wristRx: 32, wristRy: 57.9, wristRz: -46.7 };
   const N_KNEELB_L = { armLx: -24.6, armLy: 29.8, armLz: 8.9, elbowL: -7.9, elbowLy: 31.4, elbowLz: 47.1, wristLx: -32, wristLy: 12.5, wristLz: -7.6 };
@@ -968,6 +968,10 @@
   const N_HOVER_R = { armRx: 14.8, armRy: -1.8, armRz: 23, elbowR: -35.5, elbowRy: -2.5, elbowRz: -20.5, wristRx: -3.6, wristRy: 43, wristRz: 58 };
   const N_HIP_L = { armLx: 18.4, armLy: -4.8, armLz: -13.8, elbowL: -115.9, elbowLy: 52.5, elbowLz: 131.9, wristLx: 0, wristLy: 20.9, wristLz: -58 };
   const N_HIP_R = { armRx: 29.1, armRy: -21.1, armRz: 19.1, elbowR: -40.6, elbowRy: -8.6, elbowRz: -81, wristRx: 9.9, wristRy: 49.7, wristRz: 58 };
+  const N_XARM_L = { armLx: -41.1, armLy: 0.8, armLz: 11.6, elbowL: -57.4, elbowLy: 31.4, elbowLz: 81.1, wristLx: 8.4, wristLy: 14.3, wristLz: 27.9 };
+  const N_XARM_R = { armRx: -35.5, armRy: -17.2, armRz: -9.7, elbowR: -38, elbowRy: -21.6, elbowRz: -72.9, wristRx: 29.4, wristRy: 1.3, wristRz: -24.7 };
+  const N_XARMB_L = { armLx: -42.4, armLy: 0.3, armLz: 17.1, elbowL: -56.4, elbowLy: 32.4, elbowLz: 77.6, wristLx: 6.6, wristLy: 12.5, wristLz: 23.9 };
+  const N_XARMB_R = { armRx: -31.2, armRy: -12.5, armRz: -17.7, elbowR: -45.8, elbowRy: -17.8, elbowRz: -60.1, wristRx: 16.4, wristRy: 3.9, wristRz: -37 };
   const N_CROSS_L = { armLx: -41.4, armLy: 2.9, armLz: -6.9, elbowL: -40.3, elbowLy: -0.3, elbowLz: 101.6, wristLx: -9.7, wristLy: -18.6, wristLz: 23.1 };
   const N_CROSS_R = { armRx: -34.2, armRy: 0.4, armRz: 3.9, elbowR: -56.9, elbowRy: -22.1, elbowRz: -91.5, wristRx: -4, wristRy: -0.5, wristRz: -35.5 };
   const N_THINK_R = { armRx: -60.5, armRy: 39.7, armRz: -26.5, elbowR: 6.5, elbowRy: -28.5, elbowRz: -142.6, wristRx: 11.4, wristRy: 70, wristRz: 37.5 };
@@ -1119,13 +1123,14 @@
         armRx: TR.armRx + 0.7 * s, elbowR: TR.elbowR + 0.8 * s, armLx: TL.armLx + 0.6 * s2, elbowL: TL.elbowL + 0.7 * s2
       };
     }),
-    arms_crossed: LOOP('Ambient', 'Arms crossed', 0.4, (t, ph) => {
+    arms_crossed: LOOP('Ambient', 'Arms crossed', 0.4, (t, ph, info) => {
       const s = Math.sin(t * 1.1 + ph), lk = Math.sin(t * 0.5 + ph), b = Math.sin(t * 0.7 + ph);
+      const XL = info && info.id === 'bram' ? N_XARMB_L : N_XARM_L, XR = info && info.id === 'bram' ? N_XARMB_R : N_XARM_R;
       return {
-        ...N_CROSS_L, ...N_CROSS_R,
+        ...XL, ...XR,
         bob: 0.008 + 0.005 * Math.sin(t * 1.1 + ph), lean: -1 + 0.6 * b, roll: 0.6 * Math.sin(t * 0.45 + ph), twist: 2 * lk,
         kneeL: 3, kneeR: 3, legL: -2, legR: 2, legLz: -4, legRz: 4,
-        armLx: N_CROSS_L.armLx + 0.5 * s, armRx: N_CROSS_R.armRx - 0.5 * s,
+        armLx: XL.armLx + 0.5 * s, armRx: XR.armRx - 0.5 * s,
         headX: 0.5, headY: 14 * lk, headZ: 1 * Math.sin(t * 0.4 + ph)
       };
     }),

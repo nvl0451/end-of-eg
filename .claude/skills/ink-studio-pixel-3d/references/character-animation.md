@@ -181,9 +181,11 @@ Files:
   actions (keys end at `REST_POSE` so the action returns to rest); `POSEMIX(REST_POSE, pose, e)` is used for
   envelope-driven one-shots. Tuned arm sets are stored as `P_*` constants next to the library. Key values:
   - **Ambient / Social rework (mesh-clipping-checked):** all 40 Ambient + Social actions are tuned with the
-    model's real proportions and verified by the mesh-level clipping detector (Z-ray body solid + nearest
-    triangle penetration depth, rest-pose baseline subtracted, per-class tolerances: hand 1.6 cm, wrist-side
-    forearm 2.0 cm, elbow-side forearm 5.5 cm, upper arm 7.5 cm; rear-armpit upper-arm skin excluded because it
+    model's real proportions and verified by the mesh-level clipping detector (exact ray-parity solid along
+    all THREE principal axes X/Y/Z on the posed body triangles — a point counts as inside only if it is inside
+    along X, Y and Z, which rejects open-shell leaks and lap-crease false positives — plus nearest-triangle
+    penetration depth, rest-pose baseline subtracted, per-class tolerances: hand 1.6 cm, wrist-side forearm
+    2.0 cm, elbow-side forearm 5.5 cm, upper arm 7.5 cm; rear-armpit upper-arm skin excluded because it
     naturally sits inside the torso when the arm flexes; detector + solver live in
     `Temp/opencode/{clipdet,clipcheck,fk2,solve5}.mjs`). Do **not** judge arms from the visual hull alone: the
     hull over-approximates concave areas (lap, chest) and a solver that only checks convex hand support points
@@ -191,7 +193,9 @@ Files:
     + anatomical palm normal + elbow target; objectives: target weights, body visual hull clearance with the
     REAL hand mesh convex-hull support points, joint/twist regularisation), fill torso channels, then run
     `clipcheck.mjs <action> --frames=24 --span=3` for **both** rigs and inspect isolated-studio multi-angle
-    sheets before accepting.
+    sheets before accepting. For hand-on-body contact poses (sit lap, belly hand) a solver with `doHull:false`
+    followed by detector + close-up render iteration gives a much more natural "resting" contact than forcing
+    the convex hull clearance (which lifts the hand into a hover).
   - **Per-rig arm sets (`info.id === 'bram'` selects the `...B...` constants):** Mira's upper arm/forearm
     lengths are 0.359/0.143 and Bram's are 0.368/0.131, so one arm channel set reaches different spots on the
     two bodies. Actions that touch the body use `N_*` for Mira and `N_*B*` for Bram: `N_SIT_L/R` vs
@@ -206,14 +210,20 @@ Files:
   - **Hands on hips:** `P_HIP_L`, `N_HIP_L`, `HIP_L` and `N_HIP_R`, `HIP_R` are solved with palms facing the hip
     and fingers forward-down; keep the whole hand outside the hip/sash silhouette (previous inward-rolled
     fingers sank 4-8 cm into the hip). Many Social loops use `P_HIP_L` for the left hand.
-  - **Seated / kneeling / crouched / hovering:** `sit` = palms down over the thighs with the hands clear of
-    the lap by the detector (torso sway/arm swing amplitudes kept small: twist 0.5, lean 0.3, roll 0.2 so no
-    vertex enters the thighs). `kneel` = hands resting on the front of the upper thighs. `crouch` = hands
-    forward over the knees (lean 26, small sway amplitudes). `hover` = arms out to the sides, elbows softly
-    bent, palms down for a levitating balance.
-  - **Crossed arms / shiver:** one shared `N_CROSS_L/R` set: right forearm lower, left hand crossing above it
-    in front of the chest, both palms turned toward the body and fingers horizontal (not on the chest like a
-    pledge, not palm-out jazz hands). `shiver` reuses `N_CROSS_L/R` with fast roll/twist tremble + lean 6.
+  - **Seated / kneeling / crouched / hovering:** `sit` = upper arms hang down from the shoulders, elbows near
+    the hips (y≈0.72), forearms almost level, hands resting palm-down on the thighs and reaching over the knee
+    fronts with relaxed curled fingers (NOT the raised-elbow/upward-forearm T-Rex pose; palms down, fingers
+    forward-slightly-down, palm side 3-5 cm below wrist centre). Per-rig `N_SIT_L/R` / `N_SITB_L/R`; keep body
+    sway amplitudes small (twist 0.5, lean 0.3, roll 0.2, arm swing 0.15-0.2°) so no hand vertex sinks into the
+    lap during the loop. `kneel` = hands resting on the front of the upper thighs. `crouch` = hands forward
+    over the knees (lean 26, small sway amplitudes). `hover` = arms out to the sides, elbows softly bent,
+    palms down for a levitating balance.
+  - **Crossed arms / shiver:** `arms_crossed` uses `N_XARM_L/R` (Bram `N_XARMB_L/R`): right elbow lower at the
+    side, left elbow higher; both forearms+hands cross diagonally over the chest with palms toward the body and
+    fingers pointing up across, the left hand lying over the right one (right hand around belly/lower chest
+    y≈1.29 z≈0.24, left hand around upper chest y≈1.37 z≈0.29; 4-5 cm depth separation avoids hand-hand
+    interpenetration while the silhouette still reads as an X-fold). Older `N_CROSS_L/R` stays for `shiver`
+    (tight self-hug with fast roll/twist tremble + lean 6).
   - **Social gestures:** `think` right hand sits vertically at the right cheek/jaw (palm toward the face) with
     the left hand folded under the right elbow, both elbows forward of the chest; `talk` both hands in front of
     the waist palms up-inward with elbows at the sides (small forearm wag); `listen` right hand cupped beside
