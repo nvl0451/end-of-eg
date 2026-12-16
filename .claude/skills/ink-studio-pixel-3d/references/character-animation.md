@@ -14,6 +14,29 @@ you add a new NPC action, a patrol, or fix character movement.
 | Idle/animations freeze while dragging camera | Scene time was guarded by `if (!drag)`. | `stage.t` / `tstage.t` always advance; drag only changes camera yaw/pitch. |
 | Confusing to add actions | Hardcoded mode names inside `cast.js`. | Scene-local `actions` registry with built-in overrides; plain functions returning partial channels. |
 
+### Deformation / skinning regressions (symptoms → cause → fix)
+
+If any of these pop up again, start here before re-solving poses (poses usually are NOT the cause of
+tearing or "broken" arms):
+
+| Symptom | Root cause (verified) | Fix in `cast.js` |
+|---|---|---|
+| **Textures stretch / torn cloth "sails" on an arm**, worst on the LEFT arm, very visible in `cheer` and `cry`, but also almost any action that lifts/moves the left arm. Right arm looks mostly fine. | Two bugs in `inkWeight`. (1) The elbow (`foreW`) and wrist (`handW`) branches renormalized `wf/sum` / `wh/sum` WITHOUT keeping `armW`, so **any** vertex with `armW > 0.001` whose projection `t` landed in the elbow band `0.43..0.60` or wrist band `0.655..0.745` was snapped to 100% arm-chain weight — whole torso/back cloth slabs were dragged with the arm. (2) The arm capsule was 2D in XY and ignored Z, so back/shoulder-blade cloth (`z ≈ -0.14..-0.20`) was captured at full arm weight. Mira's left-arm sleeve/armpit patches also differ topologically from her right arm (distinct UV/components at `x 0.35..0.55, y 1.14..1.28, z -0.10..0.05`), which is why the left side looked far worse. | Commit `75eee47`: 3D tapered capsule around the rest A-pose axis (`rad = 0.105 + 0.115*smooth(0.07,0.24,t) - 0.085*smooth(0.50,0.66,t) + 0.045*smooth(0.62,0.82,t)`, distance includes Z, `pz = 0.02 + 0.026*tc`). Elbow/wrist blends run **only when `armW >= 0.999`**; partially arm-weighted vertices return `[upper, armW, 1]`. Never normalize `armW` away in a joint blend. Verified with single live-lab views of cheer/cry/clap/plead/toast/point/wave/guard for Mira and cheer/cry/cheer+Q for Bram. |
+| `sit`: right arm OK, **left arm twisted/folded** (wrist kink, looks broken) | `N_SIT_L` / `N_SITB_L` were copied from crouch constants with a huge wrist twist (`wristLy: -85`) and mismatched `armLy/elbowLy` axes; pronation must live in the forearm (`elbowLy`, ±65°), wrist twist must stay modest. | Commit `d5c5e83`: left arm pose is the **exact anatomical mirror** of the solved right arm: `armLx=armRx, armLy=-armRy, armLz=-armRz, elbowL=elbowR, elbowLy=-elbowRy, elbowLz=-elbowRz, wristLx=wristRx, wristLy=-wristRy, wristLz=-wristRz`; both hands rest palm-down/in on knees. |
+| `arms_crossed`: arms not actually crossed / hands never swap sides, or left arm broken/wrapped wrong | Old `N_XARM_*` only tucked elbows; left arm channels were not mirrored/solved for the folded bar. | Commit `3d4b6be`: `N_XARM_L/R` (Mira) and `N_XARMB_L/R` (Bram) solved as a horizontal folded bar; left hand palm-down on top at upper chest (fingers to −X), right hand palm-to-chest at belly (fingers to +X), ~14 cm vertical + ~5 cm depth separation. Left arm solved from mirrored right-arm channels with moderate twists (|wrist wy| ≤ 30°, `elbowLz ≈ 62-64°`, no 155° elbow inversion). Old `N_CROSS_L/R` stays dedicated to `shiver`. |
+| Mesh-clipping detector suddenly flags shoulder/sleeve cloth | Tolerances/skin weights changed; check per-class tolerance and remember rear-armpit upper-arm skin is excluded on purpose (it naturally overlaps the torso when the arm flexes). | `clipdet.mjs` tolerances: hand 1.6 cm, wrist-side forearm 2.0 cm, elbow-side forearm 5.5 cm, upper arm **8.0 cm** (commit `75eee47`). Exact 3-axis ray parity + nearest-triangle depth beyond rest baseline. Run `node clipcheck.mjs all --frames=30 --span=3.0` — expect 0 flags. |
+
+**How to verify arm deformations (do this, not pose-guessing):**
+1. `node clipcheck.mjs all --frames=30 --span=3.0` → 0 flags, then `node --test test/*.test.js` (46 tests) and
+   `node v2-cast-audit.cjs` (82 actions, bad: 0).
+2. Render **single large views** (front / 3-4 / side, 1-3 per action) from the live lab path
+   (`jobs_live*.json` via `v2close-test.mjs`, or `shot_one.mjs` for a quick single action) — never 10-angle
+   contact sheets. Check both Mira and Bram.
+3. If edges still stretch: `diag_edges.mjs <id> <action> <t>` lists worst rest-coordinate edges with
+   `armW`/bone ids; if worst edges sit at `x ≈ ±0.25..0.38, y ≈ 1.25..1.45, z ≈ -0.06..-0.15` with
+   intermediate `armW` 0.1-0.9, those are the armpit/sleeve transition patches (tune capsule radius/along
+   curves, not action channels).
+
 ## 2. Pipeline (all in `attachCast`)
 
 ```
