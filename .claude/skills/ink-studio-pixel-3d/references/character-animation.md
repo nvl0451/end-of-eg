@@ -221,13 +221,14 @@ Files:
     (twist 0.5, lean 0.3, roll 0.2, arm swing 0.15-0.2°) so the resting hands stay planted during the loop.
     `kneel` = hands on the front of the upper thighs. `crouch` = same arm fold with lean 26 / forward torso.
     `hover` = arms out to the sides, elbows softly bent, palms down for a levitating balance.
-  - **Crossed arms / shiver:** `arms_crossed` uses `N_XARM_L/R` (Bram `N_XARMB_L/R`): both elbows draw in front
-    of the chest about ±0.17..0.20 x, y≈1.20..1.27, and the full hands swap sides horizontally across the torso
-    (left hand palm-DOWN on top at upper chest, wrist ≈(0.08,1.39,0.285), fingertips reach x≈−0.18, y≈1.36;
-    right hand palms the chest below at the belly, wrist ≈(−0.05,1.185,0.255), fingertips reach x≈+0.18,
-    y≈1.21; 6-7 cm vertical separation so the two hand meshes do not interpenetrate). From front/3-4 it reads
-    as a clear folded-arms bar across the chest with hands tucked out the opposite sides. Older
-    `N_CROSS_L/R` stays for `shiver` (tight self-hug with fast roll/twist tremble + lean 6).
+  - **Crossed arms / shiver:** `arms_crossed` uses `N_XARM_L/R` (Bram `N_XARMB_L/R`): elbows are pulled in
+    front of the chest (≈±0.18..0.19, y≈1.25, z≈0.25-0.27) and both arms fold horizontally across the torso
+    with hands swapping sides: left hand lies palm-DOWN on top of the right hand/forearm across the chest
+    (wrist ≈(0.08,1.33,0.30), fingers point −X to x≈−0.17), right hand lies palm-to-chest below across the
+    belly (wrist ≈(−0.05,1.19,0.255), fingers point +X to x≈+0.21); the two hand layers are ~14 cm apart
+    vertically and ~5 cm in depth so the top hand rests on the bottom one without mesh pile-up. Reads as a
+    folded-arms bar across the torso from front/3-4/side. Older `N_CROSS_L/R` stays for `shiver` (tight
+    self-hug with fast roll/twist tremble + lean 6).
   - **Social gestures:** `think` right hand sits vertically at the right cheek/jaw (palm toward the face) with
     the left hand folded under the right elbow, both elbows forward of the chest; `talk` both hands in front of
     the waist palms up-inward with elbows at the sides (small forearm wag); `listen` right hand cupped beside

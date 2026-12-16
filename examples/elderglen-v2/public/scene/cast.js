@@ -968,10 +968,10 @@
   const N_HOVER_R = { armRx: 14.8, armRy: -1.8, armRz: 23, elbowR: -35.5, elbowRy: -2.5, elbowRz: -20.5, wristRx: -3.6, wristRy: 43, wristRz: 58 };
   const N_HIP_L = { armLx: 18.4, armLy: -4.8, armLz: -13.8, elbowL: -115.9, elbowLy: 52.5, elbowLz: 131.9, wristLx: 0, wristLy: 20.9, wristLz: -58 };
   const N_HIP_R = { armRx: 29.1, armRy: -21.1, armRz: 19.1, elbowR: -40.6, elbowRy: -8.6, elbowRz: -81, wristRx: 9.9, wristRy: 49.7, wristRz: 58 };
-  const N_XARM_L = { armLx: -42.5, armLy: -28.4, armLz: 28.5, elbowL: -134.4, elbowLy: 37.8, elbowLz: 146.2, wristLx: -24, wristLy: -7, wristLz: 48 };
-  const N_XARM_R = { armRx: -48.1, armRy: -11.6, armRz: -28.7, elbowR: 10, elbowRy: -27.2, elbowRz: -49, wristRx: 29.3, wristRy: 17.5, wristRz: -13.7 };
-  const N_XARMB_L = { armLx: -53.8, armLy: -2.4, armLz: 32.4, elbowL: -142.3, elbowLy: 50, elbowLz: 128, wristLx: -32, wristLy: -6.3, wristLz: 45.6 };
-  const N_XARMB_R = { armRx: -48.1, armRy: -11.6, armRz: -28.7, elbowR: 10, elbowRy: -27.2, elbowRz: -49, wristRx: 29.3, wristRy: 17.5, wristRz: -13.7 };
+  const N_XARM_L = { armLx: -38.2, armLy: -27, armLz: 24.2, elbowL: -132.2, elbowLy: 50, elbowLz: 155, wristLx: -9, wristLy: -12.4, wristLz: 33.2 };
+  const N_XARM_R = { armRx: -54.8, armRy: -19.1, armRz: -28.7, elbowR: 6.5, elbowRy: -38.2, elbowRz: -55.9, wristRx: 32, wristRy: 4.6, wristRz: 0.3 };
+  const N_XARMB_L = { armLx: -52.1, armLy: 15, armLz: 29.2, elbowL: -84.7, elbowLy: 50, elbowLz: 79.1, wristLx: -22.6, wristLy: -36.3, wristLz: 21.3 };
+  const N_XARMB_R = { armRx: -49.7, armRy: -7.4, armRz: -28.2, elbowR: 2.8, elbowRy: -44.5, elbowRz: -66.5, wristRx: 25.4, wristRy: 2.5, wristRz: 4.8 };
   const N_CROSS_L = { armLx: -41.4, armLy: 2.9, armLz: -6.9, elbowL: -40.3, elbowLy: -0.3, elbowLz: 101.6, wristLx: -9.7, wristLy: -18.6, wristLz: 23.1 };
   const N_CROSS_R = { armRx: -34.2, armRy: 0.4, armRz: 3.9, elbowR: -56.9, elbowRy: -22.1, elbowRz: -91.5, wristRx: -4, wristRy: -0.5, wristRz: -35.5 };
   const N_THINK_R = { armRx: -60.5, armRy: 39.7, armRz: -26.5, elbowR: 6.5, elbowRy: -28.5, elbowRz: -142.6, wristRx: 11.4, wristRy: 70, wristRz: 37.5 };
