@@ -237,24 +237,31 @@
     const sx = s * 0.275, sy = 1.50, hx = s * 0.78, hy = 0.99, vx = hx - sx, vy = hy - sy, L2 = vx * vx + vy * vy;
     const t = ((x - sx) * vx + (y - sy) * vy) / L2, tc = clamp01(t);
     {
-      const px = sx + vx * tc, py = sy + vy * tc, d = Math.hypot(x - px, y - py), rad = 0.158 - 0.05 * tc;
-      const radial = clamp01((rad + 0.035 - d) / 0.075);
-      const along = smooth(0.205, 0.30, s * x) * smooth(-0.10, 0.02, t);
+      const px = sx + vx * tc, py = sy + vy * tc, pz = 0.02 + 0.026 * tc;
+      // 3D tapered capsule around the rest A-pose arm axis. Radius: narrow at the shoulder joint (blend zone
+      // sits close to the pivot), widens over the puffed upper-arm sleeves (cloth hangs up to ~0.17 m behind/
+      // below the bone axis) and narrows down the forearm before opening at the hand. Torso cloth behind the
+      // shoulder is >= ~0.19 m away and stays torso. Z is part of the distance, so back/shoulder-blade cloth
+      // (z ~ -0.14..-0.20) is never captured like it was with the old 2D XY radial.
+      const d = Math.sqrt((x - px) * (x - px) + (y - py) * (y - py) + (z - pz) * (z - pz));
+      const rad = 0.105 + 0.115 * smooth(0.07, 0.24, t) - 0.085 * smooth(0.50, 0.66, t) + 0.045 * smooth(0.62, 0.82, t);
+      const radial = clamp01((rad + 0.015 - d) / 0.035);
+      const along = smooth(0.20, 0.27, s * x) * smooth(-0.045, 0.085, t);
       const armW = radial * along;
       if (armW > 0.001) {
         const upper = s < 0 ? 6 : 3, fore = s < 0 ? 7 : 4, hand = s < 0 ? 8 : 5;
         const foreW = smooth(0.43, 0.60, t), handW = smooth(0.655, 0.745, t);
         if (foreW <= 0.001) return [upper, armW, 1]; // shoulder blends into torso
-        if (foreW < 0.999) {
-          // around the elbow: blend upper arm <-> forearm (normalize so weights sum to 1)
-          const wf = armW * foreW, wu = armW * (1 - foreW), sum = wf + wu || 1;
-          return [fore, wf / sum, upper];
-        }
+        // Elbow/wrist blend only among arm bones when the vertex is fully arm: the old code renormalized
+        // wf/sum here even when armW was ~0.01, which snapped every torso vertex whose t fell in the elbow/
+        // wrist band to 100% arm weight (those cloth slabs were the giant torn sails in cheer/cry). Partially
+        // arm-weighted vertices (armpit/shoulder blend) stay upper-arm<->torso.
+        if (armW < 0.999) return [upper, armW, 1];
+        if (foreW < 0.999) return [fore, foreW, upper];
         if (handW <= 0.001) return [fore, 1, 0];
         if (handW >= 0.999) return [hand, 1, hand];
-        // wrist: blend forearm <-> hand across the wrist line (normalized)
-        const wh = armW * handW, wf = armW * (1 - handW), sum = wh + wf || 1;
-        return [hand, wh / sum, fore];
+        // wrist: blend forearm <-> hand across the wrist line
+        return [hand, handW, fore];
       }
     }
     // head and hair: ramp across the neck line into the torso

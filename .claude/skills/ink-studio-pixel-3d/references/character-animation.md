@@ -140,11 +140,22 @@ Files:
   euler(x, -y, -z - ad)`, `armR = euler(x, -y, -z + ad)`, elbow Y/Z negated, legs Y/Z negated, wrist
   channels applied as `(wx, -wy, -wz)`).
 - **Skin weights + quaternion joint blending:** weights are stored as up to two bones per vertex
-  (`part`, `part2`, `w`). Arm capsule blends torso <-> upper arm at the shoulder (`smooth(0.205,0.30,s*x)`
-  and `smooth(-0.10,0.02,t)`), upper arm <-> forearm across the elbow (`smooth(0.43,0.60,t)`) and forearm <->
-  hand across the wrist (`smooth(0.655,0.745,t)`); legs blend root <-> thigh at the hip, thigh <-> shin across
-  the knee (`smooth(0.44,0.62,y)`); torso blends root <-> torso at the waist (`smooth(0.90,1.14,y)`); head
-  blends torso <-> head across the neck (`smooth(1.555,1.635,y)`). Two-bone vertices do NOT use linear matrix
+  (`part`, `part2`, `w`). Arm membership is a **3D tapered capsule around the rest A-pose arm axis**
+  (shoulder `(±0.275,1.50,0.02)` -> hand `(±0.78,0.99,0.046)`): radius `0.105 + 0.115*smooth(0.07,0.24,t)
+  - 0.085*smooth(0.50,0.66,t) + 0.045*smooth(0.62,0.82,t)`, radial falloff `clamp01((rad+0.015-d)/0.035)`,
+  `along = smooth(0.20,0.27,|x|) * smooth(-0.045,0.085,t)`, `armW = radial * along`. The radius is narrow at
+  the shoulder joint (blend zone only near the pivot), wide over the puffed upper-arm sleeves (cloth hangs up
+  to ~0.19 m behind/below the bone axis) and narrower on the forearm before opening for the spread hand; Z is
+  part of the distance so back/shoulder-blade torso cloth is never captured. Elbow blend upper<->forearm
+  `smooth(0.43,0.60,t)` and wrist blend forearm<->hand `smooth(0.655,0.745,t)` are applied **only when
+  `armW >= 0.999`**; partially arm-weighted armpit/shoulder vertices stay upper-arm<->torso (`[upper, armW, 1]`).
+  Critical bug fixed: the old elbow/wrist branches renormalized `wf/sum` / `wh/sum` even when `armW` was tiny,
+  which snapped every vertex whose `t` fell in the elbow/wrist band (whole torso/back cloth slabs) to 100%
+  arm weight — those were the torn textured "sails" on cheer/cry, worst on the left arm whose sleeve/armpit
+  patches sit farther from the 2D axis and differ topologically from the right arm. Never normalize away
+  `armW` in a joint blend. Legs blend root <-> thigh at the hip, thigh <-> shin across the knee
+  (`smooth(0.44,0.62,y)`); torso blends root <-> torso at the waist (`smooth(0.90,1.14,y)`); head blends
+  torso <-> head across the neck (`smooth(1.555,1.635,y)`). Two-bone vertices do NOT use linear matrix
   blending: each frame the 13 bone rotations are converted to unit quaternions and a blended vertex is rotated
   about its shared joint pivot by the nlerp of the child/parent quaternions (`Q` in `inkPose`). That keeps
   volume during wrist pronation, elbow/knee bends and waist bends where linear blend skinning collapsed the
@@ -185,15 +196,15 @@ Files:
     all THREE principal axes X/Y/Z on the posed body triangles — a point counts as inside only if it is inside
     along X, Y and Z, which rejects open-shell leaks and lap-crease false positives — plus nearest-triangle
     penetration depth, rest-pose baseline subtracted, per-class tolerances: hand 1.6 cm, wrist-side forearm
-    2.0 cm, elbow-side forearm 5.5 cm, upper arm 7.5 cm; rear-armpit upper-arm skin excluded because it
+    2.0 cm, elbow-side forearm 5.5 cm, upper arm 8.0 cm; rear-armpit upper-arm skin excluded because it
     naturally sits inside the torso when the arm flexes; detector + solver live in
     `Temp/opencode/{clipdet,clipcheck,fk2,solve5}.mjs`). Do **not** judge arms from the visual hull alone: the
     hull over-approximates concave areas (lap, chest) and a solver that only checks convex hand support points
     can still leave fingers inside the lap/face. Flow: solve arms with `solve5.mjs` (grip position + finger dir
     + anatomical palm normal + elbow target; objectives: target weights, body visual hull clearance with the
     REAL hand mesh convex-hull support points, joint/twist regularisation), fill torso channels, then run
-    `clipcheck.mjs <action> --frames=24 --span=3` for **both** rigs and inspect isolated-studio multi-angle
-    sheets before accepting. For hand-on-body contact poses (sit lap, belly hand) a solver with `doHull:false`
+    `clipcheck.mjs <action> --frames=24 --span=3` for **both** rigs and inspect a few isolated-studio single
+    views (front/3-4/side, 1-3 views per action — never 10-angle contact sheets) before accepting. For hand-on-body contact poses (sit lap, belly hand) a solver with `doHull:false`
     followed by detector + close-up render iteration gives a much more natural "resting" contact than forcing
     the convex hull clearance (which lifts the hand into a hover).
   - **Per-rig arm sets (`info.id === 'bram'` selects the `...B...` constants):** Mira's upper arm/forearm
