@@ -12,6 +12,42 @@ const lerp = (a, b, k) => a + (b - a) * k;
 const ease = u => { u = clamp(u, 0, 1); return u * u * (3 - 2 * u); };
 const cap = s => String(s || '').replace(/(^|[\s_-])([a-z])/g, (m, p, c) => p + c.toUpperCase());
 const RENDER_W = 1280, RENDER_H = 720, FOV = 56 * Math.PI / 180;
+
+// Shader trim hook (runs before the Ink Studio renderer creates its GL programs):
+// 1. The cleanup resolve (CLEAN_FS) is never enabled by the tavern/studio looks; compiling a stub saves a cold
+//    multi-second program link on ANGLE/FXC.
+// 2. In the patterned resolve shader the renderer always runs its KEY_FS pass first and sets u_keyOn = 1, so the
+//    inline keyCalc() fallback path is dead code; removing it cuts the POST_FS link from ~6.5 s to ~2.2 s with
+//    identical output (verified against reference screenshots).
+(function trimInkStudioShaders() {
+  try {
+    if (typeof WebGL2RenderingContext === 'undefined') return;
+    const proto = WebGL2RenderingContext.prototype;
+    if (proto.__egTavernShaderTrim) return;
+    const origShaderSource = proto.shaderSource;
+    proto.shaderSource = function (shader, source) {
+      if (typeof source === 'string') {
+        if (source.indexOf('uniform sampler2D u_look, u_dep;') >= 0 && source.indexOf('uniform float u_keep, u_lineClean;') >= 0) {
+          source = '#version 300 es\nprecision highp float;\nout vec4 o;\nvoid main(){ o = vec4(0.0); }\n';
+        } else if (source.indexOf('out vec4 o;') >= 0 && source.indexOf('Cell cellAtL(') >= 0 && source.indexOf('ivec3 keyCalc(ivec2 q) {') >= 0) {
+          const a = source.indexOf('ivec3 keyCalc(ivec2 q) {');
+          const b = source.indexOf('bool differs', a);
+          if (a >= 0 && b > a) {
+            source = source.slice(0, a) + source.slice(b);
+            const k1 = source.indexOf('ivec3 keyAt(ivec2 q) {');
+            const k2 = source.indexOf('bool differs', k1);
+            if (k1 >= 0 && k2 > k1) {
+              source = source.slice(0, k1) + 'ivec3 keyAt(ivec2 q) { ivec2 s = textureSize(u_keyTex, 0); if (q.x < 0 || q.y < 0 || q.x >= s.x || q.y >= s.y) return ivec3(-99999); ivec4 k = texelFetch(u_keyTex, q, 0); return k.w == 1 ? k.xyz : ivec3(-99999); }\n' + source.slice(k2);
+            }
+            source = source.replace('ivec3 keyCalc(ivec2 q);', '');
+          }
+        }
+      }
+      return origShaderSource.call(this, shader, source);
+    };
+    proto.__egTavernShaderTrim = true;
+  } catch { /* shader trim is optional */ }
+})();
 const GRADES = ['neutral', 'warm', 'cold', 'blood', 'ash'];
 const WEATHERS = ['clear', 'rain', 'storm', 'fog', 'snow'];
 const LAB_IDS = ['mira', 'bram'];
@@ -21,8 +57,17 @@ const BUILD_ACTORS = [{ id: 'mira', mood: 'calm' }, { id: 'bram', mood: 'calm' }
 const ACTION_GROUP_ORDER = ['Ambient', 'Social', 'Work', 'Movement', 'Combat', 'Fun', 'States'];
 
 const GFX = window.EGGraphics;
-if (GFX && typeof GFX.applyPreset === 'function') { try { GFX.applyPreset('quality'); } catch { /* keep saved */ } }
-const GFX_FALLBACK = { resolution: 1280, detail: 'medium', atmosphere: 'full', opaque: true, fps: 60, drift: true, cull: true, minRadius: 0, minAlpha: 0, supportRadius: 3, patterns: true, lightShape: true, edges: true, surfaces: true };
+const MOBILE = !!(GFX && GFX.isMobile);
+if (GFX && typeof GFX.applyPreset === 'function') {
+  // Desktop keeps the full-quality look it always forced; phones start on the tuned 60 fps preset instead of 720p/full
+  // atmosphere (the 640x360 art grid is the same authored pixel art; adaptive scaling can still drop to 480x270).
+  try {
+    GFX.applyPreset(MOBILE ? 'mobile' : 'quality');
+    if (MOBILE) GFX.set({ lightShape: false, minRadius: 0.25, minAlpha: 1 / 255, supportRadius: 2.5 });
+  } catch { /* keep saved */ }
+}
+const GFX_FALLBACK = { resolution: MOBILE ? 640 : 1280, detail: MOBILE ? 'low' : 'medium', atmosphere: MOBILE ? 'off' : 'full', opaque: true, fps: 60, drift: true, cull: true, minRadius: 0, minAlpha: 0, supportRadius: 3, patterns: true, lightShape: !MOBILE, edges: true, surfaces: true };
+const FX_W_MOBILE = 480, FX_H_MOBILE = 270;
 function gfxState() { try { return (GFX && GFX.state) || GFX_FALLBACK; } catch { return GFX_FALLBACK; } }
 function pixelTarget() { try { return (GFX && GFX.pixels && GFX.pixels()) || { width: RENDER_W, height: RENDER_H }; } catch { return { width: RENDER_W, height: RENDER_H }; } }
 function artTarget() { try { return (GFX && GFX.artPixels && GFX.artPixels()) || { width: 640, height: 360 }; } catch { return { width: 640, height: 360 }; } }
@@ -44,6 +89,7 @@ const S = {
   renderer: null, world: null, mainWorld: null, studioWorld: null, isolated: false, studioBuilding: null, scene: null, worldCount: 0, building: null,
   ready: false, running: false, raf: 0, lastTs: 0, t: 0, labClock: 0, fps: 0, fpsAcc: 0, fpsN: 0, fpsAt: 0, lastFilter: '', renderCam: null,
   cam: null, home: null, camAnim: null, focusReturnAt: 0, lastVisualFocus: 'wide', sway: 1, drag: null, lastGameSession: null,
+  mobile: MOBILE, fxW: RENDER_W, fxH: RENDER_H, lastHud: 0, lastHudText: '', lowFps: 0, adaptStage: 0, readyAt: 0,
   lab: { active: false, actor: 'mira', mode: 'center', current: { mira: 'idle', bram: 'idle' }, timers: { mira: 0, bram: 0 }, rage: { mira: false, bram: false } },
   game: { active: false, tavern: false, view: null, actors: [] },
   fx: FX,
@@ -80,7 +126,9 @@ function createDom() {
   S.loadingEl = rig.querySelector('.eg-tav-loading');
   S.loadingEl.querySelector('img').src = '/scene/tavern-poster.png';
   S.ctx = S.fxCanvas.getContext('2d');
-  for (const c of [S.glCanvas, S.fxCanvas]) { c.width = RENDER_W; c.height = RENDER_H; }
+  S.fxW = MOBILE ? FX_W_MOBILE : RENDER_W; S.fxH = MOBILE ? FX_H_MOBILE : RENDER_H;
+  S.glCanvas.width = RENDER_W; S.glCanvas.height = RENDER_H;
+  S.fxCanvas.width = S.fxW; S.fxCanvas.height = S.fxH;
 
   // in-game mount inside #stage-wrap (below scene labels / people chips)
   const wrap = $('stage-wrap');
@@ -372,10 +420,35 @@ function hideLoading() {
 }
 function revealCanvas() {
   if (!S.frameEl) return;
+  // The 3D unfold animation re-rasterises a full-screen WebGL canvas for 0.76s; skip it on phones where the first
+  // painted frames are the most fragile (the loading poster already unfolded while the world baked).
+  if (S.mobile) { clearTimeout(S.revealTimer); S.frameEl.classList.remove('reveal'); return; }
   S.frameEl.classList.remove('reveal'); void S.frameEl.offsetWidth; S.frameEl.classList.add('reveal');
   clearTimeout(S.revealTimer); S.revealTimer = setTimeout(() => S.frameEl && S.frameEl.classList.remove('reveal'), 760);
 }
 
+let sceneScriptsPromise = null;
+function loadClassicScript(src) {
+  return new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = src; s.async = false;
+    s.onload = () => resolve();
+    s.onerror = () => reject(new Error('Failed to load ' + src));
+    document.head.appendChild(s);
+  });
+}
+// The Ink Studio bundle (15 MB) and the imported cast meshes (1.7 MB) are loaded off the start-screen critical path.
+// They are fetched after first paint / before the Lab or the tavern needs them, instead of parsing up front.
+function ensureSceneScripts() {
+  if (typeof window.makeBuilder === 'function' && window.EGInkCast) return Promise.resolve();
+  if (!sceneScriptsPromise) {
+    sceneScriptsPromise = (async () => {
+      if (typeof window.makeBuilder !== 'function') await loadClassicScript('/ink/dist/ink-studio.browser.js');
+      if (!window.EGInkCast) await loadClassicScript('/scene/ink_cast.js');
+    })().catch(e => { sceneScriptsPromise = null; throw e; });
+  }
+  return sceneScriptsPromise;
+}
 function makeScene() {
   if (typeof window.EGMakeTavern !== 'function' || typeof window.EGCast === 'undefined') throw new Error('Tavern scene scripts did not load');
   const SS = (typeof SpriteSurface !== 'undefined' ? SpriteSurface : window.SpriteSurface);
@@ -386,20 +459,31 @@ function makeScene() {
 async function ensureWorld() {
   if (S.world) return S.world;
   if (S.building) return S.building;
+  const nextPaint = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+  const setCaption = text => { const el = S.loadingEl && S.loadingEl.querySelector('.eg-load-text'); if (el) el.textContent = text; };
   S.building = (async () => {
-    showLoading('Unfolding the Gilded Ram…');
-    // Let the poster and loading overlay paint before the synchronous bake blocks the main thread.
-    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    showLoading(MOBILE ? 'Unfolding the Gilded Ram…' : 'Unfolding the Gilded Ram…');
+    // Let the poster and loading overlay paint before each synchronous step blocks the main thread.
+    await nextPaint();
+    setCaption(MOBILE ? 'Carving oak and stone…' : 'Building the hall…');
+    await ensureSceneScripts();
     const scene = makeScene();
     const world = scene.build(scene.seed || 11, { actors: BUILD_ACTORS.map(a => ({ ...a })) });
     if (!S.renderer) {
-      S.renderer = createRenderer(S.glCanvas, { toolkit: { KIT, makeBuilder, makeSculpt, PixelLook } });
+      setCaption('Lighting the hearth…');
+      await nextPaint();
+      // The palette-lookup post shader is a huge optional variant (multi-second ANGLE/Metal compile). The regular
+      // palette resolve renders the same pixel art without it; skip it so first load is much faster.
+      const renderLook = Object.assign(Object.create(PixelLook), { paletteLookup: null });
+      S.renderer = createRenderer(S.glCanvas, { toolkit: { KIT, makeBuilder, makeSculpt, PixelLook: renderLook } });
     }
     S.scene = scene; S.world = world; S.mainWorld = world; S.ready = false;
     S.worldCount = world.count || (world.data ? Math.round(world.data.length / 16) : 0);
     if (S.lab.active) setupLabScene();
     else if (S.game.active && S.game.tavern) setupGameScene();
     else { world.direct(BUILD_ACTORS); setCameraHome(gameHomeCam()); }
+    setCaption('Warming the hearth…');
+    await nextPaint();
     startLoop();
     return world;
   })();
@@ -917,17 +1001,71 @@ function radial(ctx, x, y, r, stops) {
   for (const [o, c] of stops) g.addColorStop(o, c);
   ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, Math.max(1, r), 0, TAU); ctx.fill();
 }
+const glowCache = new Map();
+function glowSprite(color, mid, midAlpha) {
+  const key = color + '|' + mid + '|' + midAlpha;
+  let c = glowCache.get(key);
+  if (!c && typeof document !== 'undefined') {
+    c = document.createElement('canvas'); c.width = c.height = 64;
+    const g = c.getContext('2d');
+    const grd = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    grd.addColorStop(0, `rgba(${color},1)`);
+    grd.addColorStop(mid, `rgba(${color},${midAlpha})`);
+    grd.addColorStop(1, `rgba(${color},0)`);
+    g.fillStyle = grd; g.fillRect(0, 0, 64, 64);
+    glowCache.set(key, c);
+  }
+  return c;
+}
+const radialSpriteCache = new Map();
+function drawRadial(ctx, x, y, r, alpha, key, stops) {
+  let sp = radialSpriteCache.get(key);
+  if (!sp && typeof document !== 'undefined') {
+    sp = document.createElement('canvas'); sp.width = sp.height = 64;
+    const g = sp.getContext('2d');
+    const grd = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    for (const [o, col, a] of stops) grd.addColorStop(o, `rgba(${col},${a})`);
+    g.fillStyle = grd; g.fillRect(0, 0, 64, 64);
+    radialSpriteCache.set(key, sp);
+  }
+  if (!sp) return;
+  ctx.save(); ctx.globalAlpha = clamp(alpha, 0, 1); ctx.drawImage(sp, x - r, y - r, r * 2, r * 2); ctx.restore();
+}
+const vignetteCache = new Map();
+function vignetteSprite(vc) {
+  let c = vignetteCache.get(vc);
+  if (!c && typeof document !== 'undefined') {
+    c = document.createElement('canvas'); c.width = c.height = 128;
+    const g = c.getContext('2d');
+    const grd = g.createRadialGradient(64, 64, 64 * 0.248, 64, 64, 64);
+    grd.addColorStop(0, `rgba(${vc},0)`);
+    grd.addColorStop(0.62, `rgba(${vc},0.35)`);
+    grd.addColorStop(1, `rgba(${vc},1)`);
+    g.fillStyle = grd; g.fillRect(0, 0, 128, 128);
+    vignetteCache.set(vc, c);
+  }
+  return c;
+}
 function lightGlow(ctx, point, color, alpha, radius) {
   if (!point || alpha <= 0.005) return;
   const r = clamp(radius * (point.s / 150), 70, 620);
-  radial(ctx, point.x, point.y, r, [[0, `rgba(${color},${alpha.toFixed(3)})`], [0.45, `rgba(${color},${(alpha * 0.42).toFixed(3)})`], [1, `rgba(${color},0)`]]);
+  const sp = glowSprite(color, 0.45, 0.42);
+  if (sp) {
+    ctx.save(); ctx.globalAlpha = clamp(alpha, 0, 1); ctx.drawImage(sp, point.x - r, point.y - r, r * 2, r * 2); ctx.restore();
+  } else {
+    radial(ctx, point.x, point.y, r, [[0, `rgba(${color},${alpha.toFixed(3)})`], [0.45, `rgba(${color},${(alpha * 0.42).toFixed(3)})`], [1, `rgba(${color},0)`]]);
+  }
 }
 
 function renderFxOverlay(dt, renderCam) {
   const ctx = S.ctx;
   if (!ctx) return;
   const C = FX.C, T = FX.T, t = S.t;
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  // The 2D overlay is drawn in a fixed 1280x720 logical space; on phones the backing canvas is a smaller 480x270 so
+  // full-screen fills/gradients/veils cover 7x fewer pixels.
+  const fsx = S.fxCanvas.width / RENDER_W, fsy = S.fxCanvas.height / RENDER_H;
+  ctx.setTransform(fsx, 0, 0, fsy, 0, 0);
+  ctx.globalAlpha = 1;
   ctx.clearRect(0, 0, RENDER_W, RENDER_H);
   ctx.globalCompositeOperation = 'source-over';
 
@@ -957,26 +1095,24 @@ function renderFxOverlay(dt, renderCam) {
   if (C.weather === 'storm' && C.weatherInt > 0.1) lightGlow(ctx, projectWorld(-5.2, 3.0, -3.0), '190,220,255', 0.22 * C.weatherInt * (0.5 + 0.5 * Math.sin(t * 2.1)), 260);
   ctx.globalCompositeOperation = 'source-over';
 
-  // ---- fog / smoke / dust / spark particles
+  // ---- fog / smoke / dust / spark particles (pre-rendered radial sprites; no gradient objects per frame)
   for (const p of FX.particles) {
     const u = p.age / p.life, fade = Math.sin(Math.PI * Math.min(1, Math.max(0, u)));
     if (p.kind === 'smoke') {
       const a = p.a * (0.55 + 0.45 * C.smoke) * fade;
       if (a < 0.005) continue;
-      radial(ctx, p.x, p.y, p.r, [[0, `rgba(38,34,30,${a.toFixed(3)})`], [0.55, `rgba(30,28,26,${(a * 0.5).toFixed(3)})`], [1, 'rgba(20,20,20,0)']]);
+      drawRadial(ctx, p.x, p.y, p.r, a, 'smoke', [[0, '38,34,30', 1], [0.55, '30,28,26', 0.5], [1, '20,20,20', 0]]);
     } else if (p.kind === 'fog') {
       const a = p.a * fade * clamp(fogEff + (C.weather === 'fog' ? C.weatherInt * 0.3 : 0), 0, 1);
       if (a < 0.004) continue;
-      ctx.save(); ctx.translate(p.x + Math.sin(t * 0.22 + p.ph) * 26, p.y + Math.cos(t * 0.17 + p.ph) * 10);
-      radial(ctx, 0, 0, p.r, [[0, `rgba(170,190,195,${a.toFixed(3)})`], [0.5, `rgba(140,165,175,${(a * 0.55).toFixed(3)})`], [1, 'rgba(110,140,150,0)']]);
-      ctx.restore();
+      drawRadial(ctx, p.x + Math.sin(t * 0.22 + p.ph) * 26, p.y + Math.cos(t * 0.17 + p.ph) * 10, p.r, a, 'fogp', [[0, '170,190,195', 1], [0.5, '140,165,175', 0.55], [1, '110,140,150', 0]]);
     } else if (p.kind === 'dust') {
       const a = p.a * fade * (0.3 + 0.7 * (FX.curDust == null ? C.dust : FX.curDust));
-      radial(ctx, p.x, p.y, p.r, [[0, `rgba(155,132,106,${a.toFixed(3)})`], [1, 'rgba(120,105,90,0)']]);
+      drawRadial(ctx, p.x, p.y, p.r, a, 'dustp', [[0, '155,132,106', 1], [1, '120,105,90', 0]]);
     } else if (p.kind === 'spark' || p.kind === 'ember') {
       const a = p.a * fade * (p.kind === 'ember' ? clamp(C.hearth * 1.2, 0, 1) : 1);
       ctx.save(); ctx.globalCompositeOperation = 'screen';
-      radial(ctx, p.x, p.y, p.r * 4.5, [[0, `rgba(255,205,120,${a.toFixed(3)})`], [0.35, `rgba(255,140,60,${(a * 0.6).toFixed(3)})`], [1, 'rgba(255,90,20,0)']]);
+      drawRadial(ctx, p.x, p.y, p.r * 4.5, a, 'ember', [[0, '255,205,120', 1], [0.35, '255,140,60', 0.6], [1, '255,90,20', 0]]);
       ctx.restore();
     }
   }
@@ -996,20 +1132,18 @@ function renderFxOverlay(dt, renderCam) {
 
   // ---- smoke / fog sheet veils
   if (C.smoke > 0.02) {
-    ctx.save();
     for (let i = 0; i < 3; i++) {
       const x = (RENDER_W * (0.25 + 0.3 * i) + Math.sin(t * 0.16 + i * 2.1) * 110) % RENDER_W;
       const y = RENDER_H * (0.25 + 0.16 * i) + Math.sin(t * 0.23 + i) * 30;
-      radial(ctx, x, y, 440, [[0, `rgba(24,22,21,${(0.22 * C.smoke).toFixed(3)})`], [0.55, `rgba(20,20,20,${(0.1 * C.smoke).toFixed(3)})`], [1, 'rgba(10,10,10,0)']]);
+      drawRadial(ctx, x, y, 440, 0.22 * C.smoke, 'smokebank', [[0, '24,22,21', 1], [0.55, '20,20,20', 0.45], [1, '10,10,10', 0]]);
     }
-    ctx.restore();
   }
   if (fogEff > 0.02) {
     ctx.save(); ctx.globalCompositeOperation = 'screen';
     for (let i = 0; i < 4; i++) {
       const x = (RENDER_W * (0.15 + 0.25 * i) + Math.sin(t * 0.1 + i * 1.8) * 160 + RENDER_W) % RENDER_W;
       const y = RENDER_H * (0.55 + 0.09 * Math.sin(i * 1.7 + t * 0.12));
-      radial(ctx, x, y, 360, [[0, `rgba(120,145,155,${(0.10 * fogEff).toFixed(3)})`], [0.6, `rgba(100,125,140,${(0.06 * fogEff).toFixed(3)})`], [1, 'rgba(80,110,125,0)']]);
+      drawRadial(ctx, x, y, 360, 0.10 * fogEff, 'fogbank', [[0, '120,145,155', 1], [0.6, '100,125,140', 0.6], [1, '80,110,125', 0]]);
     }
     ctx.restore();
   }
@@ -1019,7 +1153,7 @@ function renderFxOverlay(dt, renderCam) {
   if (alert > 0.03) {
     ctx.save(); ctx.globalCompositeOperation = 'screen';
     const pulse = 0.55 + 0.45 * Math.sin(t * 2.6);
-    radial(ctx, RENDER_W / 2, RENDER_H / 2, 760, [[0.45, 'rgba(0,0,0,0)'], [1, `rgba(200,32,28,${(0.22 * alert * pulse).toFixed(3)})`]]);
+    drawRadial(ctx, RENDER_W / 2, RENDER_H / 2, 760, 0.22 * alert * pulse, 'alert', [[0, '200,32,28', 0], [0.45, '200,32,28', 0], [1, '200,32,28', 1]]);
     ctx.fillStyle = `rgba(200,28,24,${(0.05 * alert * pulse).toFixed(3)})`; ctx.fillRect(0, 0, RENDER_W, RENDER_H);
     ctx.restore();
   }
@@ -1031,12 +1165,20 @@ function renderFxOverlay(dt, renderCam) {
   else if (grade === 'blood') { ctx.fillStyle = 'rgba(122,10,18,0.15)'; ctx.fillRect(0, 0, RENDER_W, RENDER_H); }
   else if (grade === 'ash') { ctx.fillStyle = 'rgba(95,100,102,0.17)'; ctx.fillRect(0, 0, RENDER_W, RENDER_H); }
 
-  // ---- vignette
+  // ---- vignette (cached radial sprite drawn with globalAlpha; no per-frame gradient creation)
   const vg = clamp(0.32 + C.vignette * 0.52 + C.smoke * 0.08, 0, 0.95);
   const vc = grade === 'blood' ? '48,5,9' : grade === 'cold' ? '6,12,20' : '2,5,8';
-  const vgrd = ctx.createRadialGradient(RENDER_W / 2, RENDER_H / 2, RENDER_H * 0.3, RENDER_W / 2, RENDER_H / 2, RENDER_W * 0.68);
-  vgrd.addColorStop(0, `rgba(${vc},0)`); vgrd.addColorStop(0.62, `rgba(${vc},${(vg * 0.35).toFixed(3)})`); vgrd.addColorStop(1, `rgba(${vc},${vg.toFixed(3)})`);
-  ctx.fillStyle = vgrd; ctx.fillRect(0, 0, RENDER_W, RENDER_H);
+  const vs = vignetteSprite(vc);
+  if (vs) {
+    const half = RENDER_W * 0.68;
+    ctx.save(); ctx.globalAlpha = clamp(vg, 0, 1);
+    ctx.drawImage(vs, RENDER_W / 2 - half, RENDER_H / 2 - half, half * 2, half * 2);
+    ctx.restore();
+  } else {
+    const vgrd = ctx.createRadialGradient(RENDER_W / 2, RENDER_H / 2, RENDER_H * 0.3, RENDER_W / 2, RENDER_H / 2, RENDER_W * 0.68);
+    vgrd.addColorStop(0, `rgba(${vc},0)`); vgrd.addColorStop(0.62, `rgba(${vc},${(vg * 0.35).toFixed(3)})`); vgrd.addColorStop(1, `rgba(${vc},${vg.toFixed(3)})`);
+    ctx.fillStyle = vgrd; ctx.fillRect(0, 0, RENDER_W, RENDER_H);
+  }
 
   // ---- flash (lightning, impacts, fire)
   let flash = FX.flash;
@@ -1072,7 +1214,7 @@ function drawWeather(ctx, t, C) {
   }
   if (w === 'rain' || w === 'storm') {
     const n = w === 'storm' ? 190 : 130, speed = w === 'storm' ? 1250 : 820;
-    ctx.strokeStyle = `rgba(185,215,240,${(0.17 + 0.24 * I).toFixed(3)})`; ctx.lineWidth = 1.25;
+    ctx.strokeStyle = `rgba(185,215,240,${(0.17 + 0.24 * I).toFixed(3)})`; ctx.lineWidth = S.mobile ? 2.4 : 1.25;
     ctx.beginPath();
     for (let i = 0; i < n; i++) {
       const x = (i * 73.3 + t * speed * 0.22) % (RENDER_W + 150) - 75;
@@ -1085,7 +1227,7 @@ function drawWeather(ctx, t, C) {
       const x = (i * 117.1 + Math.sin(t * 0.6 + i * 1.7) * 36 + t * 20) % RENDER_W;
       const y = (i * 83.9 + t * (32 + (i % 5) * 9)) % RENDER_H;
       ctx.fillStyle = `rgba(235,242,255,${(0.3 + 0.35 * I).toFixed(3)})`;
-      ctx.beginPath(); ctx.arc(x, y, 1.2 + (i % 3) * 0.7, 0, TAU); ctx.fill();
+      ctx.beginPath(); ctx.arc(x, y, (1.2 + (i % 3) * 0.7) * (S.mobile ? 2 : 1), 0, TAU); ctx.fill();
     }
   }
   ctx.restore();
@@ -1121,6 +1263,12 @@ function computeRenderCam(dt) {
 
 function applyCanvasFilter() {
   const C = FX.C;
+  // CSS filters on a WebGL canvas force an extra full-screen compositing pass every frame (very slow in mobile Safari).
+  // The 2D overlay already handles dimming/grade veils on phones, so mobile skips the CSS filter entirely.
+  if (S.mobile) {
+    if (S.lastFilter !== '') { S.lastFilter = ''; if (S.glCanvas && S.glCanvas.style.filter) S.glCanvas.style.filter = ''; }
+    return;
+  }
   let bright = clamp(0.55 + 0.5 * C.ambient, 0.42, 1.12);
   if (C.weather === 'storm') bright *= 0.93; else if (C.weather === 'fog') bright *= 0.97;
   let sat = 1, contrast = 1, gray = 0, sepia = 0, hue = 0;
@@ -1132,11 +1280,37 @@ function applyCanvasFilter() {
   if (str !== S.lastFilter) { S.lastFilter = str; if (S.glCanvas) S.glCanvas.style.filter = str; }
 }
 
-function updateHud() {
+function updateHud(force) {
   const el = $('eg-lab-status');
   if (!el) return;
   if (!S.lab.active) return;
-  el.textContent = `${S.lab.mode === 'ambient' ? 'Ambient choreography' : 'Stage center'} · splats ${S.worldCount.toLocaleString('en-US')} · ${S.fps.toFixed(0)} fps`;
+  const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  if (!force && now - S.lastHud < 400) return;
+  S.lastHud = now;
+  const text = `${S.lab.mode === 'ambient' ? 'Ambient choreography' : 'Stage center'} · splats ${S.worldCount.toLocaleString('en-US')} · ${S.fps.toFixed(0)} fps`;
+  if (text !== S.lastHudText) { S.lastHudText = text; el.textContent = text; }
+}
+
+// Phone frame-budget guard: if the display refresh drops below ~55 fps for two consecutive half-second windows, step
+// the render down (640 -> 480 art resolution, then optional shader toggles) instead of living at 30-45 fps.
+function adaptQuality(fps) {
+  if (!S.mobile || !S.ready || !S.readyAt || typeof document === 'undefined' || document.visibilityState === 'hidden') return;
+  const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  // Let the first paint / poster hand-off / one-time GC settle before judging the steady frame budget.
+  if (now - S.readyAt < 1500) { S.lowFps = 0; return; }
+  if (fps < 55) S.lowFps++; else S.lowFps = 0;
+  if (S.lowFps < 2 || !GFX) return;
+  S.lowFps = 0;
+  const st = gfxState();
+  if (st.resolution > 480) {
+    S.readyAt = now;
+    try { GFX.setResolution(480); } catch { /* ignore */ }
+    return;
+  }
+  if (S.adaptStage === 0) {
+    S.adaptStage = 1; S.readyAt = now;
+    try { GFX.set({ lightShape: false, edges: false, drift: false, supportRadius: 2.5 }); } catch { /* ignore */ }
+  }
 }
 
 function tick(now) {
@@ -1144,11 +1318,15 @@ function tick(now) {
   if (!S.running) return;
   if (!loopWanted()) { S.running = false; return; }
   if (!S.lastTs) S.lastTs = now;
-  let dt = (now - S.lastTs) / 1000; S.lastTs = now;
-  if (!(dt > 0)) dt = 1 / 60; dt = Math.min(dt, 0.05);
+  const rawDt = (now - S.lastTs) / 1000; S.lastTs = now;
+  let dt = rawDt > 0 ? Math.min(rawDt, 0.05) : 1 / 60;
   S.t += dt; S.labClock += dt;
-  S.fpsAcc += dt; S.fpsN++;
-  if (S.fpsAcc >= 0.5) { S.fps = S.fpsN / S.fpsAcc; S.fpsAcc = 0; S.fpsN = 0; }
+  // FPS uses the real frame delta (not the clamped animation step) and ignores long pauses (tab hidden / first shader).
+  if (rawDt > 0 && rawDt < 0.25) { S.fpsAcc += rawDt; S.fpsN++; }
+  if (S.fpsAcc >= 0.5) {
+    S.fps = S.fpsN / S.fpsAcc; S.fpsAcc = 0; S.fpsN = 0;
+    adaptQuality(S.fps);
+  }
   if (S.lab.active) updateLabTimers();
   if (S.world && S.renderer) {
     try {
@@ -1177,7 +1355,7 @@ function tick(now) {
         spriteSurfaces: g.surfaces !== false,
         ...(changedRows !== undefined ? { changedRows } : {})
       });
-      if (!S.ready) { S.ready = true; hideLoading(); revealCanvas(); if (S.lab.active) { S.labEl.classList.remove('building'); updateLabUI(); } }
+      if (!S.ready) { S.ready = true; S.readyAt = now; hideLoading(); revealCanvas(); if (S.lab.active) { S.labEl.classList.remove('building'); updateLabUI(); } }
       if (S.isolated) { S.glCanvas.style.filter = 'none'; }
       else { renderFxOverlay(dt, view); applyCanvasFilter(); }
       updateHud();
@@ -1310,6 +1488,8 @@ function updateLabUI() {
 function init() {
   if (S.inited) return;
   try { createDom(); } catch (e) { sceneStartedError(e); }
+  // Warm the deferred scene scripts after the start screen has painted so tapping Lab later skips the download/parse wait.
+  setTimeout(() => { if (typeof document === 'undefined' || document.visibilityState !== 'hidden') ensureSceneScripts().catch(() => {}); }, 350);
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true }); else init();
 

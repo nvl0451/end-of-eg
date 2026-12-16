@@ -51,7 +51,13 @@
       // keep their own authored density (only the user's detail setting applies) so faces and silhouettes stay crisp;
       // scene + five characters stays under 130k, inside the 150k budget.
       const DS = root.EGGraphics && typeof root.EGGraphics.detailScale === 'function' ? root.EGGraphics.detailScale() : 1;
-      const TAVERN_SPACING = 2.05, envSpacing = DS * TAVERN_SPACING;
+      // Mobile: the phone screen shows ~166 art px of the 640x360 frame across its width, so coarser environment dabs
+      // are visually invisible there while cutting the splat count (and bake + fill cost) by ~2.5x. Cast keeps its
+      // authored density so faces/poses stay crisp.
+      const mobile = !!(root.EGGraphics && root.EGGraphics.isMobile);
+      const smallScreen = Math.min((root.screen && root.screen.width) || 9999, (root.screen && root.screen.height) || 9999) <= 500;
+      const TAVERN_SPACING = Number(root.__TAVERN_SPACING__) || (mobile ? (smallScreen ? 4.0 : 3.0) : 2.05);
+      const envSpacing = DS * TAVERN_SPACING;
       let spacingScale = envSpacing;
       for (const [fn, oi] of [['box', 3], ['ball', 3], ['lathe', 4], ['tube', 4], ['torus', 4]]) {
         const orig = S[fn].bind(S);

@@ -41,12 +41,25 @@
     { value: 2.5, label: '2.5 σ — tighter quads', key: '2.5' }
   ];
   const FALLBACKS = RESOLUTIONS.map(r => r.width);
-  const PRESET_LABELS = { performance: 'Performance', balanced: 'Balanced', quality: 'Quality', custom: 'Custom' };
+  const PRESET_LABELS = { performance: 'Performance', balanced: 'Balanced', quality: 'Quality', mobile: 'Mobile', custom: 'Custom' };
   const PRESETS = {
     performance: { resolution: 480, detail: 'low', atmosphere: 'off', opaque: true, fps: 60, drift: true },
     balanced: { resolution: 640, detail: 'medium', atmosphere: 'fog', opaque: true, fps: 60, drift: true },
-    quality: { resolution: 1280, detail: 'medium', atmosphere: 'full', opaque: true, fps: 60, drift: true }
+    quality: { resolution: 1280, detail: 'medium', atmosphere: 'full', opaque: true, fps: 60, drift: true },
+    // Phones: 640x360 is the authored 640x360 art grid (same crisp art as 1280's 2x delivery), low detail trims
+    // splat count, and atmosphere off drops the renderer haze/shaft passes. Adaptive scaling can step down to 480.
+    mobile: { resolution: 640, detail: 'low', atmosphere: 'off', opaque: true, fps: 60, drift: true }
   };
+  const IS_MOBILE = (() => {
+    try {
+      const nav = root.navigator || {};
+      const ua = String(nav.userAgent || '');
+      const touch = !!(root.matchMedia && root.matchMedia('(pointer: coarse)').matches);
+      const minSide = Math.min((root.screen && root.screen.width) || 9999, (root.screen && root.screen.height) || 9999);
+      const cores = Number(nav.hardwareConcurrency) || 4;
+      return /Android|iPhone|iPad|iPod|Mobile|Silk/i.test(ua) || (touch && minSide <= 900) || (touch && cores <= 4 && minSide <= 1200);
+    } catch { return false; }
+  })();
   const DEFAULTS = { ...PRESETS.balanced, cull: true, minRadius: 0, minAlpha: 0, supportRadius: 3, profile: false, adaptive: false, patterns: true, lightShape: true, edges: true, surfaces: true, preset: 'balanced' };
   const sameNum = (a, b) => Math.abs(Number(a) - Number(b)) < 1e-6;
 
@@ -135,7 +148,7 @@
     return `${PRESET_LABELS[state.preset] || 'Custom'} · ${px.width}×${px.height} · ${state.detail} detail`;
   }
   root.EGGraphics = {
-    KEY, RESOLUTIONS, DETAILS, ATMOS, ALPHAS, RADII, SUPPORTS, PRESET_LABELS, PRESETS, FALLBACKS,
+    KEY, RESOLUTIONS, DETAILS, ATMOS, ALPHAS, RADII, SUPPORTS, PRESET_LABELS, PRESETS, FALLBACKS, isMobile: IS_MOBILE,
     get state() { return snapshot(); },
     set, setResolution, applyPreset, reset, pixels, artPixels, detailScale, summary,
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); }

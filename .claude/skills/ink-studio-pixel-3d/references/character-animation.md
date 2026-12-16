@@ -618,6 +618,68 @@ compact HUD text, viewport helper), `public/style.css` (mobile/tablet/landscape 
   ending/notification. Screenshot scripts in `Temp/opencode/`: `mobile_shots.mjs`, `mobile_states.mjs`,
   `mobile_interact.mjs`, `mobile_extra.mjs`, `probe_ui.mjs`.
 
+### Mobile performance pass (startup + steady 60 fps)
+
+Phone reports after the mobile layout pass: the Lab took far too long to first frame and the iPhone 14 did not hold 60 fps.
+Root causes were all in the stage/UI path (no ink runtime files needed changing):
+
+1. **Forced 720p/full-atmosphere preset on every device.** `tavern-stage.js` called `EGGraphics.applyPreset('quality')` at
+   module load for all clients. Fix: `graphics.js` adds `mobile` as a device flag (`EGGraphics.isMobile`: mobile UA or
+   coarse pointer + small screen) and a `mobile` preset (`640x360`, `low` detail, atmosphere `off`); `tavern-stage.js`
+   applies `mobile` + `{lightShape:false, minRadius:0.25, minAlpha:1/255, supportRadius:2.5}` on phones and keeps
+   `quality` on desktop. 640x360 is the authored 640x360 art grid (same art detail as 1280's 2x delivery) with 4x fewer
+   output/resolve pixels; `lightShape:false` drops the 7x7 resolve smoothing loop to 3x3; `minRadius/minAlpha` cull
+   subpixel/negligible splats; `supportRadius:2.5` tightens quads. Desktop stays 1280x720/high look.
+2. **Splat count.** `tavern.js` scales env spacing on phones (`TAVERN_SPACING` 4.0 phone / 3.0 tablet; desktop 2.05),
+   cast characters keep their authored spacing. Count drops **136,266 -> 38,534 splats (-72%)**; visual at 390x844
+   checked against baseline (characters unchanged).
+3. **Startup shader compile.** `tavern-stage.js` installs a narrow `WebGL2RenderingContext.prototype.shaderSource`
+   trim hook before the renderer creates programs:
+   - The cleanup resolve (`CLEAN_FS`, fragment with `u_look, u_dep` / `u_keep, u_lineClean`) is never enabled by the
+     tavern/studio looks; compiling a trivial fragment stub avoids its cold ~1.3-1.8 s link.
+   - In the patterned resolve POST_FS, the renderer always draws KEY_FS first and sets `u_keyOn = +patterned` when
+     `patterned` is true, so the `u_keyOn <= 0.5` `keyCalc()` fallback is dead code. Removing `keyCalc` and making
+     `keyAt()` always fetch `u_keyTex` cut that link **~6.4 s -> ~2.2 s** on ANGLE D3D11 (and proportionally elsewhere);
+     output verified visually identical. The hook matches exact shader signatures (fragment with `out vec4 o;` +
+     `Cell cellAtL(`) so it does not touch KEY_FS/other programs and fails safe if sources change.
+   - Renderer toolkit's `PixelLook` is wrapped (`Object.create(PixelLook)` + `paletteLookup:null`) to skip the optional
+     lookup shader path.
+   - Mobile-lab startup waits total **~5.0 s** (vs ~11 s before the trim) in headless ANGLE D3D11; desktop quality
+     17.2 s -> ~14.4 s (full atmosphere adds extra programs).
+4. **Deferred heavy scripts.** `ink-studio.browser.js` (15 MB) and `ink_cast.js` (1.7 MB) are no longer blocking
+   `<script>` tags in `index.html`. `tavern-stage.js ensureSceneScripts()` dynamic-loads them in order when the Lab or
+   tavern first needs them, with a warm start 350 ms after first paint; `ensureWorld()` awaits it after the loading
+   poster paints. Start-screen ready time 1.4 s -> ~0.9 s headless; progressive captions
+   (`Carving oak and stone…` -> `Lighting the hearth…` -> `Warming the hearth…`) replace the silent freeze.
+5. **Per-frame GPU/compositor cuts (`style.css`, `tavern-stage.js`):**
+   - `applyCanvasFilter()` skips CSS `filter` on the WebGL canvas on mobile (the 2D overlay already draws dim/grade
+     veils); CSS `filter` on a full-screen WebGL canvas is a per-frame compositing pass.
+   - All `backdrop-filter`/`-webkit-backdrop-filter` blur on HUD buttons, chips, form, speech bubbles, sheets, tooltip,
+     log, panel etc. is removed under `@media (max-width:820px), (pointer:coarse)`, replaced with ~0.86-0.985 opaque
+     surfaces (blur over a live WebGL canvas is the main iOS Safari 60fps killer).
+   - 2D FX overlay canvas is 480x270 on phones (still drawn in the 1280x720 logical space via ctx transform). Light
+     pools, embers/sparks, smoke/fog/dust particles, smoke/fog veils, alert ring and vignette use cached 64/128px radial
+     sprites (`glowSprite`, `drawRadial`, `vignetteSprite`) instead of creating radial gradients every frame; weather
+     strokes/arcs are scaled for the smaller canvas.
+   - `updateHud()` throttled to 400 ms and only touches the DOM when text changes; the 3D `revealCanvas()` unfold
+     animation is skipped on phones; loading poster opacity hand-off remains.
+6. **Runtime FPS guard.** `tick()` now measures fps from the true rAF delta (previous code accumulated the clamped
+   animation `dt`), ignores frames >250 ms (tab hidden/compile), and calls `adaptQuality(fps)`: ignores the first
+   1.5 s after `readyAt` (poster hand-off/GC), then after two consecutive 0.5 s windows below 55 fps drops resolution
+   640 -> 480 (art becomes 480x270), and if still slow sets `lightShape:false, edges:false, drift:false,
+   supportRadius:2.5`. Desktop is untouched. (`S.adaptStage` prevents repeated GFX writes.)
+
+**Measured (Windows headless Chrome, ANGLE D3D11 GTX 970, iOS UA + 390x844 DPR3 emulation):**
+- Mobile auto: pageReadyMs ~0.9-1.0 s; Lab ready 8.2 s including immediate deferred-script parse (tap after warm
+  ~7.7 s); before pass baseline was 13.2 s mobile-auto / 17.2 s quality with pageReady 1.4 s.
+- Steady state after 1.8 s settle: **240/240 frames over 4 s, avg 16.67 ms, p50 16.7, p95 16.8, max 16.8 ms,
+  0 long frames, 60 fps**, resolution stayed 640 (adaptive did not trigger); state `mobile` preset, 38,534 splats,
+  640x360, lightShape false, minRadius 0.25, supportRadius 2.5.
+- Real desktop UA: preset `quality`, 136,266 splats, 1280x720; trimmed screen shows patterns intact.
+- `mobile_interact.mjs` 23/23; `node --test test/*.test.js` 46/46; console errors none; LAN server files match disk.
+- Temp perf tools: `probe_perf.mjs`, `probe_gl.mjs`, `probe_shv.mjs`, `probe_build.mjs`, `cfg_shot.mjs`,
+  `probe_camera.mjs` (under `Temp/opencode`).
+
 ### Director VisualState / cue bridge (no rebake)
 `applyVisual(visual, cues)` maps declarative kernel state onto runtime-only effects:
 - `visual.lighting.{ambient,sources.{hearth,lamps,moon},flicker}` -> eased FX targets, CSS brightness/sat
