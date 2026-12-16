@@ -486,7 +486,7 @@
     box(0, 0.515, 0.0, 0.042, 0.07, 0.028, 'woodD', 'wood');
     for (const yy of [0.49, 0.535]) { box(0.058, yy, 0, 0.025, 0.012, 0.012, 'goldD'); box(-0.058, yy, 0, 0.025, 0.012, 0.012, 'goldD'); }
     for (const xx of [-0.012, 0, 0.012]) box(xx, 0.21, 0.074, 0.003, 0.285, 0.004, 'steelL');
-    def.v1 = cursor; defs.push({ ...def, origin: [0.02, 1.04, 0.29], rot: [12, 0, -34] });
+    def.v1 = cursor; defs.push({ ...def, origin: [-0.09, 1.03, 0.30], rot: [10, 0, -30] });
     // juggling balls
     def = { name: 'juggling', v0: cursor, kind: 'juggle' };
     const juggleOrigin = [0, 1.22, 0.42], jballs = [];
@@ -876,21 +876,23 @@
   const P_YAWN_L = { armLx: -15.9, armLy: 2.5, armLz: -53.1, elbowL: -100.5, elbowLy: -0.7, elbowLz: 13.8, wristLx: -19, wristLy: 1.7, wristLz: -11 };
   const P_TOAST_R = { armRx: -76.8, armRy: -9.7, armRz: 45.1, elbowR: -84.5, elbowRy: -8.7, elbowRz: -103.4, wristRx: -6.6, wristRy: 5.1, wristRz: -19.7 };
   const P_DRINK_R = { armRx: -106.8, armRy: -9.2, armRz: 14.9, elbowR: -73.9, elbowRy: -10.9, elbowRz: -107, wristRx: -4.6, wristRy: 5.8, wristRz: -22.8 };
-  const P_HIP_L = { armLx: 18.4, armLy: -4.8, armLz: -13.8, elbowL: -115.9, elbowLy: 52.5, elbowLz: 131.9, wristLx: 0, wristLy: 20.9, wristLz: -58 };
+  const P_HIP_L = { armLx: 21.6, armLy: 16.8, armLz: -10.9, elbowL: -92.2, elbowLy: 55.9, elbowLz: 98.3, wristLx: 8.4, wristLy: 25, wristLz: -53.5 };
   const P_GUARD_R = { armRx: -169.8, armRy: -5.2, armRz: 26.2, elbowR: 15, elbowRy: 7.3, elbowRz: -111.4, wristRx: -14.5, wristRy: -24.3, wristRz: -1.6 };
-  const P_WORK_L = { armLx: -30.3, armLy: 18.4, armLz: 67.3, elbowL: -132.1, elbowLy: 15.2, elbowLz: 20, wristLx: -14.8, wristLy: -3.5, wristLz: 17.6 };
-  const P_WORK_R = { armRx: -26.7, armRy: -5.2, armRz: -35.3, elbowR: -59.2, elbowRy: 2, elbowRz: -56.7, wristRx: 13, wristRy: -10.1, wristRz: -27 };
+  const P_WORK_L = { armLx: -42.7, armLy: 11.3, armLz: 26, elbowL: -51.9, elbowLy: -1, elbowLz: 78.8, wristLx: 34, wristLy: -4.6, wristLz: -52 };
+  const P_WORK_R = { armRx: -62.3, armRy: -21.3, armRz: -16.8, elbowR: -12.7, elbowRy: -11.1, elbowRz: -56.9, wristRx: 48, wristRy: 36.6, wristRz: 27.3 };
   const P_STIR_R = { armRx: -48.8, armRy: -6, armRz: 13.6, elbowR: -5.2, elbowRy: -6.6, elbowRz: -85.8, wristRx: -1.4, wristRy: 3, wristRz: -30.6 };
-  const P_POUR_L = { armLx: -23.3, armLy: 20, armLz: 35.6, elbowL: -107.8, elbowLy: -11.1, elbowLz: 20, wristLx: -38.4, wristLy: 3, wristLz: 14.1 };
-  const P_POUR_R = { armRx: -18.5, armRy: -10.2, armRz: -51.5, elbowR: -85.8, elbowRy: -3.3, elbowRz: -80, wristRx: -0.3, wristRy: 1.1, wristRz: -9.7 };
-  const P_WIPE_L = { armLx: -35.9, armLy: 11.1, armLz: 25.6, elbowL: -72.4, elbowLy: 27.1, elbowLz: 20, wristLx: 2.9, wristLy: -19.9, wristLz: 4.7 };
-  const P_WIPE_R = { armRx: -33.2, armRy: -6.8, armRz: -19.9, elbowR: -75.2, elbowRy: -23.1, elbowRz: -37.3, wristRx: -3.2, wristRy: 22, wristRz: 2.8 };
-  const P_SWEEP_L = { armLx: -117, armLy: -22.2, armLz: 29.3, elbowL: -93.2, elbowLy: 14.4, elbowLz: -170, wristLx: 2.5, wristLy: 10, wristLz: -32.4 };
-  const P_SWEEP_R = { armRx: -10.4, armRy: -5.8, armRz: -34.9, elbowR: -70.3, elbowRy: 5.8, elbowRz: -60.3, wristRx: 0.1, wristRy: -8.2, wristRz: -13.5 };
+  const P_POUR_L = { armLx: -28.9, armLy: -26.7, armLz: 12.6, elbowL: 2.3, elbowLy: -32.8, elbowLz: 64.9, wristLx: 42, wristLy: 2.3, wristLz: 32.9 };
+  const P_POUR_R = { armRx: -69.7, armRy: -17.7, armRz: -20.2, elbowR: 15, elbowRy: 33.4, elbowRz: -106.6, wristRx: 45, wristRy: -40.6, wristRz: -29.8 };
+  const P_WIPE_L = { armLx: -35.3, armLy: -32.1, armLz: 7.5, elbowL: -130, elbowLy: 60, elbowLz: 127.4, wristLx: -42, wristLy: -53.8, wristLz: -18.6 };
+  const P_WIPEB_L = { armLx: -36.3, armLy: -33.4, armLz: 11.8, elbowL: -130, elbowLy: 60, elbowLz: 121.2, wristLx: -42, wristLy: -56.5, wristLz: -15.7 };
+  const P_WIPEB_R = { armRx: -36.2, armRy: 38.9, armRz: -12, elbowR: -129.6, elbowRy: -58.2, elbowRz: -125.4, wristRx: -42, wristRy: 57.6, wristRz: 16.6 };
+  const P_WIPE_R = { armRx: -33.3, armRy: -45, armRz: -9.8, elbowR: -45.6, elbowRy: -60, elbowRz: 14, wristRx: -42, wristRy: 49.6, wristRz: 25.6 };
+  const P_SWEEP_L = { armLx: -91.3, armLy: -20.4, armLz: 49, elbowL: 10, elbowLy: 59, elbowLz: 82.2, wristLx: -40, wristLy: -0.6, wristLz: -5.1 };
+  const P_SWEEP_R = { armRx: -29, armRy: 1, armRz: 5, elbowR: 10, elbowRy: 44.4, elbowRz: -75.4, wristRx: 40, wristRy: -7.4, wristRz: -41.3 };
   const P_JUG_L = { armLx: -21.6, armLy: 6.7, armLz: 33.9, elbowL: -170, elbowLy: -29.3, elbowLz: -17.8, wristLx: -40.2, wristLy: 32.5, wristLz: -13.6 };
   const P_JUG_R = { armRx: -21.5, armRy: -6.2, armRz: -33.8, elbowR: -170, elbowRy: 29.4, elbowRz: 18, wristRx: -40.4, wristRy: -32.4, wristRz: 13.9 };
-  const P_LUTE_L = { armLx: -34.3, armLy: 7.4, armLz: 28.6, elbowL: -103.6, elbowLy: -22.8, elbowLz: 20, wristLx: -12.9, wristLy: 16.2, wristLz: 37.3 };
-  const P_LUTE_R = { armRx: -57.6, armRy: 5.8, armRz: -49.6, elbowR: 15, elbowRy: 13.7, elbowRz: 20, wristRx: -22.8, wristRy: -2.4, wristRz: 7.5 };
+  const P_LUTE_L = { armLx: -40.5, armLy: -14.1, armLz: 21.4, elbowL: -17.3, elbowLy: -15.2, elbowLz: 44.8, wristLx: 34, wristLy: 41.7, wristLz: 54 };
+  const P_LUTE_R = { armRx: -85.9, armRy: -37.3, armRz: -40.3, elbowR: 15, elbowRy: -22.2, elbowRz: -4.9, wristRx: -45, wristRy: 38.3, wristRz: -44.4 };
   const P_SC_L = { armLx: -16.4, armLy: 1.4, armLz: 29.6, elbowL: -86.8, elbowLy: -18.4, elbowLz: 11.3, wristLx: -15.6, wristLy: 13.1, wristLz: 11.5 };
   const P_SC_R = { armRx: -16.4, armRy: -1.4, armRz: -29.6, elbowR: -86.7, elbowRy: 18.5, elbowRz: -11.4, wristRx: -15.5, wristRy: -13.1, wristRz: -11.5 };
   const P_SNEAK_L = { armLx: -13.5, armLy: 16.8, armLz: 48.5, elbowL: -111.2, elbowLy: 52.9, elbowLz: 20, wristLx: 10.7, wristLy: -17.1, wristLz: 30.7 };
@@ -900,26 +902,46 @@
   const P_DUEL_BODY = { bob: -0.08, lean: 5, twist: -16, headX: 2, headY: 10, legL: -26, kneeL: 32, legLz: -10, legR: 16, kneeR: 24, legRz: 12 };
   const P_DUEL_R = { armRx: -100.7, armRy: -13.9, armRz: -12.9, elbowR: 15, elbowRy: -21.2, elbowRz: -74.6, wristRx: -6.6, wristRy: 17.5, wristRz: -23.2 };
   const P_DUEL_L = { armLx: -36.7, armLy: 12.2, armLz: 19.9, elbowL: -108.3, elbowLy: 40.1, elbowLz: 20, wristLx: 38.3, wristLy: -4.2, wristLz: 37.1 };
-  const P_PUNCH_G = { bob: -0.05, lean: 4, twist: -8, headX: 1, headY: 4, legL: -24, kneeL: 30, legLz: -9, legR: 14, kneeR: 22, legRz: 11, armRx: -33.7, armRy: -8.1, armRz: -41.7, elbowR: -105.9, elbowRy: 1.2, elbowRz: -80.9, wristRx: -10.4, wristRy: -2.1, wristRz: -2.3, armLx: -43.1, armLy: 13.6, armLz: 33.5, elbowL: -103.5, elbowLy: 39.5, elbowLz: 20, wristLx: 32.9, wristLy: -7.7, wristLz: 34 };
-  const P_PUNCH_W = { bob: -0.06, lean: 2, twist: -15, headX: 1, headY: 4, legL: -24, kneeL: 30, legLz: -9, legR: 14, kneeR: 22, legRz: 11, armRx: -9.3, armRy: -10.5, armRz: -21.2, elbowR: -123, elbowRy: 10.2, elbowRz: -87.1, wristRx: -13.1, wristRy: -10.5, wristRz: 0.8, armLx: -39.5, armLy: 11.6, armLz: 31.9, elbowL: -112.7, elbowLy: 41.8, elbowLz: 20, wristLx: 32.1, wristLy: -5.9, wristLz: 37.6 };
-  const P_PUNCH_E = { bob: -0.06, lean: 8, twist: 16, spin: 4, headX: -2, headY: -4, legL: -30, kneeL: 34, legLz: -9, legR: 18, kneeR: 18, legRz: 12, armRx: -85.9, armRy: -6.1, armRz: -33.8, elbowR: -37.8, elbowRy: -23.5, elbowRz: 20, wristRx: -12.6, wristRy: 14.7, wristRz: 6.7, armLx: -67.1, armLy: 24.9, armLz: 70.2, elbowL: -121.4, elbowLy: 13.8, elbowLz: 20, wristLx: -3.5, wristLy: -1.3, wristLz: 49.4 };
-  const P_KICK_G = { bob: -0.04, lean: 2, twist: -6, headX: 1, headY: 2, legL: -16, kneeL: 24, legLz: -6, legR: 8, kneeR: 18, legRz: 8, armRx: -11.5, armRy: -7.2, armRz: -32.4, elbowR: -101.1, elbowRy: 1.1, elbowRz: -74.1, wristRx: -0.5, wristRy: -2.9, wristRz: -10.1, armLx: -40.8, armLy: 13.4, armLz: 32.3, elbowL: -98, elbowLy: 37.4, elbowLz: 20, wristLx: 33.7, wristLy: -8.7, wristLz: 31.7 };
-  const P_KICK_C = { bob: -0.02, lean: -3, twist: -6, headX: 2, headY: 4, legL: -10, kneeL: 22, legLz: -6, legR: -34, kneeR: 92, legRz: 6, armRx: -11.5, armRy: -7.2, armRz: -32.4, elbowR: -101.1, elbowRy: 1.1, elbowRz: -74.1, wristRx: -0.5, wristRy: -2.9, wristRz: -10.1, armLx: -40.8, armLy: 13.4, armLz: 32.3, elbowL: -98, elbowLy: 37.4, elbowLz: 20, wristLx: 33.7, wristLy: -8.7, wristLz: 31.7 };
-  const P_KICK_E = { bob: 0, lean: -12, twist: -6, roll: -3, spin: -4, headX: 2, headY: 5, legL: 10, kneeL: 18, legLz: -6, legR: -70, kneeR: 5, legRz: 4, armRx: 27.6, armRy: -5.3, armRz: -4.9, elbowR: -110.1, elbowRy: -1.3, elbowRz: -62.9, wristRx: 3.6, wristRy: -1.4, wristRz: -15, armLx: -23.1, armLy: 10.3, armLz: 27.6, elbowL: -78.3, elbowLy: 28.3, elbowLz: 20, wristLx: 40, wristLy: -9.8, wristLz: 22.2 };
-  const P_SLASH_W = { bob: -0.06, lean: -4, twist: -26, spin: -6, headX: 0, headY: 10, legL: -22, kneeL: 30, legLz: -9, legR: 12, kneeR: 24, legRz: 11, armRx: -88.2, armRy: -7.8, armRz: 25.9, elbowR: -98.9, elbowRy: -10.4, elbowRz: -79.7, wristRx: -2, wristRy: 7.9, wristRz: -18.1, armLx: -31.5, armLy: 9.9, armLz: 8.7, elbowL: -108.9, elbowLy: 31.9, elbowLz: 20, wristLx: 23.9, wristLy: -10.4, wristLz: 25.2 };
-  const P_SLASH_C = { bob: -0.08, lean: 10, twist: 20, spin: 6, headX: 4, headY: -6, legL: -30, kneeL: 38, legLz: -10, legR: 16, kneeR: 20, legRz: 12, armRx: -73, armRy: 4.4, armRz: -67.5, elbowR: -172, elbowRy: 1.6, elbowRz: 3, wristRx: 3.7, wristRy: -9.3, wristRz: -30.6, armLx: -73.2, armLy: -7.5, armLz: 36.6, elbowL: -28.1, elbowLy: 2.1, elbowLz: -146.4, wristLx: -7.1, wristLy: 0.2, wristLz: -11.5 };
-  const P_STAB_W = { bob: -0.07, lean: 2, twist: -20, headX: 2, headY: 6, legL: -24, kneeL: 30, legLz: -9, legR: 14, kneeR: 24, legRz: 11, armRx: -65.5, armRy: 0.4, armRz: -83, elbowR: -172, elbowRy: 15.8, elbowRz: -46.2, wristRx: 9.2, wristRy: -16.4, wristRz: 0.7, armLx: -39, armLy: 10.4, armLz: 21.2, elbowL: -103, elbowLy: 33, elbowLz: 20, wristLx: 26.8, wristLy: -11, wristLz: 25.7 };
-  const P_STAB_T = { bob: -0.1, lean: 10, twist: 18, spin: 4, headX: 0, headY: -4, legL: -36, kneeL: 46, legLz: -10, legR: 20, kneeR: 10, legRz: 12, armRx: -106.6, armRy: -3.9, armRz: 19.3, elbowR: 15, elbowRy: -7.1, elbowRz: -71.2, wristRx: -1.5, wristRy: 3.9, wristRz: -32.6, armLx: -52.6, armLy: -6.6, armLz: 36.4, elbowL: -30.1, elbowLy: 4.8, elbowLz: -145.9, wristLx: -8.9, wristLy: 3.2, wristLz: -8.7 };
-  const P_BLOCK = { bob: -0.08, lean: 4, twist: -8, headX: 3, headY: 4, legL: -22, kneeL: 30, legLz: -9, legR: 12, kneeR: 24, legRz: 11, armRx: -84.2, armRy: -16.7, armRz: 0, elbowR: -73.5, elbowRy: -28.2, elbowRz: -118, wristRx: -14.8, wristRy: 19.3, wristRz: -23.9, armLx: -92.1, armLy: 19.8, armLz: 61.7, elbowL: -169.3, elbowLy: -26, elbowLz: 0.9, wristLx: -47.9, wristLy: 11.8, wristLz: 10.6 };
-  const P_PARRY_G = { bob: -0.07, lean: 4, twist: -10, headX: 2, headY: 4, legL: -24, kneeL: 30, legLz: -9, legR: 14, kneeR: 24, legRz: 11, armRx: -75.7, armRy: -17, armRz: 8.2, elbowR: -51.1, elbowRy: -22.2, elbowRz: -98.2, wristRx: -8.4, wristRy: 18, wristRz: -25.3, armLx: -35.6, armLy: 13.4, armLz: 29.2, elbowL: -105.5, elbowLy: 35.7, elbowLz: 20, wristLx: 34.2, wristLy: -3.7, wristLz: 36.7 };
-  const P_PARRY_D = { bob: -0.08, lean: 4, twist: -18, roll: -2, headX: 2, headY: 8, legL: -24, kneeL: 30, legLz: -9, legR: 14, kneeR: 24, legRz: 11, armRx: -58.1, armRy: -11.2, armRz: 20.5, elbowR: -57.6, elbowRy: -12.2, elbowRz: -70, wristRx: -1, wristRy: 10, wristRz: -19.7, armLx: -35.9, armLy: 9.8, armLz: 24, elbowL: -125, elbowLy: 34.3, elbowLz: 20, wristLx: 26.5, wristLy: -1.3, wristLz: 35.4 };
+  const P_PUNCH_G = { bob: -0.05, lean: 4, twist: -8, headX: 1, headY: 4, legL: -24, kneeL: 30, legLz: -9, legR: 14, kneeR: 22, legRz: 11, armLx: -47.8, armLy: -11.8, armLz: 7.1, elbowL: -122, elbowLy: 28.1, elbowLz: 127.8, wristLx: -15, wristLy: 2.8, wristLz: -57, armRx: -58.8, armRy: -16.9, armRz: -16.2, elbowR: -43.7, elbowRy: -9.1, elbowRz: -84.9, wristRx: 25.7, wristRy: 58, wristRz: 45.9 };
+  const P_PUNCHB_G = { bob: -0.05, lean: 4, twist: -8, headX: 1, headY: 4, legL: -24, kneeL: 30, legLz: -9, legR: 14, kneeR: 22, legRz: 11, armLx: -48.7, armLy: -13, armLz: 12.6, elbowL: -127.9, elbowLy: 25.5, elbowLz: 125.3, wristLx: -22.1, wristLy: 7.2, wristLz: -54.2, armRx: -56.4, armRy: -7.7, armRz: -23.1, elbowR: -64.3, elbowRy: -32.1, elbowRz: -86.7, wristRx: 4.6, wristRy: 35.4, wristRz: 60 };
+  const P_PUNCH_W = { bob: -0.06, lean: 2, twist: -15, headX: 1, headY: 4, legL: -24, kneeL: 30, legLz: -9, legR: 14, kneeR: 22, legRz: 11, armLx: -54.3, armLy: -13.7, armLz: -2.9, elbowL: -130, elbowLy: 30.3, elbowLz: 135.9, wristLx: -42, wristLy: 5.5, wristLz: -59.9, armRx: -37, armRy: 16.8, armRz: -3.7, elbowR: -124.4, elbowRy: -17.6, elbowRz: -140, wristRx: -29.4, wristRy: 2.8, wristRz: 57.8 };
+  const P_PUNCHB_W = { bob: -0.06, lean: 2, twist: -15, headX: 1, headY: 4, legL: -24, kneeL: 30, legLz: -9, legR: 14, kneeR: 22, legRz: 11, armLx: -55.4, armLy: -30.2, armLz: 1.9, elbowL: -130, elbowLy: 24.8, elbowLz: 136.7, wristLx: -42, wristLy: 3.4, wristLz: -50.9, armRx: -38.1, armRy: 20.9, armRz: -9.5, elbowR: -130, elbowRy: -11.3, elbowRz: -139.3, wristRx: -37.2, wristRy: -3.8, wristRz: 53.6 };
+  const P_PUNCH_E = { bob: -0.06, lean: 8, twist: 16, headX: -2, headY: -4, legL: -30, kneeL: 34, legLz: -9, legR: 18, kneeR: 18, legRz: 12, spin: 4, armLx: -58.7, armLy: 1.2, armLz: 26.7, elbowL: -91.7, elbowLy: 38.6, elbowLz: 113.4, wristLx: -5.5, wristLy: -12.9, wristLz: -60, armRx: -113.6, armRy: -29.4, armRz: -18.4, elbowR: 10, elbowRy: -8.3, elbowRz: -49.7, wristRx: -36, wristRy: -3.2, wristRz: 54.6 };
+  const P_PUNCHB_E = { bob: -0.06, lean: 8, twist: 16, headX: -2, headY: -4, legL: -30, kneeL: 34, legLz: -9, legR: 18, kneeR: 18, legRz: 12, spin: 4, armLx: -55.4, armLy: -12.9, armLz: 31.4, elbowL: -121.1, elbowLy: 36.9, elbowLz: 139, wristLx: -10.8, wristLy: 12, wristLz: -60, armRx: -114.4, armRy: -31.3, armRz: -24.4, elbowR: 10, elbowRy: -8.5, elbowRz: -42, wristRx: -36, wristRy: -6, wristRz: 55 };
+  const P_KICK_G = { bob: -0.04, lean: 2, twist: -6, headX: 1, headY: 2, legL: -16, kneeL: 24, legLz: -6, legR: 8, kneeR: 18, legRz: 8, armLx: -43.4, armLy: -0.5, armLz: 6.7, elbowL: -92.2, elbowLy: 36.9, elbowLz: 106.5, wristLx: 2.5, wristLy: -21.2, wristLz: -60, armRx: -53.6, armRy: -11, armRz: -13.9, elbowR: -47.3, elbowRy: -28.9, elbowRz: -84, wristRx: 23.5, wristRy: 45.1, wristRz: 55.4 };
+  const P_KICKB_G = { bob: -0.04, lean: 2, twist: -6, headX: 1, headY: 2, legL: -16, kneeL: 24, legLz: -6, legR: 8, kneeR: 18, legRz: 8, armLx: -44.1, armLy: -6.2, armLz: 11.4, elbowL: -98.8, elbowLy: 36.8, elbowLz: 109.5, wristLx: -3, wristLy: -16.5, wristLz: -60, armRx: -52.5, armRy: -11.8, armRz: -19.9, elbowR: -59.2, elbowRy: -37.7, elbowRz: -78.6, wristRx: 16.1, wristRy: 34.5, wristRz: 58.6 };
+  const P_KICK_C = { bob: -0.02, lean: -3, twist: -6, headX: 2, headY: 4, legL: -10, kneeL: 22, legLz: -6, legR: -34, kneeR: 92, legRz: 6, armLx: -40.2, armLy: 10.5, armLz: 6.7, elbowL: -61.7, elbowLy: 35.3, elbowLz: 77.1, wristLx: 23.7, wristLy: -35.5, wristLz: -52.8, armRx: -47.5, armRy: 13.2, armRz: -12.2, elbowR: -28.4, elbowRy: -43.3, elbowRz: -78.7, wristRx: 42, wristRy: 36.1, wristRz: 38.2 };
+  const P_KICKB_C = { bob: -0.02, lean: -3, twist: -6, headX: 2, headY: 4, legL: -10, kneeL: 22, legLz: -6, legR: -34, kneeR: 92, legRz: 6, armLx: -41, armLy: 9.7, armLz: 10.9, elbowL: -64, elbowLy: 36.7, elbowLz: 75, wristLx: 18.1, wristLy: -35.7, wristLz: -56.2, armRx: -51.5, armRy: -20.8, armRz: -21.7, elbowR: -36, elbowRy: -32.4, elbowRz: -50.4, wristRx: 40, wristRy: 36.1, wristRz: 46.5 };
+  const P_KICK_E = { bob: 0, lean: -12, twist: -6, roll: -3, headX: 2, headY: 5, legL: 10, kneeL: 18, legLz: -6, legR: -70, kneeR: 5, legRz: 4, spin: -4, armLx: -37.2, armLy: 19.9, armLz: 9.7, elbowL: -31.7, elbowLy: 41.5, elbowLz: 48.1, wristLx: 42, wristLy: -30.4, wristLz: -56, armRx: -26.8, armRy: 1.9, armRz: 21.3, elbowR: 10.6, elbowRy: -9.7, elbowRz: -108.2, wristRx: -32.1, wristRy: -65, wristRz: 65 };
+  const P_KICKB_E = { bob: 0, lean: -12, twist: -6, roll: -3, headX: 2, headY: 5, legL: 10, kneeL: 18, legLz: -6, legR: -70, kneeR: 5, legRz: 4, spin: -4, armLx: -37.4, armLy: 22, armLz: 13.9, elbowL: -32.4, elbowLy: 36.4, elbowLz: 41.6, wristLx: 42, wristLy: -34.6, wristLz: -52.6, armRx: -21.1, armRy: -21.3, armRz: 8.9, elbowR: 9.1, elbowRy: 8.4, elbowRz: -96.2, wristRx: -29, wristRy: -58, wristRz: 60 };
+  const P_SLASH_W = { bob: -0.06, lean: -4, twist: -26, headX: 0, headY: 10, legL: -22, kneeL: 30, legLz: -9, legR: 12, kneeR: 24, legRz: 11, spin: -6, armLx: -31.5, armLy: 9.9, armLz: 8.7, elbowL: -108.9, elbowLy: 31.9, elbowLz: 20, wristLx: 23.9, wristLy: -10.4, wristLz: 25.2, armRx: -58.4, armRy: 55, armRz: -5.2, elbowR: -133.9, elbowRy: 9.7, elbowRz: -106.7, wristRx: -46, wristRy: 36.9, wristRz: -65 };
+  const P_SLASHB_W = { bob: -0.06, lean: -4, twist: -26, headX: 0, headY: 10, legL: -22, kneeL: 30, legLz: -9, legR: 12, kneeR: 24, legRz: 11, spin: -6, armLx: -31.5, armLy: 9.9, armLz: 8.7, elbowL: -108.9, elbowLy: 31.9, elbowLz: 20, wristLx: 23.9, wristLy: -10.4, wristLz: 25.2, armRx: -60.3, armRy: 55, armRz: -7.9, elbowR: -133.4, elbowRy: 7.8, elbowRz: -101.9, wristRx: -46, wristRy: 35.9, wristRz: -65 };
+  const P_SLASH_C = { bob: -0.08, lean: 10, twist: 20, headX: 4, headY: -6, legL: -30, kneeL: 38, legLz: -10, legR: 16, kneeR: 20, legRz: 12, spin: 6, armLx: -73.2, armLy: -7.5, armLz: 36.6, elbowL: -28.1, elbowLy: 2.1, elbowLz: -146.4, wristLx: -7.1, wristLy: 0.2, wristLz: -11.5, armRx: -46.4, armRy: 17.4, armRz: -22.8, elbowR: 15, elbowRy: 21, elbowRz: -47.7, wristRx: 46, wristRy: -32.1, wristRz: -61.7 };
+  const P_SLASH_REC = { bob: 0.01, lean: 4, twist: 4, headX: 2, legL: -6, kneeL: 10, legR: -2, kneeR: 8, legLz: -4, legRz: 4, armLx: -73.2, armLy: -7.5, armLz: 36.6, elbowL: -28.1, elbowLy: 2.1, elbowLz: -146.4, wristLx: -7.1, wristLy: 0.2, wristLz: -11.5, armRx: -11.5, armRy: 37.5, armRz: 0.5, elbowR: -9.9, elbowRy: -11.1, elbowRz: -25.4, wristRx: 46, wristRy: -56.6, wristRz: -65 };
+  const P_SLASHB_C = { bob: -0.08, lean: 10, twist: 20, headX: 4, headY: -6, legL: -30, kneeL: 38, legLz: -10, legR: 16, kneeR: 20, legRz: 12, spin: 6, armLx: -73.2, armLy: -7.5, armLz: 36.6, elbowL: -28.1, elbowLy: 2.1, elbowLz: -146.4, wristLx: -7.1, wristLy: 0.2, wristLz: -11.5, armRx: -41, armRy: 23.3, armRz: -36, elbowR: 13, elbowRy: 13.2, elbowRz: -20.4, wristRx: 46, wristRy: -38.2, wristRz: -60.1 };
+  const P_SLASHB_REC = { bob: 0.01, lean: 4, twist: 4, headX: 2, legL: -6, kneeL: 10, legR: -2, kneeR: 8, legLz: -4, legRz: 4, armLx: -73.2, armLy: -7.5, armLz: 36.6, elbowL: -28.1, elbowLy: 2.1, elbowLz: -146.4, wristLx: -7.1, wristLy: 0.2, wristLz: -11.5, armRx: -8.8, armRy: 19.1, armRz: -5.5, elbowR: -21.7, elbowRy: 1.8, elbowRz: -13.7, wristRx: 46, wristRy: -56, wristRz: -65 };
+  const P_STAB_W = { bob: -0.07, lean: 2, twist: -20, headX: 2, headY: 6, legL: -24, kneeL: 30, legLz: -9, legR: 14, kneeR: 24, legRz: 11, armLx: -39, armLy: 10.4, armLz: 21.2, elbowL: -103, elbowLy: 33, elbowLz: 20, wristLx: 26.8, wristLy: -11, wristLz: 25.7, armRx: -36.4, armRy: -11.5, armRz: -9.2, elbowR: -27.5, elbowRy: 4.4, elbowRz: -67.2, wristRx: 45, wristRy: -42.9, wristRz: -62.7 };
+  const P_STABB_W = { bob: -0.07, lean: 2, twist: -20, headX: 2, headY: 6, legL: -24, kneeL: 30, legLz: -9, legR: 14, kneeR: 24, legRz: 11, armLx: -39, armLy: 10.4, armLz: 21.2, elbowL: -103, elbowLy: 33, elbowLz: 20, wristLx: 26.8, wristLy: -11, wristLz: 25.7, armRx: -38, armRy: -3.3, armRz: -12.8, elbowR: -18.8, elbowRy: 1.9, elbowRz: -66.1, wristRx: 45, wristRy: -37.7, wristRz: -63 };
+  const P_STAB_T = { bob: -0.1, lean: 10, twist: 18, headX: 0, headY: -4, legL: -36, kneeL: 46, legLz: -10, legR: 20, kneeR: 10, legRz: 12, spin: 4, armLx: -59.3, armLy: 2.2, armLz: 18.5, elbowL: -130, elbowLy: 52.2, elbowLz: 139, wristLx: -14.7, wristLy: 7.9, wristLz: -60, armRx: -83.2, armRy: 11.6, armRz: -15.5, elbowR: 0.6, elbowRy: 15.6, elbowRz: -2.7, wristRx: 43, wristRy: -62, wristRz: -63 };
+  const P_STABB_T = { bob: -0.1, lean: 10, twist: 18, headX: 0, headY: -4, legL: -36, kneeL: 46, legLz: -10, legR: 20, kneeR: 10, legRz: 12, spin: 4, armLx: -59.5, armLy: -3.2, armLz: 22.7, elbowL: -130, elbowLy: 49.1, elbowLz: 139, wristLx: -18.1, wristLy: 8.1, wristLz: -60, armRx: -82.9, armRy: 11.9, armRz: -19.3, elbowR: -0.1, elbowRy: 15.9, elbowRz: 4.1, wristRx: 42.6, wristRy: -60.9, wristRz: -63 };
+  const P_BLOCK = { bob: -0.08, lean: 4, twist: -8, headX: 3, headY: 4, legL: -22, kneeL: 30, legLz: -9, legR: 12, kneeR: 24, legRz: 11, armLx: -60.6, armLy: -26.6, armLz: 4.8, elbowL: -130, elbowLy: 22.9, elbowLz: 120.3, wristLx: -42, wristLy: -9.1, wristLz: -30.8, armRx: -84.2, armRy: -16.7, armRz: 0, elbowR: -73.5, elbowRy: -28.2, elbowRz: -118, wristRx: -14.8, wristRy: 19.3, wristRz: -23.9 };
+  const P_BLOCKB = { bob: -0.08, lean: 4, twist: -8, headX: 3, headY: 4, legL: -22, kneeL: 30, legLz: -9, legR: 12, kneeR: 24, legRz: 11, armLx: -61.1, armLy: -43.5, armLz: 10.2, elbowL: -130, elbowLy: 17.4, elbowLz: 120.8, wristLx: -42, wristLy: -8.4, wristLz: -20, armRx: -84.2, armRy: -16.7, armRz: 0, elbowR: -73.5, elbowRy: -28.2, elbowRz: -118, wristRx: -14.8, wristRy: 19.3, wristRz: -23.9 };
+  const P_PARRY_G = { bob: -0.07, lean: 4, twist: -10, headX: 2, headY: 4, legL: -24, kneeL: 30, legLz: -9, legR: 14, kneeR: 24, legRz: 11, armLx: -42.6, armLy: -19.6, armLz: -4.4, elbowL: -130, elbowLy: 48.4, elbowLz: 135, wristLx: -6.3, wristLy: -9.7, wristLz: -60, armRx: -75.7, armRy: -17, armRz: 8.2, elbowR: -51.1, elbowRy: -22.2, elbowRz: -98.2, wristRx: -8.4, wristRy: 18, wristRz: -25.3 };
+  const P_PARRYB_G = { bob: -0.07, lean: 4, twist: -10, headX: 2, headY: 4, legL: -24, kneeL: 30, legLz: -9, legR: 14, kneeR: 24, legRz: 11, armLx: -46.6, armLy: -28.2, armLz: -2, elbowL: -130, elbowLy: 42.1, elbowLz: 138.4, wristLx: -11, wristLy: -8.3, wristLz: -60, armRx: -75.7, armRy: -17, armRz: 8.2, elbowR: -51.1, elbowRy: -22.2, elbowRz: -98.2, wristRx: -8.4, wristRy: 18, wristRz: -25.3 };
+  const P_PARRY_D = { bob: -0.08, lean: 4, twist: -18, roll: -2, headX: 2, headY: 8, legL: -24, kneeL: 30, legLz: -9, legR: 14, kneeR: 24, legRz: 11, armLx: -47.3, armLy: -24.7, armLz: -17.9, elbowL: -130, elbowLy: 30.5, elbowLz: 130, wristLx: -16.7, wristLy: -2.9, wristLz: -58.4, armRx: -58.1, armRy: -11.2, armRz: 20.5, elbowR: -57.6, elbowRy: -12.2, elbowRz: -70, wristRx: -1, wristRy: 10, wristRz: -19.7 };
+  const P_PARRYB_D = { bob: -0.08, lean: 4, twist: -18, roll: -2, headX: 2, headY: 8, legL: -24, kneeL: 30, legLz: -9, legR: 14, kneeR: 24, legRz: 11, armLx: -46.8, armLy: -21.8, armLz: -12.2, elbowL: -130, elbowLy: 29.2, elbowLz: 121.6, wristLx: -22.5, wristLy: -5.3, wristLz: -56.5, armRx: -58.1, armRy: -11.2, armRz: 20.5, elbowR: -57.6, elbowRy: -12.2, elbowRz: -70, wristRx: -1, wristRy: 10, wristRz: -19.7 };
   const P_HIT = { bob: -0.04, lean: -8, twist: 10, roll: 4, spin: -6, bodyLean: -8, headX: -14, headY: 8, legL: 6, kneeL: 22, legLz: -8, legR: -16, kneeR: 30, legRz: 8, armRx: -24.5, armRy: -1.7, armRz: -12, elbowR: -125.1, elbowRy: -4.6, elbowRz: -46.5, wristRx: 2.2, wristRy: 3.2, wristRz: -7.4, armLx: -51.7, armLy: 0.3, armLz: 31.1, elbowL: -67.2, elbowLy: -1.6, elbowLz: 8.3, wristLx: 11.5, wristLy: 3.2, wristLz: 7.6 };
   const P_STAG = { bob: -0.1, lean: -6, twist: 14, roll: 8, spin: -12, bodyLean: -10, headX: -8, headY: 12, legL: -8, kneeL: 40, legLz: -12, legR: 16, kneeR: 34, legRz: 14, armRx: -41.2, armRy: -0.5, armRz: 1.2, elbowR: -112.4, elbowRy: -10.1, elbowRz: -36, wristRx: 1.9, wristRy: 9.1, wristRz: -2.1, armLx: -52.7, armLy: 1.6, armLz: 14.7, elbowL: -85.4, elbowLy: 4.3, elbowLz: 17.4, wristLx: 8.2, wristLy: -2.5, wristLz: 5.1 };
-  const P_THROW_W = { bob: -0.03, lean: -6, twist: -18, spin: 6, headX: -2, headY: 8, legL: -16, kneeL: 26, legLz: -9, legR: 10, kneeR: 22, legRz: 10, armRx: -85.6, armRy: -3.1, armRz: -22, elbowR: -123.6, elbowRy: -4.9, elbowRz: -64.1, wristRx: -7.3, wristRy: 4.1, wristRz: -2, armLx: -40.1, armLy: 8.6, armLz: 6.1, elbowL: -84.7, elbowLy: 18.8, elbowLz: 20, wristLx: -12.1, wristLy: -13.7, wristLz: 0 };
-  const P_THROW_F = { bob: -0.05, lean: 14, twist: 18, spin: -6, headX: 4, headY: -4, legL: -28, kneeL: 34, legLz: -10, legR: 16, kneeR: 20, legRz: 12, armRx: -57.4, armRy: -4.4, armRz: -12.1, elbowR: -93.9, elbowRy: -14, elbowRz: -57.9, wristRx: -41.4, wristRy: 4, wristRz: 24.9, armLx: -37.1, armLy: -9.1, armLz: 60.6, elbowL: -24.5, elbowLy: -0.2, elbowLz: -129.1, wristLx: -8.7, wristLy: -1.9, wristLz: -7.9 };
-  const P_CHAN_L = { armLx: -39.5, armLy: 17.1, armLz: 52.7, elbowL: -118.1, elbowLy: 4.6, elbowLz: 20, wristLx: -10.5, wristLy: -1.1, wristLz: 32.6 };
-  const P_CHAN_R = { armRx: -23, armRy: -6.3, armRz: -38.8, elbowR: -99.8, elbowRy: 3, elbowRz: -60.2, wristRx: -3.6, wristRy: -4, wristRz: -5.3 };
-  const P_CAST_L = { armLx: -31.4, armLy: 0.8, armLz: 20.3, elbowL: -99.6, elbowLy: 5.6, elbowLz: 17.9, wristLx: 11.9, wristLy: -2.8, wristLz: 6.9 };
+  const P_THROW_W = { bob: -0.03, lean: -6, twist: -18, headX: -2, headY: 8, legL: -16, kneeL: 26, legLz: -9, legR: 10, kneeR: 22, legRz: 10, armLx: -7.7, armLy: -22.3, armLz: -24.2, elbowL: -122.1, elbowLy: 20.4, elbowLz: 140, wristLx: -42, wristLy: 49.1, wristLz: -60, armRx: -85.6, armRy: -3.1, armRz: -22, elbowR: -123.6, elbowRy: -4.9, elbowRz: -64.1, wristRx: -7.3, wristRy: 4.1, wristRz: -2 };
+  const P_THROWB_W = { bob: -0.03, lean: -6, twist: -18, headX: -2, headY: 8, legL: -16, kneeL: 26, legLz: -9, legR: 10, kneeR: 22, legRz: 10, armLx: 7.7, armLy: -3.4, armLz: -12.8, elbowL: -120.8, elbowLy: 30.7, elbowLz: 108, wristLx: -42, wristLy: 31.9, wristLz: -60, armRx: -85.6, armRy: -3.1, armRz: -22, elbowR: -123.6, elbowRy: -4.9, elbowRz: -64.1, wristRx: -7.3, wristRy: 4.1, wristRz: -2 };
+  const P_THROW_F = { bob: -0.05, lean: 14, twist: 18, headX: 4, headY: -4, legL: -28, kneeL: 34, legLz: -10, legR: 16, kneeR: 20, legRz: 12, armLx: -20, armLy: 11.5, armLz: -31.9, elbowL: -100.8, elbowLy: 5.8, elbowLz: 125.9, wristLx: -42, wristLy: 27.5, wristLz: -62, armRx: -57.4, armRy: -4.4, armRz: -12.1, elbowR: -93.9, elbowRy: -14, elbowRz: -57.9, wristRx: -41.4, wristRy: 4, wristRz: 24.9 };
+  const P_THROWB_F = { bob: -0.05, lean: 14, twist: 18, headX: 4, headY: -4, legL: -28, kneeL: 34, legLz: -10, legR: 16, kneeR: 20, legRz: 12, armLx: -38, armLy: -8.9, armLz: -28.3, elbowL: -84.3, elbowLy: 5.5, elbowLz: 139.7, wristLx: -42, wristLy: 27.8, wristLz: -62, armRx: -57.4, armRy: -4.4, armRz: -12.1, elbowR: -93.9, elbowRy: -14, elbowRz: -57.9, wristRx: -41.4, wristRy: 4, wristRz: 24.9 };
+  const P_CHAN_L = { armLx: -48.9, armLy: 9, armLz: 15.6, elbowL: -48.2, elbowLy: 30.1, elbowLz: 65.7, wristLx: 9.8, wristLy: -58, wristLz: -60 };
+  const P_CHANB_L = { armLx: -48.9, armLy: 9, armLz: 20.6, elbowL: -51, elbowLy: 31.3, elbowLz: 59.6, wristLx: 5.5, wristLy: -58, wristLz: -60 };
+  const P_CHANB_R = { armRx: -49.3, armRy: -10.2, armRz: -20.7, elbowR: -50.3, elbowRy: -31, elbowRz: -58.3, wristRx: 6.5, wristRy: 58, wristRz: 60 };
+  const P_CHAN_R = { armRx: -54.5, armRy: -24.6, armRz: -13.5, elbowR: -42.8, elbowRy: -18.1, elbowRz: -59.6, wristRx: 20.8, wristRy: 58, wristRz: 60 };
+  const P_CAST_L = { armLx: -30.2, armLy: -4.6, armLz: 3.6, elbowL: -69.8, elbowLy: -24.4, elbowLz: 9.5, wristLx: 42, wristLy: 6.4, wristLz: 15.2 };
+  const P_CASTB_L = { armLx: -31.3, armLy: -5.6, armLz: 6.4, elbowL: -64.7, elbowLy: -18.7, elbowLz: 6.3, wristLx: 42, wristLy: 8.7, wristLz: 9.4 };
   const P_CAST_R = { armRx: -68.9, armRy: -3.5, armRz: 7.5, elbowR: -121.2, elbowRy: -4.1, elbowRz: -57.6, wristRx: -18.1, wristRy: 2.4, wristRz: 7.6 };
 
   // Natural walk cycle (replaces the old penguin waddle): legs alternate around the hip, arms counter-swing with a
@@ -933,8 +955,8 @@
       bob: 0.006 + 0.016 * (0.5 - 0.5 * Math.cos(phase * 2)),
       lean: 3.2 + 0.5 * Math.sin(phase * 2 + 0.5),
       roll: 0.25 * Math.sin(phase + 1.4), twist: 4 * s,
-      armLx: -s * 20 - 4, armRx: s * 20 - 4, armLz: 9, armRz: -9,
-      elbowL: spirit ? -18 : -14 - 18 * Math.max(0, s), elbowR: spirit ? -18 : -14 - 18 * Math.max(0, -s), elbowLz: 6, elbowRz: -6,
+      armLx: -s * 20 - 4, armRx: s * 20 - 4, armLz: 2, armRz: -2,
+      elbowL: spirit ? -18 : -14 - 18 * Math.max(0, s), elbowR: spirit ? -18 : -14 - 18 * Math.max(0, -s), elbowLz: 4, elbowRz: -4,
       legL: spirit ? 0 : s * amp, legR: spirit ? 0 : -s * amp,
       kneeL: spirit ? 0 : 6 + 24 * fwL + 9 * bkL, kneeR: spirit ? 0 : 6 + 24 * fwR + 9 * bkR,
       headX: -1.2, headY: 2.2 * Math.sin(phase), headZ: 0
@@ -954,8 +976,8 @@
   const AR = (x, z, ex, ez, y = 0, ey = 0) => ({ armRx: x, armRy: y, armRz: z, elbowR: ex, elbowRy: ey, elbowRz: ez });
   const AB = (x, z, ex, ez, y = 0, ey = 0) => ({ ...AL(x, z, ex, ez, y, ey), ...AR(x, -z, ex, -ez, -y, -ey) });
   // Hand-on-hip arm (left); mirror the signs for the right arm.
-  const HIP_L = { armLx: 18.4, armLy: -4.8, armLz: -13.8, elbowL: -115.9, elbowLy: 52.5, elbowLz: 131.9, wristLx: 0, wristLy: 20.9, wristLz: -58 };
-  const HIP_R = { armRx: 29.1, armRy: -21.1, armRz: 19.1, elbowR: -40.6, elbowRy: -8.6, elbowRz: -81, wristRx: 9.9, wristRy: 49.7, wristRz: 58 };
+  const HIP_L = P_HIP_L;
+  const HIP_R = { armRx: 37.9, armRy: -38.4, armRz: 21.5, elbowR: -57.3, elbowRy: 21.7, elbowRz: -68.3, wristRx: 18.9, wristRy: 55, wristRz: 27.5 };
 
 
   // ---- Ambient / Social rework poses (solved with small wrist angles; see character-animation.md) ----
@@ -973,8 +995,53 @@
   const N_CROUCHB_R = { armRx: -18.4, armRy: 23.4, armRz: -11.5, elbowR: -57.2, elbowRy: -38, elbowRz: -56.8, wristRx: -32, wristRy: 79.3, wristRz: 31.7 };
   const N_HOVER_L = { armLx: 15.8, armLy: 3.4, armLz: -17.6, elbowL: -3.6, elbowLy: 36, elbowLz: -15, wristLx: -0.6, wristLy: 3.1, wristLz: -47.7 };
   const N_HOVER_R = { armRx: 14.8, armRy: -1.8, armRz: 23, elbowR: -35.5, elbowRy: -2.5, elbowRz: -20.5, wristRx: -3.6, wristRy: 43, wristRz: 58 };
-  const N_HIP_L = { armLx: 18.4, armLy: -4.8, armLz: -13.8, elbowL: -115.9, elbowLy: 52.5, elbowLz: 131.9, wristLx: 0, wristLy: 20.9, wristLz: -58 };
-  const N_HIP_R = { armRx: 29.1, armRy: -21.1, armRz: 19.1, elbowR: -40.6, elbowRy: -8.6, elbowRz: -81, wristRx: 9.9, wristRy: 49.7, wristRz: 58 };
+  const N_HIP_L = { armLx: 21.6, armLy: 16.8, armLz: -10.9, elbowL: -92.2, elbowLy: 55.9, elbowLz: 98.3, wristLx: 8.4, wristLy: 25, wristLz: -53.5 };
+  const N_HIP_R = { armRx: 37.9, armRy: -38.4, armRz: 21.5, elbowR: -57.3, elbowRy: 21.7, elbowRz: -68.3, wristRx: 18.9, wristRy: 55, wristRz: 27.5 };
+  const N_HIPB_L = { armLx: 27, armLy: 27.8, armLz: -10.7, elbowL: -101.1, elbowLy: 60, elbowLz: 86.8, wristLx: 7, wristLy: 33.8, wristLz: -54.3 };
+  const N_HIPB_R = { armRx: 60, armRy: -62.2, armRz: 35, elbowR: -82, elbowRy: 29.8, elbowRz: -42.7, wristRx: 20.1, wristRy: 55, wristRz: 27.7 };
+  const hipL = info => (info && info.id === 'bram') ? N_HIPB_L : N_HIP_L;
+  const hipR = info => (info && info.id === 'bram') ? N_HIPB_R : N_HIP_R;
+  // Run arm pump (bent elbows, palms facing inward): forward pose (hand up in front of chest) and back pose (hand by hip)
+  const N_RUN_LF = { armLx: -6.1, armLy: 26.7, armLz: 5.8, elbowL: -69.7, elbowLy: 42, elbowLz: 41.9, wristLx: 34, wristLy: -29.2, wristLz: -31 };
+  const N_RUN_LB = { armLx: 22.9, armLy: 17.3, armLz: -4, elbowL: -74.7, elbowLy: 1.8, elbowLz: 47.8, wristLx: -34, wristLy: 15.3, wristLz: -37.4 };
+  const N_RUN_RF = { armRx: -9.3, armRy: -0.5, armRz: -3.9, elbowR: -66.4, elbowRy: -41.7, elbowRz: -69.5, wristRx: 34, wristRy: 35.3, wristRz: 30.1 };
+  const N_RUN_RB = { armRx: 30.8, armRy: -28, armRz: 1, elbowR: -80.3, elbowRy: -6.5, elbowRz: -22.6, wristRx: -34, wristRy: -2.8, wristRz: 20.7 };
+  const N_RUNB_LF = { armLx: -9.6, armLy: 20.5, armLz: 8.1, elbowL: -72.2, elbowLy: 42, elbowLz: 51.7, wristLx: 25.8, wristLy: -32.9, wristLz: -37 };
+  const N_RUNB_LB = { armLx: 26.5, armLy: -1.9, armLz: -6, elbowL: -48.5, elbowLy: -34.6, elbowLz: 74, wristLx: -34, wristLy: -19.9, wristLz: -54 };
+  const N_RUNB_RF = { armRx: -11.9, armRy: 16.9, armRz: -7.9, elbowR: -62.6, elbowRy: -42, elbowRz: -76.8, wristRx: 33.8, wristRy: 36, wristRz: 24.1 };
+  const N_RUNB_RB = { armRx: 14.3, armRy: 19.3, armRz: 6, elbowR: -41.4, elbowRy: 3.7, elbowRz: -76.1, wristRx: -34, wristRy: -8.4, wristRz: 54 };
+  // Lute playing (Bram): fretting hand on the neck, strumming hand over the strings above the sound hole
+  const N_LUTEB_L = { armLx: -37.1, armLy: -34.5, armLz: 24.6, elbowL: -0.9, elbowLy: -6.4, elbowLz: 46.5, wristLx: 34, wristLy: 34.4, wristLz: 54 };
+  const N_LUTEB_R = { armRx: -110.4, armRy: -43.1, armRz: -69.2, elbowR: 15, elbowRy: 24.8, elbowRz: 2.1, wristRx: -45, wristRy: 44.9, wristRz: -20.3 };
+  // Wipe tankards (Bram): mug upright in the left hand in front of the chest, rag hand pressed against its side
+  const N_WORKB_L = { armLx: -40.9, armLy: -19.4, armLz: 25.8, elbowL: -16.5, elbowLy: 8.7, elbowLz: 94.1, wristLx: 34, wristLy: -19.1, wristLz: -52 };
+  const N_WORKB_R = { armRx: -68.6, armRy: -43.2, armRz: -31.5, elbowR: -10.7, elbowRy: -33.5, elbowRz: -16.4, wristRx: 48, wristRy: 7.7, wristRz: 52.6 };
+  // Sweep floor (Bram): right hand low on the shaft out front-right, bristles on the floor, left hand high on the handle
+  const N_SWEEPB_L = { armLx: -115, armLy: 7.2, armLz: 53.7, elbowL: -11.3, elbowLy: 37.3, elbowLz: 80.1, wristLx: -40, wristLy: 9.3, wristLz: -12.4 };
+  const N_SWEEPB_R = { armRx: -30.3, armRy: 8.5, armRz: 1.2, elbowR: 10, elbowRy: 40, elbowRz: -71.8, wristRx: 37.9, wristRy: -1.5, wristRz: -36.5 };
+  // Sneak carrying sack (Mira / Bram): both hands wrap down the front-sides of the sack hanging at the belly
+  const N_SC_L = { armLx: -52.2, armLy: 14.8, armLz: 0, elbowL: -22.5, elbowLy: 17.8, elbowLz: 92.9, wristLx: -42, wristLy: 0.1, wristLz: -56.3 };
+  const N_SC_R = { armRx: -60.2, armRy: 31.6, armRz: -0.5, elbowR: 10, elbowRy: -50.7, elbowRz: -97, wristRx: -42, wristRy: -0.6, wristRz: 58 };
+  const N_SCB_L = { armLx: -56.3, armLy: -2.7, armLz: 5.3, elbowL: -17.6, elbowLy: 36.1, elbowLz: 98.7, wristLx: -42, wristLy: 11.2, wristLz: -57.1 };
+  const N_SCB_R = { armRx: -54.6, armRy: -20, armRz: -10.8, elbowR: -27.9, elbowRy: -23.6, elbowRz: -86.7, wristRx: -42, wristRy: -12.3, wristRz: 57.4 };
+  // Rage/tense clenched arms: hands held just outside the hips, knuckles down, palms inward (clear of the skirt)
+  const N_CLENCH_L = { armLx: 8.6, armLy: 1.3, armLz: -12.1, elbowL: -56.6, elbowLy: 10.8, elbowLz: 84.7, wristLx: -36, wristLy: -4.1, wristLz: -49 };
+  const N_CLENCH_R = { armRx: 8.1, armRy: -0.3, armRz: 12.2, elbowR: -59.8, elbowRy: -15.8, elbowRz: -86, wristRx: -36, wristRy: -1.2, wristRz: 46.3 };
+  const N_CLENCHB_L = { armLx: 6, armLy: 1, armLz: -9.4, elbowL: -53.9, elbowLy: 12.3, elbowLz: 84.7, wristLx: -36, wristLy: -0.4, wristLz: -54.7 };
+  const N_CLENCHB_R = { armRx: 5.2, armRy: 0.9, armRz: 9.5, elbowR: -55.4, elbowRy: -15.7, elbowRz: -86.3, wristRx: -36, wristRy: -2.9, wristRz: 52.9 };
+  // Juggling: both hands held palms-up in front at waist/chest height, forearms up, elbows clear of the torso
+  const N_JUGG_L = { armLx: -31.6, armLy: -23.8, armLz: 8.7, elbowL: 1.8, elbowLy: -36.9, elbowLz: 32.5, wristLx: 31.9, wristLy: 30.9, wristLz: 48.2 };
+  const N_JUGG_R = { armRx: -31, armRy: 1.1, armRz: -8.1, elbowR: -9.5, elbowRy: 44, elbowRz: -37, wristRx: 39.1, wristRy: -35.5, wristRz: -38.2 };
+  const N_JUGGB_L = { armLx: -31.5, armLy: -22.5, armLz: 12.5, elbowL: -0.5, elbowLy: -38.3, elbowLz: 25.7, wristLx: 31.7, wristLy: 29.7, wristLz: 47.5 };
+  const N_JUGGB_R = { armRx: -31.2, armRy: 8.1, armRz: -13.4, elbowR: -8.6, elbowRy: 38.6, elbowRz: -25.1, wristRx: 36.1, wristRy: -37.1, wristRz: -39.6 };
+  // Sneak: low bent elbows, forearms raised in front, hands held out flat palms-down like tiptoe paws
+  const N_SNEAK_L = { armLx: -64.4, armLy: -38, armLz: -9.7, elbowL: -125, elbowLy: 27.3, elbowLz: 114, wristLx: -42, wristLy: -58, wristLz: 11.5 };
+  const N_SNEAK_R = { armRx: -64.4, armRy: 38, armRz: 9.7, elbowR: -125, elbowRy: -27.3, elbowRz: -114.1, wristRx: -42, wristRy: 58, wristRz: -11.4 };
+  const N_SNEAKB_L = { armLx: -67.2, armLy: -38, armLz: -6.9, elbowL: -125, elbowLy: 27.6, elbowLz: 108.5, wristLx: -42, wristLy: -58, wristLz: 14.6 };
+  const N_SNEAKB_R = { armRx: -66.8, armRy: 38, armRz: 6.5, elbowR: -125, elbowRy: -27.7, elbowRz: -108.3, wristRx: -42, wristRy: 58, wristRz: -14.4 };
+  // Pour drinks (Bram): mug upright in left hand out front, bottle tipped from above into it
+  const N_POURB_L = { armLx: -30.6, armLy: -8.9, armLz: 17, elbowL: -10.4, elbowLy: -43.3, elbowLz: 59.6, wristLx: 42, wristLy: 0.9, wristLz: 29.1 };
+  const N_POURB_R = { armRx: -72, armRy: -28.1, armRz: -31.5, elbowR: 15, elbowRy: 47.8, elbowRz: -110.6, wristRx: 45, wristRy: -25, wristRz: -34.9 };
   const N_XARM_L = { armLx: -66.2, armLy: 32, armLz: 28.8, elbowL: -61.5, elbowLy: 45, elbowLz: 64.2, wristLx: -20.9, wristLy: -30, wristLz: 3.9 };
   const N_XARM_R = { armRx: -54.8, armRy: -19.1, armRz: -28.7, elbowR: 6.5, elbowRy: -38.2, elbowRz: -55.9, wristRx: 32, wristRy: 4.6, wristRz: 0.3 };
   const N_XARMB_L = { armLx: -66.5, armLy: 32, armLz: 32.4, elbowL: -60.8, elbowLy: 45, elbowLz: 62.5, wristLx: -25, wristLy: -30, wristLz: -2.1 };
@@ -1016,12 +1083,12 @@
   const N_PLEADB_R = { armRx: -43, armRy: -7.5, armRz: -25.4, elbowR: -34.5, elbowRy: -42.6, elbowRz: -66.5, wristRx: 31.1, wristRy: 74.6, wristRz: 48 };
   const N_CHEER_L = { armLx: -120.2, armLy: 2.4, armLz: -8.9, elbowL: -96.5, elbowLy: -0.3, elbowLz: 37.2, wristLx: -17.9, wristLy: 0.6, wristLz: -0.7 };
   const N_CHEER_R = { armRx: -120.2, armRy: -2.4, armRz: 9, elbowR: -96.4, elbowRy: 0.3, elbowRz: -37.3, wristRx: -17.9, wristRy: -0.6, wristRz: 0.8 };
-  const N_CLAP_CL = { armLx: -42.9, armLy: 7.2, armLz: 22.9, elbowL: -55.7, elbowLy: 50, elbowLz: 63.8, wristLx: 19.6, wristLy: -59.2, wristLz: -29 };
-  const N_CLAP_CR = { armRx: -47.3, armRy: -5.7, armRz: -12.2, elbowR: -35.8, elbowRy: -23.9, elbowRz: -81.1, wristRx: 18.6, wristRy: 75, wristRz: 36 };
+  const N_CLAP_CL = { armLx: -54.8, armLy: 26.7, armLz: 35.5, elbowL: -14.2, elbowLy: 41.2, elbowLz: 18.4, wristLx: 33.5, wristLy: -50, wristLz: -55 };
+  const N_CLAP_CR = { armRx: -54.8, armRy: -26.7, armRz: -35.5, elbowR: -14.2, elbowRy: -41.2, elbowRz: -18.4, wristRx: 33.5, wristRy: 50, wristRz: 55 };
   const N_CLAP_OL = { armLx: -38.6, armLy: 29, armLz: 11.6, elbowL: -34.4, elbowLy: 50, elbowLz: 20.7, wristLx: 32, wristLy: -36.1, wristLz: -46.6 };
   const N_CLAP_OR = { armRx: -39.6, armRy: -41.3, armRz: -9.7, elbowR: -42.8, elbowRy: -34, elbowRz: -26.8, wristRx: 31.3, wristRy: 47.9, wristRz: 48 };
-  const N_CLAPB_CL = { armLx: -51.6, armLy: 20.7, armLz: 27.7, elbowL: -43.5, elbowLy: 29.2, elbowLz: 51.9, wristLx: 9.9, wristLy: -75, wristLz: -44.6 };
-  const N_CLAPB_CR = { armRx: -46.1, armRy: 10.6, armRz: -25.5, elbowR: -25.6, elbowRy: -47.2, elbowRz: -67, wristRx: 10.7, wristRy: 75, wristRz: 48 };
+  const N_CLAPB_CL = N_CLAP_CL;
+  const N_CLAPB_CR = N_CLAP_CR;
   const N_CLAPB_OL = { armLx: -40.6, armLy: 33.5, armLz: 18.7, elbowL: -27.9, elbowLy: 50, elbowLz: 1.8, wristLx: 32, wristLy: -32.8, wristLz: -45.8 };
   const N_CLAPB_OR = { armRx: -41.9, armRy: -35.6, armRz: -15.1, elbowR: -39.8, elbowRy: -34.6, elbowRz: -25.2, wristRx: 30.1, wristRy: 52, wristRz: 47.7 };
   const N_LAUGH_R = { armRx: -23.9, armRy: -0.7, armRz: -6.2, elbowR: -32, elbowRy: -33.5, elbowRz: -58.4, wristRx: 13.6, wristRy: -6.4, wristRz: -37.1 };
@@ -1066,10 +1133,10 @@
         headX: 2 * Math.sin(t * 0.6 + ph), headY: 34 * s, headZ: 3 * Math.sin(t * 0.33 + ph)
       };
     }),
-    patrol: LOOP('Ambient', 'Stand watch', 0.36, (t, ph) => {
+    patrol: LOOP('Ambient', 'Stand watch', 0.36, (t, ph, info) => {
       const s = Math.sin(t * 0.6 + ph), c = Math.sin(t * 1.1 + ph);
       return {
-        ...N_HIP_L, ...N_HIP_R,
+        ...hipL(info), ...hipR(info),
         bob: 0.006 + 0.004 * Math.sin(t * 1.3 + ph), lean: -1 + 0.6 * s, roll: 0.6 * c, twist: 6 * Math.sin(t * 0.3 + ph),
         kneeL: 4, kneeR: 4, legL: -2, legR: 2, legLz: -5, legRz: 5,
         headX: -2, headY: 26 * s, headZ: 1.5 * c
@@ -1141,14 +1208,15 @@
         headX: 0.5, headY: 14 * lk, headZ: 1 * Math.sin(t * 0.4 + ph)
       };
     }),
-    hands_hips: LOOP('Ambient', 'Hands on hips', 0.4, (t, ph) => {
+    hands_hips: LOOP('Ambient', 'Hands on hips', 0.4, (t, ph, info) => {
       const s = Math.sin(t * 1.0 + ph), lk = Math.sin(t * 0.5 + ph * 1.4), b = Math.sin(t * 0.8 + ph);
+      const HL = hipL(info), HR = hipR(info);
       return {
-        ...N_HIP_L, ...N_HIP_R,
+        ...HL, ...HR,
         bob: 0.008 + 0.005 * Math.sin(t * 1.2 + ph), lean: -1 + 0.6 * b, roll: 1.2 * Math.sin(t * 0.6 + ph), twist: 4 * lk,
         kneeL: 4 + 1.5 * s, kneeR: 4 - 1.5 * s, legL: -2 - 1.5 * lk, legR: 2 - 1.5 * lk, legLz: -5, legRz: 5,
         headY: 16 * lk, headZ: 1.8 * Math.sin(t * 0.7 + ph), headX: -1 + 0.8 * b,
-        armLx: N_HIP_L.armLx + 0.4 * b, armRx: N_HIP_R.armRx + 0.4 * b
+        armLx: HL.armLx + 0.4 * b, armRx: HR.armRx + 0.4 * b
       };
     }),
     talk: LOOP('Social', 'Talk', 0.32, (t, ph, info) => {
@@ -1163,15 +1231,16 @@
         armLx: TL.armLx + 2.2 * b, armLz: TL.armLz - 0.8 * c, elbowL: TL.elbowL - 2.8 * b
       };
     }),
-    listen: LOOP('Social', 'Listen', 0.36, (t, ph) => {
+    listen: LOOP('Social', 'Listen', 0.36, (t, ph, info) => {
       const s = Math.sin(t * 1.4 + ph), b = Math.sin(t * 0.55 + ph);
+      const HL = hipL(info);
       return {
-        ...P_HIP_L, ...N_LISTEN_R,
+        ...HL, ...N_LISTEN_R,
         bob: 0.008 + 0.004 * Math.sin(t * 1.2 + ph), lean: 5 + 1.0 * Math.sin(t * 1.1 + ph), roll: 1.2, twist: -3 + 1.5 * b,
         kneeL: 3, kneeR: 3, legL: -2, legR: 2, legLz: -3, legRz: 3,
         headX: 2 + 1.2 * Math.sin(t * 2.2 + ph), headY: -14 + 4 * b, headZ: 10,
         armRx: N_LISTEN_R.armRx + 0.7 * s, elbowR: N_LISTEN_R.elbowR + 0.8 * s,
-        armLx: P_HIP_L.armLx + 0.5 * s
+        armLx: HL.armLx + 0.5 * s
       };
     }),
     nod: ONE('Social', 'Nod', 0.24, 1.3, t => {
@@ -1199,36 +1268,36 @@
         bob: 0.01 - 0.004 * e, kneeL: 2 + 4 * e, kneeR: 2 + 4 * e
       };
     }),
-    wave: ONE('Social', 'Wave', 0.3, 2.7, t => {
+    wave: ONE('Social', 'Wave', 0.3, 2.7, (t, ph, info) => {
       const e = envelope(t, 0.32, 1.45, 0.93), w = Math.sin(t * 8.5), w2 = Math.sin(t * 3.2);
-      const q = POSEMIX(REST_POSE, { ...P_HIP_L, ...P_WAVE_R, bob: 0.014, lean: -1, twist: -3, headZ: -5, headY: -8, headX: -1, kneeL: 2, kneeR: 2 }, e);
+      const q = POSEMIX(REST_POSE, { ...hipL(info), ...P_WAVE_R, bob: 0.014, lean: -1, twist: -3, headZ: -5, headY: -8, headX: -1, kneeL: 2, kneeR: 2 }, e);
       q.roll += -1.5 * e * w2; q.bob += 0.006 * e * Math.abs(Math.sin(t * 4.5));
       q.armRz += 5.5 * e * w2 + 3 * e * Math.abs(w); q.elbowR += 4.5 * e * w2 + 4 * e * Math.abs(w); q.wristRz += 9 * e * w;
       q.elbowL += 2 * e * w;
       return q;
     }),
-    beckon: LOOP('Social', 'Beckon', 0.34, (t, ph) => {
+    beckon: LOOP('Social', 'Beckon', 0.34, (t, ph, info) => {
       const w = Math.sin(t * 6 + ph), curl = 0.5 + 0.5 * w, b = Math.sin(t * 1.2 + ph);
       return {
-        ...HIP_L,
+        ...hipL(info),
         bob: 0.008 + 0.004 * Math.sin(t * 6 + ph), lean: 4 + 1 * b, twist: 3 * b, roll: 0.8 * b, headX: 2, headY: -5 + 3 * b, headZ: -2,
         kneeL: 3, kneeR: 3, legL: -2, legR: 2, legLz: -3, legRz: 3,
         armRx: -34.5 + 2 * curl, armRy: 0, armRz: -14.6, elbowR: -67.9 + 14 * curl, elbowRy: 0, elbowRz: -62.4 + 6 * curl,
         wristRx: -5 + 38 * curl, wristRy: 0, wristRz: 0
       };
     }),
-    point: LOOP('Social', 'Point', 0.36, (t, ph) => {
+    point: LOOP('Social', 'Point', 0.36, (t, ph, info) => {
       const s = Math.sin(t * 2 + ph), b = Math.sin(t * 1.3 + ph);
       return {
-        ...P_HIP_L, ...N_POINT_R,
+        ...hipL(info), ...N_POINT_R,
         bob: 0.008 + 0.004 * b, lean: 3 + 0.8 * b, twist: 4 + 1.5 * s, roll: 1, headX: -1, headY: -5 + 2 * s,
         kneeL: 4, kneeR: 4, legL: -4, legR: 2, legLz: -6, legRz: 6,
         armRx: N_POINT_R.armRx + 1.5 * b, elbowR: N_POINT_R.elbowR + 1.2 * b
       };
     }),
-    salute: ONE('Social', 'Salute', 0.26, 1.95, t => {
+    salute: ONE('Social', 'Salute', 0.26, 1.95, (t, ph, info) => {
       const e = envelope(t, 0.32, 0.95, 0.55);
-      return POSEMIX(REST_POSE, { ...P_HIP_L, ...N_SALUTE_R, bob: 0.012, lean: -1, twist: -3, headX: -3, headZ: -2, squash: 0.015, kneeL: 4, kneeR: 4 }, e);
+      return POSEMIX(REST_POSE, { ...hipL(info), ...N_SALUTE_R, bob: 0.012, lean: -1, twist: -3, headX: -3, headZ: -2, squash: 0.015, kneeL: 4, kneeR: 4 }, e);
     }),
     bow: ONE('Social', 'Bow', 0.3, 2.1, (t, ph, info) => {
       const e = envelope(t, 0.45, 0.8, 0.7);
@@ -1247,7 +1316,7 @@
       const s = Math.sin(t * 2.2 + ph), b = Math.sin(t * 1.4 + ph);
       const OR = info && info.id === 'bram' ? N_OFFERB_R : N_OFFER_R;
       return {
-        ...P_HIP_L, ...OR,
+        ...hipL(info), ...OR,
         bob: 0.008 + 0.004 * b, lean: 6 + 1.0 * Math.sin(t * 1.5 + ph), twist: 3 * s, roll: 0.8 * b, headX: 3, headY: 4 * b,
         kneeL: 4, kneeR: 4, legL: -3, legR: 2, legLz: -4, legRz: 4,
         armRx: OR.armRx - 1.8 * s, elbowR: OR.elbowR + 1.5 * s
@@ -1257,7 +1326,7 @@
       const u = 0.5 - 0.5 * Math.cos(t * 1.9 + ph), sw = Math.sin(t * 0.95 + ph), b = Math.sin(t * 1.9 + ph);
       const K = info && info.id === 'bram' ? N_FLIRTB_K : N_FLIRT_K, T = info && info.id === 'bram' ? N_FLIRTB_T : N_FLIRT_T;
       return {
-        ...P_HIP_L,
+        ...hipL(info),
         bob: 0.008 + 0.004 * b, lean: 5 + 1.0 * sw, twist: 6 * sw, roll: 1.8 * sw, headX: 1, headY: -4 + 4 * sw, headZ: -4,
         kneeL: 5 + 1.5 * sw, kneeR: 4 - 1.5 * sw, legL: -4, legR: 3, legLz: -5, legRz: 6,
         armRx: K.armRx + (T.armRx - K.armRx) * u, armRy: K.armRy + (T.armRy - K.armRy) * u, armRz: K.armRz + (T.armRz - K.armRz) * u,
@@ -1275,19 +1344,19 @@
         armLx: HL.armLx + 1.5 * s, elbowL: HL.elbowL + 1.5 * s, armRx: HR.armRx - 1.5 * s, elbowR: HR.elbowR - 1.5 * s
       };
     }),
-    threaten: LOOP('Social', 'Threaten', 0.3, (t, ph) => {
+    threaten: LOOP('Social', 'Threaten', 0.3, (t, ph, info) => {
       const w = Math.sin(t * 4.2 + ph), b = Math.sin(t * 1.4 + ph);
       return {
-        ...P_HIP_L, ...N_THREAT_R,
+        ...hipL(info), ...N_THREAT_R,
         bob: 0.008 + 0.004 * Math.abs(w), lean: 6 + 1.2 * b, twist: -2 + 2.2 * w, roll: 1.0 * Math.sin(t * 2 + ph), headX: 0, headY: -4 + 2 * w,
         kneeL: 8, kneeR: 8, legL: -6, legR: 4, legLz: -6, legRz: 6,
         armRx: N_THREAT_R.armRx + 2.0 * w, armRz: N_THREAT_R.armRz + 1.5 * w, elbowR: N_THREAT_R.elbowR + 3.0 * w
       };
     }),
-    accuse: LOOP('Social', 'Accuse', 0.32, (t, ph) => {
+    accuse: LOOP('Social', 'Accuse', 0.32, (t, ph, info) => {
       const jab = 0.5 + 0.5 * Math.sin(t * 4.2 + ph), b = Math.sin(t * 1.2 + ph);
       return {
-        ...P_HIP_L, ...N_ACCUSE_R,
+        ...hipL(info), ...N_ACCUSE_R,
         bob: 0.008 + 0.004 * jab, lean: 4 + 2.5 * jab, twist: -4 - 3 * jab, roll: 1.2 * b, headX: -1, headY: -5,
         kneeL: 7, kneeR: 7, legL: -7, legR: 5, legLz: -7, legRz: 7,
         armRx: N_ACCUSE_R.armRx - 5 * jab, armRz: N_ACCUSE_R.armRz + 1.5 * jab, elbowR: N_ACCUSE_R.elbowR + 3 * jab
@@ -1329,14 +1398,14 @@
     }),
     laugh: LOOP('Social', 'Laugh', 0.32, (t, ph, info) => {
       const w = Math.sin(t * 8 + ph), a = Math.abs(w), b = Math.sin(t * 1.5 + ph);
-      const LR = info && info.id === 'bram' ? N_LAUGHB_R : N_LAUGH_R;
+      const LR = info && info.id === 'bram' ? N_LAUGHB_R : N_LAUGH_R, HL = hipL(info);
       return {
-        ...P_HIP_L, ...LR,
+        ...HL, ...LR,
         lean: -4 + 3.5 * a, roll: 1.5 * Math.sin(t * 4 + ph), twist: 2 * Math.sin(t * 4 + ph),
         bob: 0.008 + 0.020 * a, squash: 0.018 * a, kneeL: 5 + 4 * a, kneeR: 5 + 4 * a, legL: -4, legR: -4, legLz: -3, legRz: 3,
         headX: -8 + 5 * a, headY: 4 * Math.sin(t * 2 + ph) + 6 * b, headZ: 3 * Math.sin(t * 4 + ph),
         armRx: LR.armRx + 1.8 * a, elbowR: LR.elbowR + 2.0 * a,
-        armLx: P_HIP_L.armLx + 0.8 * a, elbowL: P_HIP_L.elbowL + 1.0 * b
+        armLx: HL.armLx + 0.8 * a, elbowL: HL.elbowL + 1.0 * b
       };
     }),
     cry: LOOP('Social', 'Cry', 0.42, (t, ph, info) => {
@@ -1363,25 +1432,25 @@
         armRx: PR.armRx + 0.8 * w, elbowR: PR.elbowR - 1.2 * w
       };
     }),
-    toast: LOOP('Social', 'Raise a toast', 0.36, (t, ph) => {
-      const s = Math.sin(t * 2 + ph), b = Math.sin(t * 1.6 + ph);
+    toast: LOOP('Social', 'Raise a toast', 0.36, (t, ph, info) => {
+      const s = Math.sin(t * 2 + ph), b = Math.sin(t * 1.6 + ph), HL = hipL(info);
       return {
-        ...P_HIP_L, ...N_TOAST_R,
+        ...HL, ...N_TOAST_R,
         bob: 0.008 + 0.005 * b, lean: -4 + 0.8 * b, roll: 0.8 * b, twist: 3 * Math.sin(t * 1.4 + ph),
         headX: -3, headY: 5 * Math.sin(t * 0.8 + ph), headZ: -3,
         kneeL: 3, kneeR: 3, legL: -2, legR: 2, legLz: -3, legRz: 3,
         armRx: N_TOAST_R.armRx + 1.4 * s, armRz: N_TOAST_R.armRz + 1.0 * s, elbowR: N_TOAST_R.elbowR - 1.2 * s,
-        armLx: P_HIP_L.armLx + 0.5 * s
+        armLx: HL.armLx + 0.5 * s
       };
     }, { props: ['goblet'] }),
-    drink: LOOP('Social', 'Drink', 0.36, (t, ph) => {
-      const s = Math.sin(t * 1.4 + ph), b = Math.sin(t * 1.0 + ph);
+    drink: LOOP('Social', 'Drink', 0.36, (t, ph, info) => {
+      const s = Math.sin(t * 1.4 + ph), b = Math.sin(t * 1.0 + ph), HL = hipL(info);
       return {
-        ...P_HIP_L, ...N_DRINK_R,
+        ...HL, ...N_DRINK_R,
         bob: 0.008 + 0.004 * b, lean: -2 - 0.8 * Math.max(0, s), twist: 1.5 * s, headX: 10 + 1.2 * Math.sin(t * 1.8 + ph) - 1.8 * Math.max(0, s), headY: 3 * Math.sin(t * 0.5 + ph), headZ: -2,
         kneeL: 3, kneeR: 3, legL: -2, legR: 2, legLz: -3, legRz: 3,
         armRx: N_DRINK_R.armRx + 1.0 * s, armRz: N_DRINK_R.armRz + 0.8 * b, elbowR: N_DRINK_R.elbowR - 1.0 * Math.max(0, s),
-        armLx: P_HIP_L.armLx + 0.4 * s
+        armLx: HL.armLx + 0.4 * s
       };
     }, { props: ['mug'] }),
     shiver: LOOP('Social', 'Shiver', 0.3, (t, ph) => {
@@ -1416,11 +1485,11 @@
         armRx: N_FLEX_R.armRx + 1.4 * b, armRz: N_FLEX_R.armRz + 1.2 * b, elbowR: N_FLEX_R.elbowR + 2.5 * b
       };
     }),
-    sneeze: ONE('Social', 'Sneeze', 0.2, 1.5, t => {
+    sneeze: ONE('Social', 'Sneeze', 0.2, 1.5, (t, ph, info) => {
       const up = pulse(t, 0.24, 0.24, 0.10, 0.20), down = pulse(t, 0.50, 0.12, 0.08, 0.60);
       const a = Math.min(1, up + down);
       return {
-        ...HIP_L,
+        ...hipL(info),
         headX: -18 * up + 26 * down, headY: 3 * down, headZ: 2 * up,
         lean: -7 * up + 20 * down, twist: 4 * down, roll: 1.5 * down,
         bob: 0.008 + 0.006 * up - 0.032 * down, squash: 0.035 * up - 0.03 * down,
@@ -1472,22 +1541,23 @@
         headX: 3, headY: 10 + 16 * lk, headZ: 1.5 * lk
       };
     }, { props: ['tray'] }),
-    work: LOOP('Work', 'Wipe tankards', 0.38, (t, ph) => {
+    work: LOOP('Work', 'Wipe tankards', 0.38, (t, ph, info) => {
       const w = Math.sin(t * 4.6 + ph), c = Math.cos(t * 4.6 + ph), b = Math.sin(t * 1.3 + ph);
+      const B = info && info.id === 'bram', WL = B ? N_WORKB_L : P_WORK_L, WR = B ? N_WORKB_R : P_WORK_R;
       return {
-        ...P_WORK_L, ...P_WORK_R,
+        ...WL, ...WR,
         bob: 0.008 + 0.004 * Math.abs(w), lean: 6 + 0.8 * b, roll: 0.5 * b, twist: 2.5 * c,
         kneeL: 4, kneeR: 4, legL: -3, legR: 3, legLz: -3, legRz: 3,
         headX: 14, headY: 5 + 4 * Math.sin(t * 0.7 + ph),
-        armLx: P_WORK_L.armLx + 0.8 * c, elbowL: P_WORK_L.elbowL + 1.0 * w,
-        armRx: P_WORK_R.armRx + 2.2 * w + 1.2 * c, armRz: P_WORK_R.armRz + 2.0 * c, elbowR: P_WORK_R.elbowR + 3.5 * c,
-        wristRx: P_WORK_R.wristRx + 4 * w
+        armLx: WL.armLx + 0.8 * c, elbowL: WL.elbowL + 1.0 * w,
+        armRx: WR.armRx + 2.2 * w + 1.2 * c, armRz: WR.armRz + 2.0 * c, elbowR: WR.elbowR + 3.5 * c,
+        wristRx: WR.wristRx + 4 * w, elbowLz: WL.elbowLz + 1.5 * c, armLz: WL.armLz - 1.0 * w
       };
     }, { props: ['mugL', 'rag'] }),
-    stir: LOOP('Work', 'Stir cauldron', 0.36, (t, ph) => {
+    stir: LOOP('Work', 'Stir cauldron', 0.36, (t, ph, info) => {
       const a = t * 2.6 + ph, s = Math.sin(a), c = Math.cos(a);
       return {
-        ...P_HIP_L, ...P_STIR_R,
+        ...hipL(info), ...P_STIR_R,
         bob: -0.07 + 0.006 * Math.abs(s), lean: 20 + 1.5 * s, twist: 4 * c, roll: 1.5 * c,
         kneeL: 22, kneeR: 18, legL: -12, legR: 10, legLz: -6, legRz: 8,
         headX: 16, headY: 5 * c, headZ: 2 * s,
@@ -1495,64 +1565,73 @@
         elbowRz: P_STIR_R.elbowRz + 4.0 * c, wristRx: P_STIR_R.wristRx + 3.0 * c, wristRz: P_STIR_R.wristRz + 3.0 * s
       };
     }, { props: ['ladle'] }),
-    pour: LOOP('Work', 'Pour drinks', 0.36, (t, ph) => {
-      const tilt = 0.5 + 0.5 * Math.sin(t * 1.8 + ph), s = Math.sin(t * 1.8 + ph);
+    pour: LOOP('Work', 'Pour drinks', 0.36, (t, ph, info) => {
+      const tilt = 0.5 + 0.5 * Math.sin(t * 1.8 + ph), s = Math.sin(t * 1.8 + ph), B = info && info.id === 'bram';
+      const PL = B ? N_POURB_L : P_POUR_L, PR = B ? N_POURB_R : P_POUR_R;
       return {
-        ...P_POUR_L, ...P_POUR_R,
-        bob: 0.008 + 0.004 * Math.sin(t * 3.6 + ph), lean: 10 + 1.5 * tilt, twist: 2 - 1.5 * tilt, roll: 0.8 * s, headX: 12 + 1.5 * tilt,
+        ...PL, ...PR,
+        bob: 0.008 + 0.004 * Math.sin(t * 3.6 + ph), lean: 11 + 1.2 * tilt, twist: 1 - 1.0 * tilt, roll: 0.8 * s, headX: 12 + 1.5 * tilt,
         kneeL: 8, kneeR: 8, legL: -4, legR: -4, legLz: -4, legRz: 4,
-        armRx: P_POUR_R.armRx - 1.2 * tilt, elbowR: P_POUR_R.elbowR - 1.0 * tilt, wristRx: P_POUR_R.wristRx - 2.2 * tilt,
-        armLx: P_POUR_L.armLx + 0.8 * tilt, elbowL: P_POUR_L.elbowL + 1.0 * s
+        armRx: PR.armRx - 0.8 * tilt, elbowR: PR.elbowR - 0.8 * tilt, wristRx: PR.wristRx - 1.5 * tilt,
+        armLx: PL.armLx + 0.5 * tilt, elbowL: PL.elbowL + 0.6 * s
       };
     }, { props: ['bottle', 'mugL'] }),
-    wipe_table: LOOP('Work', 'Wipe table', 0.38, (t, ph) => {
-      const a = t * 4.2 + ph, sx = Math.sin(a), cx = Math.cos(a);
+    wipe_table: LOOP('Work', 'Wipe table', 0.38, (t, ph, info) => {
+      const a = t * 4.2 + ph, sx = Math.sin(a), cx = Math.cos(a), B = info && info.id === 'bram';
+      const WL = B ? P_WIPEB_L : P_WIPE_L, WR = B ? P_WIPEB_R : P_WIPE_R;
       return {
-        ...P_WIPE_L, ...P_WIPE_R,
+        ...WL, ...WR,
         bob: -0.06 + 0.005 * Math.abs(sx), lean: 32 + 1.5 * Math.sin(a + 0.8), twist: 5 * cx, roll: 1.5 * sx, headX: 12 + 1.5 * sx, headY: 5 * cx,
         kneeL: 22, kneeR: 18, legL: -12, legR: -10, legLz: -8, legRz: 8,
-        armRx: P_WIPE_R.armRx + 2.5 * sx + 1.5 * cx, armRz: P_WIPE_R.armRz + 2.0 * cx, elbowR: P_WIPE_R.elbowR + 2.0 * cx,
-        armLx: P_WIPE_L.armLx + 2.5 * sx - 1.5 * cx, armLz: P_WIPE_L.armLz - 2.0 * cx, elbowL: P_WIPE_L.elbowL - 2.0 * cx
+        armRx: WR.armRx + 2.5 * sx + 1.5 * cx, armRz: WR.armRz + 2.0 * cx, elbowR: WR.elbowR + 2.0 * cx,
+        armLx: WL.armLx + 2.5 * sx - 1.5 * cx, armLz: WL.armLz - 2.0 * cx, elbowL: WL.elbowL - 2.0 * cx
       };
     }, { props: ['rag', 'ragL'] }),
-    sweep: LOOP('Work', 'Sweep floor', 0.36, (t, ph) => {
-      const a = t * 2.2 + ph, s = Math.sin(a), c = Math.cos(a);
+    sweep: LOOP('Work', 'Sweep floor', 0.36, (t, ph, info) => {
+      const a = t * 2.2 + ph, s = Math.sin(a), c = Math.cos(a), B = info && info.id === 'bram';
+      const SL = B ? N_SWEEPB_L : P_SWEEP_L, SR = B ? N_SWEEPB_R : P_SWEEP_R;
       return {
-        ...P_SWEEP_L, ...P_SWEEP_R,
+        ...SL, ...SR,
         bob: -0.06 + 0.008 * Math.abs(s), lean: 24 + 1.5 * Math.sin(a * 2), twist: 13 * s, roll: 2.5 * s,
         kneeL: 24, kneeR: 20, legL: -10, legR: 6, legLz: -8, legRz: 8,
         headX: 10, headY: 7 * s, headZ: 2 * c,
-        armRx: P_SWEEP_R.armRx + 1.5 * c, armLx: P_SWEEP_L.armLx + 1.5 * c
+        armRx: SR.armRx + 1.5 * c, armLx: SL.armLx + 1.5 * c,
+        armRz: SR.armRz + 5.0 * s, elbowR: SR.elbowR + 3.0 * c,
+        armLz: SL.armLz + 3.0 * s, elbowL: SL.elbowL + 2.0 * c
       };
     }, { props: ['broom'] }),
-    hammer: LOOP('Work', 'Hammer', 0.32, (t, ph) => {
+    hammer: LOOP('Work', 'Hammer', 0.32, (t, ph, info) => {
       const p = (((t * 1.25) + ph) % 1 + 1) % 1;
       const up = p < 0.55 ? 1 : (p < 0.68 ? 1 - easeUnit((p - 0.55) / 0.13) : (p < 0.78 ? 0 : easeUnit((p - 0.78) / 0.22)));
-      const q = POSEMIX(P_HAM_HIT, P_HAM_UP, up);
+      const q = POSEMIX(P_HAM_HIT, P_HAM_UP, up), HL = hipL(info);
+      Object.assign(q, HL);
       const shake = (1 - up) * Math.exp(-Math.max(0, p - 0.68) * 10);
       q.bob = (q.bob || 0) - 0.006 * shake; q.lean = (q.lean || 0) + 1.5 * shake; q.headX = (q.headX || 0) + 1.5 * shake;
       q.armRx = (q.armRx || 0) + 2 * Math.sin(t * 6 + ph) * up;
+      q.armLx = HL.armLx + 0.8 * Math.sin(t * 2.2 + ph) * up;
       return q;
     }, { props: ['hammer'] }),
-    juggle: LOOP('Work', 'Juggle', 0.34, (t, ph) => {
-      const w = Math.sin(t * 8 + ph), w2 = Math.cos(t * 8 + ph);
+    juggle: LOOP('Work', 'Juggle', 0.34, (t, ph, info) => {
+      const w = Math.sin(t * 8 + ph), w2 = Math.cos(t * 8 + ph), B = info && info.id === 'bram';
+      const JL = B ? N_JUGGB_L : N_JUGG_L, JR = B ? N_JUGGB_R : N_JUGG_R;
       return {
-        ...P_JUG_L, ...P_JUG_R,
+        ...JL, ...JR,
         bob: 0.01 + 0.01 * Math.abs(w), lean: -2 + 0.8 * w2, roll: 1.5 * w, twist: 2.5 * w2, headX: -10 + 4 * Math.sin(t * 16 + ph), headY: 6 * Math.sin(t * 4 + ph),
         kneeL: 5 + 2 * Math.abs(w), kneeR: 5 + 2 * Math.abs(w), legL: -4, legR: 4, legLz: -4, legRz: 4,
-        armLx: P_JUG_L.armLx - 4.5 * w, armRx: P_JUG_R.armRx + 4.5 * w,
-        armLz: P_JUG_L.armLz - 2.0 * w, armRz: P_JUG_R.armRz + 2.0 * w,
-        elbowL: P_JUG_L.elbowL + 5 * Math.max(0, w), elbowR: P_JUG_R.elbowR + 5 * Math.max(0, -w)
+        armLx: JL.armLx - 4.5 * w, armRx: JR.armRx + 4.5 * w,
+        armLz: JL.armLz - 2.0 * w, armRz: JR.armRz + 2.0 * w,
+        elbowL: JL.elbowL + 5 * Math.max(0, w), elbowR: JR.elbowR + 5 * Math.max(0, -w)
       };
     }, { props: ['juggling'] }),
-    play_lute: LOOP('Work', 'Play lute', 0.36, (t, ph) => {
+    play_lute: LOOP('Work', 'Play lute', 0.36, (t, ph, info) => {
       const w = Math.sin(t * 9 + ph), w2 = Math.sin(t * 4.5 + ph), s2 = Math.sin(t * 1.1 + ph);
+      const B = info && info.id === 'bram', LL = B ? N_LUTEB_L : P_LUTE_L, LR = B ? N_LUTEB_R : P_LUTE_R;
       return {
-        ...P_LUTE_L, ...P_LUTE_R,
+        ...LL, ...LR,
         bob: 0.008 + 0.004 * w2, lean: 4 + 1.2 * w2, roll: 1.2 * w2, twist: 3 * w2, headX: 10, headY: 6 * Math.sin(t * 1.4 + ph), headZ: 2 * s2,
         kneeL: 5, kneeR: 5, legL: -4, legR: 3, legLz: -4, legRz: 4,
-        armRx: P_LUTE_R.armRx + 2.5 * w, elbowR: P_LUTE_R.elbowR + 2 * w2, wristRx: P_LUTE_R.wristRx + 6 * w,
-        armLx: P_LUTE_L.armLx + 1.0 * w2, elbowL: P_LUTE_L.elbowL + 1.5 * s2, wristLx: P_LUTE_L.wristLx + 2 * s2, wristLz: P_LUTE_L.wristLz + 1.5 * w2
+        armRx: LR.armRx + 2.5 * w, elbowR: LR.elbowR + 2 * w2, wristRx: LR.wristRx + 6 * w,
+        armLx: LL.armLx + 1.0 * w2, elbowL: LL.elbowL + 1.5 * s2, wristLx: LL.wristLx + 2 * s2, wristLz: LL.wristLz + 1.5 * w2
       };
     }, { props: ['lute'] }),
     walk: LOOP('Movement', 'Walk', 0.26, (t, ph, info, ctx) => walkPose(ctx.walkPhase, ctx.spirit), { gait: true }),
@@ -1567,32 +1646,39 @@
     run: LOOP('Movement', 'Run', 0.22, (t, ph, info, ctx) => {
       const f = ctx.walkPhase * 1.52, s = Math.sin(f), c = Math.cos(f), c2 = Math.cos(f * 2);
       const liftL = Math.max(0, c), liftR = Math.max(0, -c);
+      const RB = info && info.id === 'bram';
+      const LF = RB ? N_RUNB_LF : N_RUN_LF, LB = RB ? N_RUNB_LB : N_RUN_LB, RF = RB ? N_RUNB_RF : N_RUN_RF, RK = RB ? N_RUNB_RB : N_RUN_RB;
+      const uL = (1 + s) * 0.5, uR = (1 - s) * 0.5, mix = (A, B, u, k) => A[k] + (B[k] - A[k]) * u;
       return {
         bob: 0.03 + 0.032 * c2, lean: 12 + 1.5 * c2, roll: 1.2 * s, twist: 5 * s, headX: -6 + 1.2 * c2, headY: 2 * s,
         legL: -6 - 36 * s, legR: -6 + 36 * s, legLz: -5, legRz: 5,
         kneeL: 18 + 68 * liftL, kneeR: 18 + 68 * liftR,
-        armLx: -8 + 38 * s, armRx: -8 - 38 * s, armLy: 0, armRy: 0, armLz: 9, armRz: -9,
-        elbowL: -82 + 8 * s, elbowR: -82 - 8 * s, elbowLy: 0, elbowRy: 0, elbowLz: 10, elbowRz: -10,
-        wristLx: -6, wristRx: -6, wristLy: 45, wristRy: -45, wristLz: 0, wristRz: 0
+        armLx: mix(LF, LB, uL, 'armLx'), armLy: mix(LF, LB, uL, 'armLy'), armLz: mix(LF, LB, uL, 'armLz'),
+        elbowL: mix(LF, LB, uL, 'elbowL'), elbowLy: mix(LF, LB, uL, 'elbowLy'), elbowLz: mix(LF, LB, uL, 'elbowLz'),
+        wristLx: mix(LF, LB, uL, 'wristLx'), wristLy: mix(LF, LB, uL, 'wristLy'), wristLz: mix(LF, LB, uL, 'wristLz'),
+        armRx: mix(RF, RK, uR, 'armRx'), armRy: mix(RF, RK, uR, 'armRy'), armRz: mix(RF, RK, uR, 'armRz'),
+        elbowR: mix(RF, RK, uR, 'elbowR'), elbowRy: mix(RF, RK, uR, 'elbowRy'), elbowRz: mix(RF, RK, uR, 'elbowRz'),
+        wristRx: mix(RF, RK, uR, 'wristRx'), wristRy: mix(RF, RK, uR, 'wristRy'), wristRz: mix(RF, RK, uR, 'wristRz')
       };
     }, { gait: true }),
     sneak: LOOP('Movement', 'Sneak', 0.3, (t, ph, info, ctx) => {
-      const f = ctx.walkPhase * 0.72, s = Math.sin(f), c = Math.cos(f), c2 = Math.cos(f * 2);
+      const f = ctx.walkPhase * 0.72, s = Math.sin(f), c = Math.cos(f), c2 = Math.cos(f * 2), B = info && info.id === 'bram';
+      const SL = B ? N_SNEAKB_L : N_SNEAK_L, SR = B ? N_SNEAKB_R : N_SNEAK_R;
       return {
-        ...P_SNEAK_L, ...P_SNEAK_R,
+        ...SL, ...SR,
         bob: -0.19 + 0.008 * (0.5 - 0.5 * c2), lean: 24 + 2 * Math.sin(f * 2), twist: 4 * s, roll: 1.0 * s, headX: -12 + 1.5 * Math.sin(f * 2), headY: 10 * Math.sin(f * 0.5), headZ: 1.5 * s,
         legL: -24 - 22 * s, legR: -24 + 22 * s, kneeL: 56 + 22 * Math.max(0, c) - 8 * s, kneeR: 56 + 22 * Math.max(0, -c) + 8 * s, legLz: -6, legRz: 6,
-        armLx: 6.2 + 3 * s, armLy: 18.6, armLz: 30.2, elbowL: -120.4, elbowLy: 44.1, elbowLz: 20, wristLx: 13, wristLy: -4.7, wristLz: 37.9,
-        armRx: -17.8 - 3 * s, armRy: 3, armRz: -23.8, elbowR: -139.1, elbowRy: -17.9, elbowRz: -83.1, wristRx: -43.9, wristRy: 14.7, wristRz: 0.7
+        armLx: SL.armLx + 1.6 * s, elbowL: SL.elbowL + 2.0 * s, armRx: SR.armRx - 1.6 * s, elbowR: SR.elbowR - 2.0 * s
       };
     }, { gait: true }),
     sneak_carry: LOOP('Movement', 'Sneak carrying', 0.32, (t, ph, info, ctx) => {
       const f = ctx.walkPhase * 0.72, s = Math.sin(f), c = Math.cos(f), c2 = Math.cos(f * 2);
+      const B = info && info.id === 'bram', SL = B ? N_SCB_L : N_SC_L, SR = B ? N_SCB_R : N_SC_R;
       return {
-        ...P_SC_L, ...P_SC_R,
+        ...SL, ...SR,
         bob: -0.24 + 0.008 * (0.5 - 0.5 * c2), lean: 17 + 1.5 * Math.sin(f * 2), twist: 3 * s, roll: 1.0 * s, headX: -8, headY: 10 * Math.sin(f * 0.5), headZ: 1.5 * s,
         legL: -42 - 21 * s, legR: -42 + 21 * s, kneeL: 82 + 18 * Math.max(0, c) - 7 * s, kneeR: 82 + 18 * Math.max(0, -c) + 7 * s, legLz: -8, legRz: 8,
-        armLx: P_SC_L.armLx + 1.2 * s, armRx: P_SC_R.armRx - 1.2 * s
+        armLx: SL.armLx + 1.2 * s, armRx: SR.armRx - 1.2 * s
       };
     }, { gait: true, props: ['sack'] }),
     flee: LOOP('Movement', 'Flee in panic', 0.2, (t, ph, info, ctx) => {
@@ -1608,12 +1694,13 @@
       };
     }, { gait: true }),
     swagger: LOOP('Movement', 'Swagger', 0.32, (t, ph, info, ctx) => {
-      const f = ctx.walkPhase * 0.85, s = Math.sin(f);
+      const f = ctx.walkPhase * 0.85, s = Math.sin(f), HL = hipL(info), HR = hipR(info);
       return {
+        ...HL, ...HR,
         bob: 0.006 + 0.02 * (0.5 - 0.5 * Math.cos(f * 2)), lean: -3 + 1 * Math.sin(f * 2), roll: 5 * s, twist: 4 * s,
         legL: s * 26, legR: -s * 26, kneeL: 7 + 22 * Math.max(0, -s) + 8 * Math.max(0, s), kneeR: 7 + 22 * Math.max(0, s) + 8 * Math.max(0, -s), legLz: -8, legRz: 8,
-        armLx: 8 + 3 * s, armLz: -4, elbowL: -12, elbowLz: 64 + 6 * s,
-        armRx: 8 - 3 * s, armRz: 4, elbowR: -12, elbowRz: -64 + 6 * s,
+        armLx: HL.armLx + 0.5 * s, armLz: HL.armLz - 1.2 * Math.abs(s), elbowL: HL.elbowL + 1.0 * Math.abs(s),
+        armRx: HR.armRx - 0.5 * s, armRz: HR.armRz + 1.2 * Math.abs(s), elbowR: HR.elbowR - 1.0 * Math.abs(s),
         headX: -2, headY: 12 * Math.sin(f * 0.5), headZ: 3 * s
       };
     }, { gait: true }),
@@ -1693,8 +1780,8 @@
         bodyLean: 86 * wp, bodyRoll: 0, bob: 0.008 * ws0 - 0.34 * wc + 0.17 * wp + 0.16 * hop + 0.012 * pre,
         lean: 55 * wc - 8 * pre, headX: -8 * (wc + wp) - 10 * pre, headY: 55 * wp,
         legL: -55 * wc - 14 * wp, legR: -55 * wc - 12 * wp, kneeL: 2 * ws0 + 105 * wc + 8 * wp, kneeR: 2 * ws0 + 105 * wc + 6 * wp, legLz: -10 * (wc + wp), legRz: 10 * (wc + wp),
-        armLx: -4 * ws0 - 35 * pre - 55 * wc - 6 * wp, armLy: 0, armLz: 9 * ws0 - 18 * pre + 12 * wc - 28 * wp, elbowL: -10 * ws0 - 20 * wc - 10 * wp, elbowLy: 0, elbowLz: 3 * ws0 + 4 * wc + 5 * wp,
-        armRx: -4 * ws0 - 35 * pre - 55 * wc - 4 * wp, armRy: 0, armRz: -9 * ws0 + 18 * pre - 12 * wc + 28 * wp, elbowR: -10 * ws0 - 20 * wc - 10 * wp, elbowRy: 0, elbowRz: -3 * ws0 - 4 * wc - 5 * wp,
+        armLx: -4 * ws0 - 35 * pre - 55 * wc - 6 * wp, armLy: 0, armLz: -4 * ws0 - 18 * pre - 6 * wc - 28 * wp, elbowL: -10 * ws0 - 20 * wc - 10 * wp, elbowLy: 0, elbowLz: 3 * ws0 + 4 * wc + 5 * wp,
+        armRx: -4 * ws0 - 35 * pre - 55 * wc - 4 * wp, armRy: 0, armRz: 4 * ws0 + 18 * pre + 6 * wc + 28 * wp, elbowR: -10 * ws0 - 20 * wc - 10 * wp, elbowRy: 0, elbowRz: -3 * ws0 - 4 * wc - 5 * wp,
         wristLx: 0, wristRx: 0
       };
     }),
@@ -1704,14 +1791,14 @@
       armLx: -6, armLy: 0, armLz: -28, elbowL: -10, elbowLy: 0, elbowLz: 5, wristLx: -6, wristLy: 0, wristLz: 0,
       armRx: -4, armRy: 0, armRz: 28, elbowR: -10, elbowRy: 0, elbowRz: -5, wristRx: -4, wristRy: 0, wristRz: 0
     })),
-    guard: LOOP('Combat', 'Watchful guard', 0.36, (t, ph) => {
-      const s = Math.sin(t * 1.4 + ph), h = Math.sin(t * 0.45 + ph), s2 = Math.sin(t * 1.1 + ph);
+    guard: LOOP('Combat', 'Watchful guard', 0.36, (t, ph, info) => {
+      const s = Math.sin(t * 1.4 + ph), h = Math.sin(t * 0.45 + ph), s2 = Math.sin(t * 1.1 + ph), HL = hipL(info);
       return {
-        ...P_HIP_L, ...P_GUARD_R,
+        ...HL, ...P_GUARD_R,
         bob: 0.004 + 0.004 * s, lean: 2 + 0.8 * s, twist: -4 + 8 * h, roll: 0.8 * s2, headY: 10 + 26 * h, headX: -2, headZ: 2 * h,
         kneeL: 10, kneeR: 10, legL: -4 - 2 * h, legR: 4 - 2 * h, legLz: -7, legRz: 7,
         armRx: P_GUARD_R.armRx + 1.2 * s2, elbowR: P_GUARD_R.elbowR + 1.5 * s,
-        armLx: P_HIP_L.armLx + 1.2 * s, elbowL: P_HIP_L.elbowL, elbowLz: P_HIP_L.elbowLz + 1.5 * s
+        armLx: HL.armLx + 1.2 * s, elbowL: HL.elbowL, elbowLz: HL.elbowLz + 1.5 * s
       };
     }),
     duel_stance: LOOP('Combat', 'Duel stance', 0.28, (t, ph) => {
@@ -1723,19 +1810,39 @@
         armRx: P_DUEL_R.armRx + 2 * s, elbowR: P_DUEL_R.elbowR + 2 * s, armLx: P_DUEL_L.armLx - 1.5 * s
       };
     }, { props: ['sword'] }),
-    punch: ONE('Combat', 'Punch', 0.16, 0.85, t => SEQ(t, [[0, P_PUNCH_G], [0.14, P_PUNCH_G], [0.24, P_PUNCH_W], [0.30, P_PUNCH_W], [0.40, P_PUNCH_E], [0.50, P_PUNCH_E], [0.62, P_PUNCH_G], [0.85, REST_POSE]])),
-    kick: ONE('Combat', 'Kick', 0.2, 1.0, t => SEQ(t, [[0, P_KICK_G], [0.12, P_KICK_G], [0.22, P_KICK_C], [0.28, P_KICK_C], [0.38, P_KICK_E], [0.50, P_KICK_E], [0.66, P_KICK_G], [1.0, REST_POSE]])),
-    slash: ONE('Combat', 'Slash', 0.18, 0.95, t => SEQ(t, [[0, REST_POSE], [0.14, P_SLASH_W], [0.28, P_SLASH_W], [0.45, P_SLASH_C], [0.55, P_SLASH_C], [0.95, REST_POSE]]), { props: ['sword'] }),
-    stab: ONE('Combat', 'Stab', 0.16, 0.72, t => SEQ(t, [[0, REST_POSE], [0.10, P_STAB_W], [0.22, P_STAB_W], [0.32, P_STAB_T], [0.42, P_STAB_T], [0.72, REST_POSE]]), { props: ['sword'] }),
-    block: LOOP('Combat', 'Block', 0.28, (t, ph) => {
-      const s = Math.sin(t * 2.5 + ph);
+    punch: ONE('Combat', 'Punch', 0.16, 0.85, (t, ph, info) => {
+      const B = info && info.id === 'bram';
+      const G = B ? P_PUNCHB_G : P_PUNCH_G, W = B ? P_PUNCHB_W : P_PUNCH_W, E = B ? P_PUNCHB_E : P_PUNCH_E;
+      return SEQ(t, [[0, G], [0.14, G], [0.24, W], [0.30, W], [0.40, E], [0.50, E], [0.62, G], [0.85, REST_POSE]]);
+    }),
+    kick: ONE('Combat', 'Kick', 0.2, 1.0, (t, ph, info) => {
+      const B = info && info.id === 'bram';
+      const G = B ? P_KICKB_G : P_KICK_G, C = B ? P_KICKB_C : P_KICK_C, E = B ? P_KICKB_E : P_KICK_E;
+      return SEQ(t, [[0, G], [0.12, G], [0.22, C], [0.28, C], [0.38, E], [0.50, E], [0.66, G], [1.0, REST_POSE]]);
+    }),
+    slash: ONE('Combat', 'Slash', 0.18, 0.95, (t, ph, info) => {
+      const B = info && info.id === 'bram';
+      const W = B ? P_SLASHB_W : P_SLASH_W, C = B ? P_SLASHB_C : P_SLASH_C, REC = B ? P_SLASHB_REC : P_SLASH_REC;
+      return SEQ(t, [[0, REST_POSE], [0.14, W], [0.28, W], [0.45, C], [0.55, C], [0.72, REC], [0.95, REST_POSE]]);
+    }, { props: ['sword'] }),
+    stab: ONE('Combat', 'Stab', 0.16, 0.72, (t, ph, info) => {
+      const B = info && info.id === 'bram';
+      const W = B ? P_STABB_W : P_STAB_W, T = B ? P_STABB_T : P_STAB_T;
+      return SEQ(t, [[0, REST_POSE], [0.10, W], [0.22, W], [0.32, T], [0.42, T], [0.72, REST_POSE]]);
+    }, { props: ['sword'] }),
+    block: LOOP('Combat', 'Block', 0.28, (t, ph, info) => {
+      const s = Math.sin(t * 2.5 + ph), BL = info && info.id === 'bram' ? P_BLOCKB : P_BLOCK;
       return {
-        ...P_BLOCK,
+        ...BL,
         bob: -0.08 + 0.005 * Math.sin(t * 3 + ph), lean: 4 + 0.8 * Math.sin(t * 2 + ph), twist: -8 + 1.5 * Math.sin(t * 1.5 + ph), headX: 3,
-        armRx: P_BLOCK.armRx + 1.2 * s, elbowR: P_BLOCK.elbowR + 1.2 * s, armLx: P_BLOCK.armLx + 1.2 * s, elbowL: P_BLOCK.elbowL + 1.0 * s
+        armRx: BL.armRx + 1.2 * s, elbowR: BL.elbowR + 1.2 * s, armLx: BL.armLx + 1.2 * s, elbowL: BL.elbowL + 1.0 * s
       };
     }, { props: ['sword'] }),
-    parry: ONE('Combat', 'Parry', 0.14, 0.72, t => SEQ(t, [[0, REST_POSE], [0.07, P_PARRY_G], [0.14, P_PARRY_G], [0.24, P_PARRY_D], [0.34, P_PARRY_D], [0.48, P_PARRY_G], [0.72, REST_POSE]]), { props: ['sword'] }),
+    parry: ONE('Combat', 'Parry', 0.14, 0.72, (t, ph, info) => {
+      const B = info && info.id === 'bram';
+      const G = B ? P_PARRYB_G : P_PARRY_G, D = B ? P_PARRYB_D : P_PARRY_D;
+      return SEQ(t, [[0, REST_POSE], [0.07, G], [0.14, G], [0.24, D], [0.34, D], [0.48, G], [0.72, REST_POSE]]);
+    }, { props: ['sword'] }),
     hit: ONE('Combat', 'Hit reaction', 0.14, 0.76, t => SEQ(t, [[0, REST_POSE], [0.10, P_HIT], [0.20, P_HIT], [0.40, P_HIT], [0.76, REST_POSE]])),
     stagger: ONE('Combat', 'Stagger', 0.2, 1.15, t => {
       const q = SEQ(t, [[0, REST_POSE], [0.16, P_STAG], [0.34, P_STAG], [0.60, P_STAG], [1.15, REST_POSE]]);
@@ -1743,25 +1850,31 @@
       q.roll = (q.roll || 0) + 6 * w * e; q.headY = (q.headY || 0) + 6 * w * e; q.twist = (q.twist || 0) + 4 * Math.sin(t * 3.5) * e;
       return q;
     }),
-    throw: ONE('Combat', 'Throw', 0.2, 1.0, t => SEQ(t, [[0, REST_POSE], [0.18, P_THROW_W], [0.32, P_THROW_W], [0.44, P_THROW_F], [0.56, P_THROW_F], [1.0, REST_POSE]])),
-    channel: LOOP('Combat', 'Channel power', 0.35, (t, ph) => {
-      const v = Math.sin(t * 12 + ph), v2 = Math.sin(t * 11 + ph), b = Math.abs(Math.sin(t * 6 + ph));
+    throw: ONE('Combat', 'Throw', 0.2, 1.0, (t, ph, info) => {
+      const B = info && info.id === 'bram';
+      const W = B ? P_THROWB_W : P_THROW_W, F = B ? P_THROWB_F : P_THROW_F;
+      return SEQ(t, [[0, REST_POSE], [0.18, W], [0.32, W], [0.44, F], [0.56, F], [1.0, REST_POSE]]);
+    }),
+    channel: LOOP('Combat', 'Channel power', 0.35, (t, ph, info) => {
+      const v = Math.sin(t * 12 + ph), v2 = Math.sin(t * 11 + ph), b = Math.abs(Math.sin(t * 6 + ph)), B = info && info.id === 'bram';
+      const CL = B ? P_CHANB_L : P_CHAN_L, CR = B ? P_CHANB_R : P_CHAN_R;
       return {
-        ...P_CHAN_L, ...P_CHAN_R,
+        ...CL, ...CR,
         bob: -0.08 + 0.008 * b, lean: 6 + 1 * Math.sin(t * 5 + ph), roll: 1.0 * Math.sin(t * 7 + ph), twist: 1.2 * Math.sin(t * 4 + ph), headX: 2, squash: 0.01 * Math.sin(t * 10 + ph),
         legL: -20, legLz: -10, kneeL: 30, legR: 12, legRz: 12, kneeR: 25,
-        armLx: P_CHAN_L.armLx + 1.2 * v, elbowL: P_CHAN_L.elbowL + 1.5 * v2, armRx: P_CHAN_R.armRx - 1.2 * v, elbowR: P_CHAN_R.elbowR - 1.5 * v2
+        armLx: CL.armLx + 1.2 * v, elbowL: CL.elbowL + 1.5 * v2, armRx: CR.armRx - 1.2 * v, elbowR: CR.elbowR - 1.5 * v2
       };
     }),
-    cast_spell: LOOP('Combat', 'Cast spell', 0.45, (t, ph) => {
-      const s = Math.sin(t * 1.8 + ph), s2 = Math.sin(t * 1.2 + ph), c = Math.sin(t * 0.9 + ph * 1.3);
+    cast_spell: LOOP('Combat', 'Cast spell', 0.45, (t, ph, info) => {
+      const s = Math.sin(t * 1.8 + ph), s2 = Math.sin(t * 1.2 + ph), c = Math.sin(t * 0.9 + ph * 1.3), B = info && info.id === 'bram';
+      const CL = B ? P_CASTB_L : P_CAST_L, CR = P_CAST_R;
       return {
-        ...P_CAST_L, ...P_CAST_R,
+        ...CL, ...CR,
         bob: 0.06 + 0.03 * s, lean: -5 + 1.5 * s2, roll: 3 * Math.sin(t * 1.2 + ph), twist: -8 + 5 * c, spin: 8 * Math.sin(t * 0.7 + ph), squash: 0.012 * Math.sin(t * 3.6 + ph),
         headX: -8, headY: 4 + 7 * Math.sin(t * 0.9 + ph),
         legL: -14 + 3 * Math.sin(t * 1.4 + ph), legR: 12 - 3 * Math.sin(t * 1.4 + ph), kneeL: 26 + 4 * s, kneeR: 26 - 4 * s, legLz: -10, legRz: 10,
-        armRx: P_CAST_R.armRx + 4.5 * Math.sin(t * 2.2 + ph), elbowR: P_CAST_R.elbowR + 4 * Math.sin(t * 2.2 + ph + 0.5),
-        armLx: P_CAST_L.armLx + 3.5 * Math.sin(t * 1.7 + ph), elbowL: P_CAST_L.elbowL + 3 * Math.sin(t * 1.7 + ph + 0.5)
+        armRx: CR.armRx + 4.5 * Math.sin(t * 2.2 + ph), elbowR: CR.elbowR + 4 * Math.sin(t * 2.2 + ph + 0.5),
+        armLx: CL.armLx + 3.5 * Math.sin(t * 1.7 + ph), elbowL: CL.elbowL + 3 * Math.sin(t * 1.7 + ph + 0.5)
       };
     }),
     dance: LOOP('Fun', 'Tavern dance', 0.38, (t, ph) => {
@@ -1784,22 +1897,25 @@
         armRx: -42 - 8 * s, armRz: -8, armRy: -8 * b, elbowR: -68 + 10 * b, elbowRz: -42
       };
     }),
-    mark: LOOP('States', 'Rage mark', 0.25, (t, ph) => {
-      const s = Math.sin(t * 6 + ph), b = Math.abs(s);
+    mark: LOOP('States', 'Rage mark', 0.25, (t, ph, info) => {
+      const s = Math.sin(t * 6 + ph), b = Math.abs(s), B = info && info.id === 'bram';
+      const CL = B ? N_CLENCHB_L : N_CLENCH_L, CR = B ? N_CLENCHB_R : N_CLENCH_R;
       return {
+        ...CL, ...CR,
         bob: 0.004 + 0.006 * b, lean: 10 + 2 * s, roll: 1.5 * s, twist: 3 * Math.sin(t * 3 + ph), headX: -4, mark: true,
         kneeL: 10, kneeR: 10, legL: -8, legR: 6, legLz: -10, legRz: 10,
-        armLx: 14 + 3 * s, armLz: 12, elbowL: -28 - 6 * s, elbowLz: 10,
-        armRx: 14 - 3 * s, armRz: -12, elbowR: -28 + 6 * s, elbowRz: -10
+        armLx: CL.armLx + 3 * s, armLz: CL.armLz - 2 * b, elbowL: CL.elbowL - 5 * b,
+        armRx: CR.armRx - 3 * s, armRz: CR.armRz + 2 * b, elbowR: CR.elbowR - 5 * b
       };
     }),
-    tense: LOOP('States', 'Tense', 0.26, (t, ph) => {
-      const s = Math.sin(t * 5 + ph);
+    tense: LOOP('States', 'Tense', 0.26, (t, ph, info) => {
+      const s = Math.sin(t * 5 + ph), B = info && info.id === 'bram';
+      const CL = B ? N_CLENCHB_L : N_CLENCH_L, CR = B ? N_CLENCHB_R : N_CLENCH_R;
       return {
+        ...CL, ...CR,
         bob: -0.015 + 0.004 * s, lean: 4 + 0.8 * s, headY: 0, headX: 1, mark: true,
         kneeL: 12, kneeR: 12, legL: -10, legR: -10, legLz: -6, legRz: 6,
-        armLx: -2, armLz: 12, elbowL: -18 - 2 * s, elbowLz: 8,
-        armRx: -2, armRz: -12, elbowR: -18 + 2 * s, elbowRz: -8
+        armLx: CL.armLx + 1.2 * s, armRx: CR.armRx - 1.2 * s, elbowL: CL.elbowL - 2 * Math.abs(s), elbowR: CR.elbowR - 2 * Math.abs(s)
       };
     }),
     angry: LOOP('States', 'Angry stomp', 0.22, (t, ph) => {

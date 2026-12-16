@@ -437,6 +437,101 @@ Files:
   position/action; `labMode('ambient')` clears overrides and lets Mira/Bram patrol. `LAB_SPOTS` places
   them center stage in front of the hearth for inspection; `LAB_HOME` frames them left of the 372px panel.
 
+### 82-action arm / hand / item positioning pass (all groups, Mira + Bram)
+
+After the Ambient/Social pass, a full **82-action** audit (not just the 40 Ambient/Social) with the clipping detector
+exposed many Work/Movement/Combat/States poses whose hands, forearms or upper-arm sleeves sat 2–20 cm inside the
+torso/hips/thighs. Fixes in this pass (keep them when re-tuning):
+
+- **Clipcheck must cover all 82 actions and cycle gait phase.** `clipcheck all` only iterates Ambient+Social; pass
+  the comma list of every action key (`Object.keys(DEFAULT_ACTIONS).join(',')`. The CLI now advances
+  `ctx.walkPhase = 2π*i/N` for actions with `gait: true`, otherwise gait loops are only checked at phase 0.
+  Final result: **all 82 actions, Mira+Bram, 0 flags** (24–30 frames; tolerances hand 1.6 / wrist-side forearm 2.0 /
+  elbow-side forearm 5.5 / upper arm 8.0 cm). `clip_phase.mjs <action> <rig>` prints per-time worst ratios.
+- **Hip-hand pose (`N_HIP_L/R` Mira, `N_HIPB_L/R` Bram, selected by `hipL(info)`/`hipR(info)`)** — solved resting
+  palm on the hip/belt with fingers wrapping forward/down, pushed out until clipcheck passes (Mira previous floats
+  were >2 cm inside the hip). Used by `patrol`, `hands_hips`, `swagger` (replaced its inline tucked arms), `guard`
+  left hand, `hammer` left hand, and (left hand) `listen/wave/point/salute/offer/flirt/threaten/accuse/laugh/toast/
+  drink/sneeze/stir`. `swagger`/`hammer` now `Object.assign`/spread hip pose + small sway instead of old tucked
+  channels.
+- **`run`:** both arms are a forward/back pump solved as two poses per side/rig (`N_RUN_LF/LB/RF/RB`,
+  `N_RUNB_*`): forward hand up in front of chest palm inward/fingers forward-up (armLx ≈ −6..−10, elbow bent
+  70–75°, elbowLy/Lz carrying the roll), back hand by the hip palm inward/fingers down; interpolated by
+  `uL=(1+s)/2`, `uR=(1-s)/2`. Old channels left both arms out to the sides palm-up ("tightrope"). `armLz/Rz`
+  slightly abducted on the back pose so the hand clears the hip throughout the gait cycle.
+- **`play_lute`:** lute prop moved to `origin: [-0.09, 1.03, 0.30], rot: [10, 0, -30]` (body centre-right on the
+  belly, neck up-left, `z≈0.30` in front of torso); right hand (`P_LUTE_R` Mira, `N_LUTEB_R` Bram) strums over
+  the strings just above the sound hole (palm facing the strings, fingers down the strings, elbow out front-right),
+  left hand (`P_LUTE_L` / `N_LUTEB_L`) frets the neck (palm/ fingers up the fretboard, elbow kept in front-left so
+  it doesn't clip the chest; wrist at limits ~42–54° is intentional).
+- **`sweep`:** broom held on the character's right front, bristles on the floor (`grip ≈ (-0.24..0.26, 0.95, 0.42)`,
+  vertical shaft): new `P_SWEEP_R` / `N_SWEEPB_R` palm-up grip (broom +Y = −palm normal, axis `≈ (-0.17,-0.99,-0.02)`)
+  so bristles touch ground, `P_SWEEP_L` / `N_SWEEPB_L` left hand high on the handle across the chest (dir
+  left/down/back), no shaft through the face; small twist/arm sway added in action. Solver scripts `s_sweep*.mjs`.
+- **`work` (wipe tankards):** mug upright in left hand in front of chest (`z≈0.55–0.6`), right hand with rag
+  pressed on its left side (`N_WORK_L/R` Mira, `N_WORKB_L/R` Bram) — solved with both elbows forward/out to keep
+  sleeves out of the chest; oscillation offsets kept small and `armLz/elbowLz` added so rag stays on mug.
+- **`pour`:** mug in left hand out front-left (`mugCentre ≈ (0.18,1.19,0.56)`), bottle in right hand tipped from
+  the character's right so the mouth lands over the mug rim (`bottleMouth ≈ (0.166,1.323,0.534)`, base at
+  `(-0.177,1.50,0.45)` — beside the chin, not covering the face). `P_POUR_L/R` Mira, `N_POURB_L/R` Bram.
+- **`wipe_table`:** both hands flat palms-down at table height in front (`grip ≈ (±0.25,0.98,0.55)`,
+  `P_WIPE_L/R` Mira, `P_WIPEB_L/R` Bram), deep forward bend `lean 32`; old elbows were tucked into chest.
+- **`juggle`:** palms-up hands in front at waist/chest (`grip ≈ (±0.24,1.16,0.43)`), elbows low/out at sides
+  (`N_JUGG_L/R` Mira, `N_JUGGB_L/R` Bram); old elbows folded through the chest.
+- **`sneak`:** bent elbows low at sides, forearms rising forward, hands held out palms-down at chest height
+  (`grip ≈ (±0.31,1.11,0.58)`, fingers forward/up) — solved `N_SNEAK_L/R` + `N_SNEAKB_L/R`; no clipping across
+  gait phases.
+- **`sneak_carry`:** hands wrap down the front sides of the sack hanging at the belly (`N_SC_L/R` Mira,
+  `N_SCB_L/R` Bram, grip `≈ (±0.15,0.79,0.46)`, palms inward/back, fingers down-forward); previously both hands
+  hovered at waist above the sack.
+- **`clap`:** closed pose `N_CLAP_CL/CR` (same for Bram as `N_CLAPB_*`) re-solved with parallel fingers up and
+  palms facing each other (Mirror the left closed solution to the right: `armRx=armLx, armRy=-armLy,
+  armRz=-armLz, elbowR=elbowL, elbowRy=-elbowLy, elbowRz=-elbowLz, wristRx=wristLx, wristRy=-wristLy,
+  wristRz=-wristLz`); opening pose unchanged. Old closed pose had fingers crossing through each other.
+- **`mark` / `tense`:** clenched arms held just outside the hips (`N_CLENCH_L/R` Mira, `N_CLENCHB_L/R` Bram,
+  grip `≈ (±0.30,0.98,0.12)`, fingers down, palms inward); old inline channels tucked hands inside hips/thighs.
+- **`jump_spin/jump` arms etc.** already clip-free; exact actions above are the only ones changed.
+- **`punch`:** `P_PUNCH_G/W/E` (+ `PUNCHB_*` Bram) re-solved: guard hands up in front of chin/cheek palms inward,
+  wind-up right hand cocked at right ribs, extension = right arm straight forward, flat hand pointing along the
+  punch (`dir ≈ (0.06,0.08,0.995)`, palm inward/down, wristRx 36–43) so it reads as a jab instead of palm-up push;
+  left guard stays up near the chin (elbow kept forward/out, no chest clip during G↔W↔E).
+- **`kick`:** `P_KICK_G/C/E` (+ `KICKB_*`) re-solved: guard hands up in front of chest/face, palms facing each
+  other; at extension the right arm swings down/back to the right hip for balance (`grip ≈ (-0.35,1.08,-0.03)`)
+  and left guard stays up; old tucked guard forearms/hand were inside chest.
+- **`slash`:** right arm re-solved for W (sword raised up/back-right, grip `≈ (-0.31,1.43,0.20)`), C (follow-through
+  low across left, grip `≈ (0.09,1.20,0.45)`, elbow in front of chest) and a new `REC` keyframe (sword lowered to
+  right front, `grip ≈ (-0.30,1.15,0.24)`) at t 0.55→0.72 before REST at 0.95; `P_SLASH_REC/P_SLASHB_REC`.
+  The old C→REST interpolation dragged the sword arm through the torso (worst around t≈0.75). Left arm keeps its
+  old guard/flourish channels.
+- **`stab`:** `P_STAB_W` (+ `STABB_W`) right arm now pulls the sword back at the right side pointing forward
+  (`grip ≈ (-0.26,1.29,0.20)`); thrust T right arm (`P_STAB_T` / `STABB_T`) extended forward with flat hand
+  fingers up, sword forward (`grip ≈ (-0.05,1.38,0.62)`) and left guard hand kept out front-left palm forward
+  (`grip ≈ (0.20,1.36,0.40)`).
+- **`block` / `parry`:** left guard arm re-solved (`P_BLOCK`/`P_BLOCKB`, `P_PARRY_G/D` + `PARRYB_G/D`) with elbow
+  out to the left side/front (`elbow ≈ (0.32,1.22,0.27)`), open palm held on its own side of the blade; right
+  sword arm unchanged. Previous left upper arm crossed the chest center and clipped 9–10 cm.
+- **`throw`:** left arm re-solved (`P_THROW_W/F` + `THROWB_*`): wind-up left hand out front-left palm down, follow
+  through swept out to the left side (`grip ≈ (0.42,1.15,0.22)`, elbow `≈ (0.53,1.21,0.02)`) as a counterbalance;
+  right hand underhand toss unchanged.
+- **`channel`:** both arms re-solved (`P_CHAN_L/R` + `CHANB_L/R`): hands raised in front of chest palms inward
+  around an invisible orb (`grip ≈ (±0.15,1.32,0.43)`, fingers up/forward, elbows low/out at `±0.25,1.13,0.30`);
+  old tucked arms/hands were up to 20 cm inside the chest.
+- **`cast_spell`:** `P_CAST_L` / `CASTB_L` left hand held out front-left palm up (`grip ≈ (0.42,1.33,0.45)`),
+  elbow out (`≈ (0.30,1.27,0.20)`); right hand raised high unchanged; Bram old left upper arm clipped 8.3 cm.
+- **`walk` (`walkPose`)**: reduced inward tuck `armLz 9→2 / armRz −9→−2`, elbow inward fold `±6→±4` so the
+  swinging hand clears the hip through the gait cycle (`walk`/`walk_carry` 0 flags).
+- **`faint`:** crouch/get-up weight (`wc`) now spreads the arms outward (`armLz −6*wc`, `armRz +6*wc`), and the
+  standing weight (`ws0`) uses rest-like `armLz −4 / armRz 4`, so hands hang clear of the thighs/skirt while
+  collapsed/rising (previous tucked +12/−12 put hands 4 cm inside thighs).
+- **`jump`/`jump_spin`/`flee`** arms already clip-free; `hit`/`stagger` recoil with both arms flung forward/up
+  (0 flags).
+
+Verification for this pass: all 82 actions × Mira+Bram `clipcheck` 0 flags; 3/4, front and side single renders of
+work/pour/wipe/sweep/juggle/play_lute/sneak/sneak_carry/run/kick/punch/slash/stab/block/parry/throw/channel/
+cast_spell/faint/mark/tense/wave/salute/stir + exact-time `shot_one` frames; `node --test` 46/46;
+`v2-cast-audit` 82 actions bad:0; live server `cast.js` byte length matches disk. Hot prop/arm-helper scripts in
+`Temp/opencode/`: `armlib.mjs`, `s_*.mjs`, `patch_consts.mjs`, `clip_phase.mjs`, `v2batch.mjs`, `genjobs.mjs`.
+
 ### Director VisualState / cue bridge (no rebake)
 `applyVisual(visual, cues)` maps declarative kernel state onto runtime-only effects:
 - `visual.lighting.{ambient,sources.{hearth,lamps,moon},flicker}` -> eased FX targets, CSS brightness/sat
