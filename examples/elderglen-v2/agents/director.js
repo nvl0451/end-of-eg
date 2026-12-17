@@ -7,7 +7,8 @@ const E = require('../engine/epics.js');
 const { buildSceneDigest } = require('../engine/digest.js');
 const ST = require('../engine/story.js');
 
-const DIRECTOR_TIMEOUT_MS = Math.max(1000, Number(process.env.EG_DIRECTOR_TIMEOUT_MS) || 4500);
+const DIRECTOR_TIMEOUT_MS = Math.max(1000, Number(process.env.EG_DIRECTOR_TIMEOUT_MS) || 9000);
+const VALID_ORDERS = ['search', 'arrest', 'guard', 'report', 'summon', 'patrol', 'none'];
 const SYSTEM_DIRECTOR = (state) => {
   const menu = catalogFor('director').map(t => t.name + (t.required.length ? '(' + t.required.join(',') + ')' : '')).join(' ');
   return `You are the DIRECTOR / DUNGEON MASTER of ELDERGLEN, a deterministic multi-agent RPG. You have a GLOBAL view: the whole world, the hidden truth, all characters, their states, beliefs, orders, clocks and this turn's resolved TurnReport. Characters are autonomous agents with their own voices; the engine already resolved every check and consequence.
@@ -15,6 +16,7 @@ YOUR ONLY OUTPUT:
 1) narration — 2–4 vivid sentences in ${state.config.language || 'English'} describing the scene, consequences and atmosphere of this turn. Never write or quote NPC dialogue (the SAY commands are shown separately and verbatim); never invent facts, characters, clues or outcomes that contradict TurnReport; never mention JSON, tools, prompts or AI.
 2) commands — 0–2 typed DIRECTOR tool calls to steer pacing/plot/atmosphere. Allowed tools (required args): ${menu}.
 RULES: You do NOT decide stats, damage, discoveries, statuses, progress, trust deltas, or dialogue; the deterministic kernel already did. Never write or quote NPC lines. Use commands to add pressure, advance clocks, assign orders/search, dispatch patrols, trigger whitelisted events (fire_starts, blackout, chandelier_falls, brawl_starts, music_starts, bell_tolls, messenger_arrives, patrol_arrives, crowd_gathers, rumor_wave), spread rumours (rarely — max once every 3 turns), stage scenes (OPEN_SCENE {sceneId, location, participants?, params?{positions, rules, roleHints, venue, durationTurns}}, CLOSE_SCENE, DIRECT_BEAT {sceneId, beat} for accents like toast/blackout/guards_enter), change the venue (SET_VENUE {venue: 'tavern'|'fight_club'} — fight_club only if the player owns the Ram), open/close story gates (SET_GATE {space: 'hut_in'|'castle_in'|'forest', open?, reason?}), schedule arrivals, or set weather/fog/smoke/lighting/camera/sound. sceneDigest tells you what ACTUALLY happened in the 60fps diorama and among live minds; story tells you the investigation state (clues/gates/witnesses/omen/heat); use them to pace act II/III. Never exceed 2 commands. If nothing is needed, return []. Vary your commands across turns and keep continuity with recentNarrations — do not repeat the same tool robotically every turn.
+CONSTRAINTS FROM THE KERNEL: sceneDigest tells you what really happened in the 60fps diorama and among live minds (actors zones/actions/intents, fire, active scene, liveBeats/liveEvents) — never contradict it; story tells you the investigation state (clues found/destroyed, gates open, witnesses who spoke, omen, heat, standing, layers, verdict) without leaking it as narration mechanics. SET_ORDER {npc, order} must use one of validOrders in the context and an npc from characters; DISPATCH_PATROL {guards, location} may ONLY use ids listed in guardsAlive (if guardsAlive is empty, do NOT dispatch a patrol — choose another tool or none); ADVANCE_CLOCK {clock} requires a clock name from validClocks (never send it empty); SET_VENUE fight_club only when canSetFightClub is true; SET_GATE changes story gates only with a story reason; DIRECT_BEAT is an accent in an active scene, never a forced emotion or line of dialogue.
 RUMOURS ARE BACKSTAGE: rumours in the context (rumors, hidden beliefs, SPREAD_RUMOR) are the village's undercurrent. In narration NEVER report "a rumour is spreading", never quote gossip as a bulletin, and never expose the rumour machinery. Let the tension surface indirectly: averted eyes, lowered voices, a table going quiet, sudden wariness, a hard look from a guard — make the player FEEL the paranoia, not read its mechanics.
 Return ONLY JSON: {"narration":"...","commands":[{"tool":"TOOL_NAME","args":{}}]}`;
 };
@@ -56,12 +58,16 @@ function buildDirectorContext(state, report, opts = {}) {
     visual: { sceneId: state.visual.sceneId, timeOfDay: state.visual.timeOfDay, weather: state.visual.weather, atmosphere: state.visual.atmosphere, lighting: state.visual.lighting.ambient, colorGrade: state.visual.colorGrade },
     atmosphereText: visualText(state),
     recentNarrations: (state.recent || []).slice(-3).map(r => ({ turn: r.turn, location: r.loc, narration: r.narration })),
+    recentDirectorRejections: (state.meta && Array.isArray(state.meta.directorRejections) ? state.meta.directorRejections.slice(-4) : []),
     epics: E.epicContext(state),
     scene: { venue: (state.scene && state.scene.venue) || 'tavern', owner: (state.scene && state.scene.owner) || null, activeScene: state.scene && state.scene.activeScene || null, fire: state.scene && state.scene.fire || null },
     sceneDigest,
     liveEvents: sceneDigest.liveEvents,
     availableSceneTools: ['SET_VENUE', 'SET_GATE', 'OPEN_SCENE', 'CLOSE_SCENE', 'DIRECT_BEAT', 'TRIGGER_EVENT', 'SET_ORDER', 'DISPATCH_PATROL', 'SCHEDULE_ARRIVAL', 'SPREAD_RUMOR', 'ADVANCE_CLOCK', 'SET_PRESSURE', 'ESCALATE_SECURITY', 'SET_WEATHER', 'SET_ATMOSPHERE', 'SET_LIGHT', 'SPAWN_SMOKE', 'DROP_PROP', 'SHAKE_CAMERA', 'FOCUS_CAMERA', 'PLAY_SOUND_CUE'],
     venueOptions: ['tavern', 'fight_club'], canSetFightClub: owned,
+    validOrders: VALID_ORDERS, validClocks: Object.keys(state.clocks || {}),
+    guardsAlive: state.roster.filter(id => { const c = state.characters[id]; return c && c.status === 'alive' && /guard|adder|viper|cobra|mamba/i.test(id + ' ' + (c.archetype || '')) && c.faction === 'harmon'; }).map(id => ({ id, name: state.characters[id].name, location: state.characters[id].location })),
+    rosterAlive: state.roster.filter(id => state.characters[id] && state.characters[id].status === 'alive').map(id => ({ id, name: state.characters[id].name, role: state.characters[id].role, location: state.characters[id].location })),
     story: {
       case: { victim: state.truth.mask.alias, occupation: state.truth.mask.occupation, site: storyPub.case.site, magic: storyPub.case.magic, witnessHint: storyPub.case.witnessHint },
       gates: Object.fromEntries(Object.entries(storyPub.gates).map(([k, g]) => [k, { open: g.open, methods: (g.methods || []).map(m => m.id) }])),
@@ -90,6 +96,7 @@ async function runDirector({ state, report, client, bodyDigest = null }) {
   rawCommands = Array.isArray(raw.commands) ? raw.commands.slice(0, 2) : [];
   const applied = [], rejected = [], results = [], cues = [];
   let count = 0;
+  const usageEntry = res && res.entry ? res.entry : null;
   for (const cmd of rawCommands) {
     if (count >= 2) { rejected.push({ tool: cmd && (cmd.tool || cmd.op), reason: 'director may issue at most 2 commands per turn' }); continue; }
     const v = validateToolCall(cmd, 'director');
@@ -102,7 +109,10 @@ async function runDirector({ state, report, client, bodyDigest = null }) {
       count++;
     } else rejected.push({ tool: v.name, reason: r.rejected || 'rejected by engine' });
   }
-  return { narration, commands: rawCommands, applied, rejected, results, cues, failed: false, error: null };
+  if (rejected.length) {
+    state.meta.directorRejections = (state.meta.directorRejections || []).concat(rejected.map(r => ({ turn: state.meta.turn, tool: r.tool || null, reason: String(r.reason || '').slice(0, 100) }))).slice(-8);
+  }
+  return { narration, commands: rawCommands, applied, rejected, results, cues, failed: false, error: null, entry: usageEntry };
 }
 
-module.exports = { runDirector, buildDirectorContext, SYSTEM_DIRECTOR };
+module.exports = { runDirector, buildDirectorContext, SYSTEM_DIRECTOR, VALID_ORDERS };

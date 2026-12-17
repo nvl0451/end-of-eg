@@ -1,5 +1,5 @@
 {
-  "startedAt": "2026-12-17T19:48:37.091Z",
+  "startedAt": "2026-12-17T20:06:51.973Z",
   "node": "v26.15.0",
   "platform": "win32",
   "suites": [
@@ -7,26 +7,26 @@
       "name": "node:test suites",
       "ok": true,
       "status": 0,
-      "ms": 923,
+      "ms": 1050,
       "metrics": {
-        "tests": 68,
-        "pass": 68,
+        "tests": 77,
+        "pass": 77,
         "fail": 0
       },
       "tail": [
-        "ℹ pass 68",
+        "ℹ pass 77",
         "ℹ fail 0",
         "ℹ cancelled 0",
         "ℹ skipped 0",
         "ℹ todo 0",
-        "ℹ duration_ms 876.6566"
+        "ℹ duration_ms 1005.2934"
       ]
     },
     {
       "name": "story-core tests",
       "ok": true,
       "status": 0,
-      "ms": 212,
+      "ms": 195,
       "metrics": {
         "line": "10/10 story-core tests passed"
       },
@@ -43,7 +43,7 @@
       "name": "story gameplay tests",
       "ok": true,
       "status": 0,
-      "ms": 119,
+      "ms": 128,
       "metrics": null,
       "tail": [
         "ok  full playthroughs through the UI action API: 20 seeds all solvable, ending reveals truth",
@@ -58,7 +58,7 @@
       "name": "body mind tests",
       "ok": true,
       "status": 0,
-      "ms": 276,
+      "ms": 285,
       "metrics": {
         "line": "17/17 mind/body tests passed"
       },
@@ -75,7 +75,7 @@
       "name": "living offline tests",
       "ok": true,
       "status": 0,
-      "ms": 210,
+      "ms": 212,
       "metrics": {
         "line": "8/8 living tests passed"
       },
@@ -150,28 +150,52 @@
       ],
       "turns": 25,
       "turnMs": {
-        "avg": 9308,
-        "p50": 8306,
-        "p95": 15126,
-        "max": 17218
+        "avg": 10868,
+        "p50": 9944,
+        "p95": 21774,
+        "max": 22172
       },
       "startMs": {
-        "avg": 11769
+        "avg": 9086
       },
       "partialTurns": 0,
       "retriedTurns": 0,
       "failedTurns": 0,
       "dialogueLines": 36,
       "liveEvents": 0,
+      "usage": {
+        "calls": 171,
+        "promptTokens": 768398,
+        "completionTokens": 13866,
+        "totalTokens": 782264,
+        "cachedTokens": 47232,
+        "estimateUSD": 0.116642,
+        "byKind": {
+          "character": {
+            "calls": 146,
+            "promptTokens": 629080
+          },
+          "director": {
+            "calls": 25,
+            "promptTokens": 139318,
+            "completionTokens": 3548
+          },
+          "start": {
+            "calls": 0,
+            "promptTokens": 0,
+            "completionTokens": 0
+          }
+        }
+      },
       "director": {
-        "applied": 49,
+        "applied": 47,
         "rejected": 1,
         "rejectedList": [
-          "DISPATCH_PATROL:no living guards"
+          "ADVANCE_CLOCK:tool ADVANCE_CLOCK missing required arg:"
         ]
       },
       "gatesOpened": {
-        "forest": 3,
+        "forest": 2,
         "castle_in": 1
       },
       "witnessesBroken": {
@@ -182,5 +206,5 @@
     }
   },
   "ok": true,
-  "finishedAt": "2026-12-17T19:48:38.952Z"
+  "finishedAt": "2026-12-17T20:06:53.965Z"
 }

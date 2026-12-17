@@ -212,7 +212,7 @@
         for (const p of fresh) {
           const text = String((p && (p.summary || p.text || (p.data && p.data.text))) || ''); const low = text.toLowerCase();
           if (p.kind === 'speech' || /said|says|asks|shouts|whispers|"|:/.test(text)) {
-            if (low.includes(lowerName) || (p.data && (p.data.target === id || p.data.actorId === id && p.data.addressed))) { pr = 0; kind = 'addressed'; why = 'speech addressed'; break; }
+            if ((p.data && (p.data.addressed === true || p.data.target === id)) || low.includes(lowerName)) { pr = 0; kind = 'addressed'; why = 'speech addressed'; break; }
             if (p.kind === 'speech' || /shout|scream/.test(low)) { const p2 = pr == null ? 3 : pr; pr = Math.min(p2, 3); kind = 'reaction'; why = 'speech heard'; }
           }
           if (p.kind === 'danger' || /fire|scream|shout|attack|falls|crash|brawl|break|shatter|alarm|bell/.test(low)) { pr = 1; kind = 'reaction'; why = 'danger percept'; break; }

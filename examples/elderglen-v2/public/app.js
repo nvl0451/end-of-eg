@@ -308,7 +308,22 @@ function renderOpening() {
 }
 function setQuickActions(list) {
   const box = $('quick-actions'); if (!box) return;
-  const items = list || ['Look around', 'Search the area', 'Go to the village square', 'Go to the Gilded Ram and ask Bram about the dead man'];
+  const items = (list || ['Look around', 'Search the area', 'Go to the village square', 'Go to the Gilded Ram and ask Bram about the dead man']).slice();
+  // Story-aware suggestions from the kernel's public story state (never spoils the culprit; just surfaces access/omen hints)
+  const st = S.view && S.view.story;
+  if (!list && st) {
+    const loc = (S.view.player && S.view.player.location) || 'tavern';
+    const gates = st.gates || {};
+    const inList = t => items.some(x => x.toLowerCase() === t.toLowerCase());
+    const add = t => { const s = String(t).slice(0, 80); if (s && !items.some(x => x.toLowerCase() === s.toLowerCase())) items.push(s); };
+    if (st.omen && st.omen.active && !st.omen.found && st.omen.loreOk) add('Read the omen');
+    else if (st.omen && st.omen.active && !st.omen.found && loc === 'herbalist_shack') add("Earn Elyra's trust");
+    if (loc === 'herbalist_shack' && gates.hut_in && !gates.hut_in.open) add('Gather night-blooming herbs and try to get into the hut past the ward');
+    if (loc === 'lord_castle' && gates.castle_in && !gates.castle_in.open) add('Try to get into the keep great hall past the guards');
+    if (loc === 'forest' && gates.forest && !gates.forest.open) add('Try to take the night road past the gate into the woods');
+    if ((st.witnessSaid || []).length < 1) add('Ask around about the murder');
+    if (items.length > 7) items.length = 7;
+  }
   box.innerHTML = items.map(t => `<button class="chip" type="button">${esc(t)}</button>`).join('');
   for (const el of box.querySelectorAll('.chip')) el.addEventListener('click', () => { sfx('click'); $('action-input').value = el.textContent; $('action-input').focus(); });
 }
@@ -322,6 +337,7 @@ function renderTurn(res, opts = {}) {
   else if ((res.dialogue || []).length) setNarration(res.dialogue.map(d => `${d.name || d.id}: ${d.text}`).join(' '));
   syncTavernStage(S.view);
   visualApply((S.view && S.view.visual) || {}, res.visualCues || []);
+  if (!opts.replay && window.EGLivingAdapter && typeof window.EGLivingAdapter.reactTurn === 'function') { try { window.EGLivingAdapter.reactTurn(res); } catch (e) { /* body reactions are best-effort */ } }
   renderHud(S.view);
   if (!opts.replay) {
     // character dialogue pops as anchored speech bubbles; engine events become quiet notifications
@@ -519,6 +535,25 @@ function renderJournal() {
   const entriesHtml = entries.length ? `<div class="cp-quotes">${entries.map(e => `<div class="cp-quote">${esc(e)}</div>`).join('')}</div>` : '<div class="p-empty">Nothing has been written yet.</div>';
   const threads = v.threads || [];
   const threadsHtml = threads.length ? `<div class="cp-quotes">${threads.slice(-5).map(t => `<div class="cp-quote">${esc(t.text || t)}</div>`).join('')}</div>` : '<div class="p-empty">No open threads.</div>';
+  const st = v.story || null;
+  let storyHtml = '';
+  if (st) {
+    const gateNames = { hut_in: "Elyra's ward", castle_in: 'The keep great hall', forest: 'The forest road' };
+    const gatesHtml = Object.entries(st.gates || {}).map(([id, g]) => {
+      const open = !!(g && g.open);
+      const hint = !open && g && Array.isArray(g.methods) ? (g.methods.find(m => m && m.available) || g.methods[0]) : null;
+      return `<div class="cp-quote"><b>${open ? 'OPEN' : 'SEALED'}</b> - ${esc(gateNames[id] || id)}${hint ? ': ' + esc(hint.label || hint.id || '') : ''}${!open && hint && hint.hint ? ' <i>(' + esc(hint.hint) + ')</i>' : ''}</div>`;
+    }).join('');
+    const om = st.omen && st.omen.active ? (st.omen.found ? 'The omen has been read and enters your evidence.' : `Signs gather near ${st.omen.placeLabel || 'somewhere in the village'}${st.omen.loreOk ? '' : " - earn Elyra's trust (0.25+) or the forest bond to read them"}.`) : 'No omen clings to this case.';
+    const witHtml = (st.witnessSaid || []).length ? st.witnessSaid.map(w => `<div class="cp-quote"><b>${esc(w.name || w.id)}</b>: ${esc(w.text)}</div>`).join('') : '<div class="p-empty">No witness has spoken yet. Trust, favours, coin, threats or hard evidence loosen tongues.</div>';
+    const baseCount = (found || []).filter(c => /^c\d$/.test(c.id)).length;
+    storyHtml = `<div class="cp-sec"><span>THE INVESTIGATION</span><span>${esc((st.case && st.case.victim) || '')}</span></div>
+      <div class="cp-quote">${esc((st.case && st.case.occupation) || '')} - found at ${esc((st.case && st.case.site) || '')}. ${st.case && st.case.magic ? 'Old magic clings to this case.' : 'No magic in this case.'} ${esc((st.case && st.case.witnessHint) || '')}</div>
+      <div class="cp-quote">Time: <b>${esc(st.time || '')}</b> - Coins: <b>${esc(String(st.coins == null ? 0 : st.coins))}</b> - Standing: <b>${esc(String(st.standing == null ? 0 : st.standing))}</b> - Heat: <b>${esc(String(st.heat == null ? 0 : st.heat))}</b> - Clues in hand: <b>${baseCount}</b>/9${st.truthTold ? ' - <b>CONFESSION</b>' : ''}</div>
+      <div class="cp-quote">${esc(om)}</div>
+      ${gatesHtml}
+      ${witHtml}`;
+  }
   const p = v.player || {};
   const hp = Math.max(0, Number(p.hp) || 0), maxHp = Math.max(1, Number(p.maxHp) || 100);
   const susp = Math.max(0, Math.min(1, Number(p.suspicion) || 0));
@@ -536,6 +571,7 @@ function renderJournal() {
     <div class="cp-sec"><span>EVIDENCE</span><span>${found.length} OF 9 FOUND</span></div>
     <div class="ev-list">${cluesHtml}</div>
     ${clueDetail}
+    ${storyHtml}
   </div>`;
   const right = `<div class="tome-page right">
     <div class="t-head"><h3>THE INVESTIGATOR</h3><span class="t-folio">- II -</span></div>

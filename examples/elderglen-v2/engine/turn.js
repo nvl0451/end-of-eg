@@ -97,12 +97,31 @@ function presentTurn(state, turn) {
   };
 }
 
+function addUsage(state, kind, entry, target) {
+  if (!state.meta.usage) state.meta.usage = { calls: 0, promptTokens: 0, completionTokens: 0, totalTokens: 0, cachedTokens: 0, estimateUSD: 0, latencyMs: 0, byKind: {} };
+  const u = state.meta.usage; const tgt = target || null;
+  const add = (obj) => {
+    if (!obj) return;
+    obj.calls = (obj.calls || 0) + 1;
+    if (!entry) return;
+    obj.promptTokens = (obj.promptTokens || 0) + (entry.promptTokens || 0);
+    obj.completionTokens = (obj.completionTokens || 0) + (entry.completionTokens || 0);
+    obj.totalTokens = (obj.totalTokens || 0) + (entry.totalTokens || 0);
+    obj.cachedTokens = (obj.cachedTokens || 0) + (entry.cachedTokens || 0);
+    obj.latencyMs = (obj.latencyMs || 0) + (entry.latencyMs || 0);
+    obj.estimateUSD = Math.round(((obj.estimateUSD || 0) + (entry.estimate || 0)) * 1e6) / 1e6;
+  };
+  add(u); const gb = u.byKind[kind] || (u.byKind[kind] = {}); add(gb);
+  if (target) { add(target); if (target.byKind) { const tb = target.byKind[kind] || (target.byKind[kind] = {}); add(tb); } }
+  return u;
+}
 async function startSession(config, { client = null, sessionId = null } = {}) {
   const t0 = Date.now();
   const state = createSkeleton(config);
   state.meta.sessionId = sessionId || ('eg2-' + Math.random().toString(36).slice(2, 10));
   state.bootExtraPool = state.bootExtraPool || [];
   const startRes = await runStartAgent({ state, client });
+  addUsage(state, 'start', startRes && startRes.entry || null, null);
   state.bootMs = Date.now() - t0;
   return { state, start: startRes, bootMs: state.bootMs, view: publicView(state) };
 }
@@ -256,6 +275,7 @@ async function finalizeTurnWithDirector(state, pending, client) {
     return partialResponse(state, pending, 'director', [], str(e && e.message ? e.message : String(e), 500));
   }
   pending.timing = { ...(pending.timing || {}), directorMs: Date.now() - tDir };
+  addUsage(state, 'director', dir.entry || null, pending.usage);
   state.recent.push({ turn: pending.turn, loc: state.player.location, narration: dir.narration });
   if (state.recent.length > 30) state.recent.shift();
   pending.cues.push(...(dir.cues || []));
@@ -288,7 +308,7 @@ async function finalizeTurnWithDirector(state, pending, client) {
   if (liveEventViews.length) pres.events = liveEventViews.concat(pres.events);
   // mark live beats as consumed by this turn
   if (state.live && Array.isArray(state.live.liveLog)) for (const ev of (pending.liveEvents || [])) { const src = state.live.liveLog.find(x => (x.id && x.id === ev.id) || (x.beatId && x.beatId === ev.beatId && x.seq === ev.seq)); if (src) src.consumedByTurn = pending.turn; }
-  const timing = { turn: pending.turn, ...(pending.timing || {}), totalMs: Date.now() - pending.startedAt };
+  const timing = { turn: pending.turn, ...(pending.timing || {}), usage: pending.usage || null, totalMs: Date.now() - pending.startedAt };
   state.meta.lastTiming = timing;
   state.meta.pendingTurn = null;                 // clear BEFORE publicView so a completed turn never advertises pending
   const response = {
@@ -298,7 +318,7 @@ async function finalizeTurnWithDirector(state, pending, client) {
     director: pending.directorResult, playerResults: pending.playerResults, characterResults: pending.characterResults,
     chapter, ending, progress: { ...state.progress }, flags: { ...state.flags },
     visual: state.visual, atmosphereText: visualText(state), view: publicView(state),
-    liveEvents: liveEventViews, sceneDigest: state.sceneDigest || null,
+    liveEvents: liveEventViews, sceneDigest: state.sceneDigest || null, usage: pending.usage || null, usageTotals: state.meta.usage || null,
     report: { events: report.events.filter(e => playerVisibleEvent(state, e)), dialogue: report.dialogue, progress: report.progress, flags: report.flags, liveEvents: liveEventViews }
   };
   return response;
@@ -348,6 +368,7 @@ async function playTurn(state, { action = '', intents = null, client = null, tur
   const liveBetween = (state.live.liveLog || []).filter(e => !e.consumedByTurn).slice(-10);
   const pending = {
     turn, action: str(action, 300), intentParser: parsed.parser, intents: parsed.intents, bodyDigest: digest && typeof digest === 'object' ? digest : null, liveEvents: liveBetween,
+    usage: { calls: 0, promptTokens: 0, completionTokens: 0, totalTokens: 0, cachedTokens: 0, estimateUSD: 0, latencyMs: 0, byKind: {} },
     playerResults: playerResults.map(r => ({ tool: r.tool, ok: r.ok, result: r.result, rejected: r.rejected || null })),
     rollPacket, cues: [...preCues, ...playerResults.flatMap(r => r.visualCues || []), ...(beliefCues || [])],
     characterResults: [], failedCharacters: {}, stage: 'characters', error: null, startedAt: started,
@@ -361,6 +382,7 @@ async function playTurn(state, { action = '', intents = null, client = null, tur
   const batch = await runCharacterBatch({ state, client, contexts, turn });
   pending.failedCharacters = Object.fromEntries(batch.failures.map(f => [f.id, { observation: f.observation, error: f.error }]));
   commitCharacterSuccesses(state, pending, batch.successes, rollPacket);
+  for (const s of batch.successes) addUsage(state, 'character', s.entry || null, pending.usage);
   pending.timing.charsMs = Date.now() - tChars;
   pending.timing.commitMs = 0;
   if (Object.keys(pending.failedCharacters).length) {
@@ -391,6 +413,7 @@ async function retryTurn(state, { client = null } = {}) {
       const batch = await runCharacterBatch({ state, client, contexts, turn: pending.turn });
       pending.failedCharacters = Object.fromEntries(batch.failures.map(f => [f.id, { observation: f.observation, error: f.error }]));
       commitCharacterSuccesses(state, pending, batch.successes, pending.rollPacket);
+      for (const s of batch.successes) addUsage(state, 'character', s.entry || null, pending.usage || null);
     }
     pending.timing.retryCharsMs = (pending.timing.retryCharsMs || 0) + (Date.now() - t0);
     failedIds = Object.keys(pending.failedCharacters || {});
@@ -403,4 +426,4 @@ async function retryTurn(state, { client = null } = {}) {
   return finalizeTurnWithDirector(state, pending, client);
 }
 
-module.exports = { startSession, playTurn, retryTurn, eventText, processTurnStart, applyQueuedBeats, pendingEndingCheck };
+module.exports = { startSession, playTurn, retryTurn, eventText, processTurnStart, applyQueuedBeats, pendingEndingCheck, addUsage };

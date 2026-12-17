@@ -5,7 +5,7 @@
 // - saveCheckpoint(sessionId) / restoreCheckpoint(cp): sceneCheckpoint through /api/live/checkpoint + /api/resume.
 (function (root) {
   'use strict';
-  const A = { view: null, activeScene: null, scenes: {}, beats: [], applied: 0, bannerEl: null, lastCueAt: 0, checkpointAt: 0, speakerTurns: {} };
+  const A = { view: null, activeScene: null, scenes: {}, beats: [], applied: 0, bannerEl: null, lastCueAt: 0, checkpointAt: 0, speakerTurns: {}, seenEvents: {}, overlayActions: null };
 
   function stage() { return root.EGTavernStage || null; }
   function sim() { const st = stage(); try { return st && st.sim ? st.sim() : null; } catch { return null; } }
@@ -33,7 +33,9 @@
       const present = c.status === 'alive' && c.location === playerLoc && !c.hidden;
       try { s.setActorActive(c.id, !!present); } catch { /* ignore */ }
       try {
-        if (c.affect && typeof c.affect.fear === 'number' && root.EGTavernStage.simSetBodyMood) root.EGTavernStage.simSetBodyMood(c.id, { fear: Math.max(0, Math.min(1, c.affect.fear)) });
+        const hpPct = (c.hp != null && c.maxHp) ? Math.max(0, Math.min(1, c.hp / c.maxHp)) : 1;
+        const mood = { fear: c.affect && typeof c.affect.fear === 'number' ? Math.max(0, Math.min(1, c.affect.fear)) : 0, energy: 0.25 + 0.75 * hpPct, pain: Math.max(0, Math.min(0.8, (1 - hpPct) * 0.8)) };
+        if (root.EGTavernStage.simSetBodyMood) root.EGTavernStage.simSetBodyMood(c.id, mood);
       } catch { /* ignore */ }
     }
   }
@@ -156,6 +158,88 @@
     } catch (e) { /* the adapter must never break a turn */ }
   }
 
+  // ---------------------------------------------------------------- turn reactions (M2/M3 polish: kernel speech & deeds reach the body and live minds)
+  function overlayActions() {
+    if (A.overlayActions) return A.overlayActions;
+    const set = new Set(['talk', 'nod', 'shrug', 'think', 'idle_look', 'stand', 'sit', 'cheer', 'clap', 'drink', 'laugh', 'bow']);
+    try { const st = stage(); const list = st && st.describeActions ? st.describeActions() : []; if (list && list.length) { const avail = new Set(list.map(d => d.id)); A.overlayActions = new Set([...set].filter(a => avail.has(a))); return A.overlayActions; } } catch { /* ignore */ }
+    A.overlayActions = set; return set;
+  }
+  function safeOverlay(id, action, dur) {
+    try {
+      const st = stage(); if (!st || !st.simPlayOverlay) return false;
+      const okSet = overlayActions();
+      const act = okSet.has(action) ? action : (okSet.has('idle_look') ? 'idle_look' : (okSet.has('talk') ? 'talk' : null));
+      if (!act) return false;
+      return st.simPlayOverlay(id, act, dur || 1.5);
+    } catch { return false; }
+  }
+  function speakBody(actor, text, target, volume) {
+    if (!actor || !text) return;
+    const s = sim();
+    if (s && s.stimulus) { try { s.stimulus({ type: 'say', actor, text, target: target || undefined, volume: volume || 'public' }); } catch { /* ignore */ } }
+    if (inTavern()) { const now = Date.now(); if (!A.speakerTurns[actor] || now - A.speakerTurns[actor] > 900) { A.speakerTurns[actor] = now; safeOverlay(actor, 'talk', 1.6); } }
+  }
+  function presentNpcs() {
+    const s = sim(); const out = [];
+    if (!s || !s.actors) return out;
+    for (const [id, a] of s.actors) if (a && a.active && !a.outside && !a.dead) out.push(id);
+    return out;
+  }
+  function perceptAll(text, data, salience) {
+    const s = sim(); if (!s || !s.stimulus) return;
+    try { s.stimulus({ type: 'percept', text, data: data || {}, salience: salience == null ? 0.65 : salience }); } catch { /* ignore */ }
+  }
+  function reactEvent(e) {
+    if (!e || typeof e !== 'object') return;
+    const id = e.id || (e.type + ':' + (e.actor || ''));
+    if (id && A.seenEvents[id]) return;
+    if (id) { A.seenEvents[id] = Date.now(); if (Object.keys(A.seenEvents).length > 200) { const keys = Object.keys(A.seenEvents).sort((a, b) => A.seenEvents[a] - A.seenEvents[b]).slice(0, 80); for (const k of keys) delete A.seenEvents[k]; } }
+    const type = String(e.type || '').toUpperCase(); const actor = e.actor; const p = e.payload || {};
+    switch (type) {
+      case 'ACCUSE':
+        if (actor === 'player') { perceptAll('You are accused before the whole room!', { event: 'accuse', target: p.target || (e.targets || [])[0] }, 0.85); presentNpcs().forEach(n => safeOverlay(n, 'talk', 1.4)); }
+        break;
+      case 'ARREST':
+        perceptAll('Hands seize ' + (p.target || 'someone') + '!', { event: 'arrest' }, 0.85); presentNpcs().forEach(n => safeOverlay(n, 'shrug', 1.4));
+        if (A.view) syncView(A.view);
+        break;
+      case 'WITNESS_SPEAKS': case 'SOURCE_SPEAKS': case 'CONFESSION': case 'TRUTH':
+        if ((type === 'CONFESSION' || type === 'TRUTH') && p.text) { presentNpcs().forEach(n => safeOverlay(n, 'nod', 1.6)); perceptAll('A confession hangs in the air: ' + String(p.text).slice(0, 90), { event: 'confession' }, 0.9); }
+        else { speakBody(actor, p.text || e.text || '', null, 'public'); presentNpcs().forEach(n => { if (n !== actor) safeOverlay(n, 'idle_look', 1.4); }); }
+        break;
+      case 'CLEARED':
+        perceptAll((p.name || actor) + ' is cleared of the whispers against them.', { event: 'cleared' }, 0.5); break;
+      case 'OMEN_READ':
+        perceptAll('The candle flame leans away from nothing; a cold spot lingers at ' + (p.place || 'the scene') + '.', { event: 'omen' }, 0.8);
+        note('You read the omen: ' + String(p.fragment || '').slice(0, 90)); break;
+      case 'CLUE_DESTROYED':
+        perceptAll('Something burns to ash in the fire!', { event: 'clue_destroyed', clueId: p.clueId || null }, 0.8); break;
+      case 'ATTACK': case 'STRIKE': case 'DUEL_ROUND': case 'DUEL_START':
+        { const s = sim(); if (s && s.stimulus) { try { s.stimulus({ type: 'impact', intensity: 0.45 }); } catch { /* ignore */ } } presentNpcs().forEach(n => safeOverlay(n, 'idle_look', 1.2)); }
+        break;
+      case 'LIVE_SAY':
+        if (p.text || e.text) speakBody(actor, p.text || e.text, p.target || null, p.volume || 'public');
+        break;
+      case 'TRIGGERED_EVENT':
+        if (p.text) note(String(p.text).slice(0, 120)); break;
+      default: break;
+    }
+  }
+  function reactTurn(res) {
+    if (!res || typeof res !== 'object') return;
+    if (res.view) A.view = res.view;
+    try {
+      const loc = A.view && A.view.player && A.view.player.location;
+      if (loc === 'tavern') {
+        for (const d of (res.dialogue || [])) if (d && d.text && d.id && d.id !== 'player') speakBody(d.id, d.text, d.target || null, d.volume || 'public');
+        for (const e of (res.events || [])) reactEvent(e);
+        for (const e of (res.liveEvents || [])) reactEvent(e);
+        if (res.view) syncView(res.view);
+      }
+    } catch { /* best effort */ }
+  }
+
   // ---------------------------------------------------------------- digest + checkpoint
   function collectDigest() {
     try {
@@ -196,5 +280,5 @@
     } catch { return null; }
   }
 
-  root.EGLivingAdapter = { syncView, applyCue, collectDigest, saveCheckpoint, restoreCheckpoint, liveCommit, openScene, closeScene, directBeat, _state: A };
+  root.EGLivingAdapter = { syncView, applyCue, collectDigest, saveCheckpoint, restoreCheckpoint, liveCommit, openScene, closeScene, directBeat, reactTurn, reactEvent, speakBody, _state: A };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

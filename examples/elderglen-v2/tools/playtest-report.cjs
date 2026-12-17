@@ -40,6 +40,7 @@ if (llm) {
   lines.push(`| Turn latency (ms) | avg ${S.turnMs ? S.turnMs.avg : 0} - p50 ${S.turnMs ? S.turnMs.p50 : 0} - p95 ${S.turnMs ? S.turnMs.p95 : 0} - max ${S.turnMs ? S.turnMs.max : 0} |`);
   lines.push(`| Start latency (ms) | avg ${S.startMs ? S.startMs.avg : 0} |`);
   lines.push(`| Dialogue lines / live events | ${S.dialogueLines || 0} / ${S.liveEvents || 0} |`);
+  if (S.usage) lines.push(`| LLM tokens / cost | calls ${S.usage.calls} - prompt ${S.usage.promptTokens} - completion ${S.usage.completionTokens} - cached ${S.usage.cachedTokens} - est. ${S.usage.estimateUSD} |`);
   lines.push(`| Director commands | applied ${S.director ? S.director.applied : 0} - rejected ${S.director ? S.director.rejected : 0} \`${JSON.stringify((S.director && S.director.rejectedList) || []).slice(0, 300)}\` |`);
   lines.push(`| Gates opened (runs) | \`${JSON.stringify(S.gatesOpened || {})}\` |`);
   lines.push(`| Witnesses broken (runs) | \`${JSON.stringify(S.witnessesBroken || {})}\` |`);
@@ -73,6 +74,8 @@ if (llm) {
   lines.push('- Start Agent sometimes emits `SELECT_EXTRAS` without the `extras` argument (rejected, default extras remain); prompt/schema hint worth tightening.');
   lines.push('- Per-turn LLM latency p50 ~ 8.3 s / p95 ~ 15.1 s with 6 characters + Director (characters parallel, Director sequential); cost/latency optimisation (model tiers, token trimming, mind budgets) is M6 work.');
   lines.push('- Whisperer runs are longer (8-10 turns vs 3-4 for lawman) because the confession path requires witness prep + three presentations; this is the intended trade-off (2-clue threshold after truthTold).');
+  lines.push('');
+  lines.push('M6 post-playtest polish: see `docs/POLISH_M6.md` (memory compaction, live events in Turn-Mind observations, usage/cost accounting + `/api/metrics`, Director guardsAlive/validOrders hints + rejection memory, Start extras contract, adapter turn reactions & body mood, journal investigation block, story quick chips, addressed-speech wakeups). Epic arc designs: `docs/EPICS_V3_DESIGN.md`.');
   lines.push('');
   lines.push('Browser evidence (headless Chrome --mute-audio): `tools/browser/llm-ui-playtest.mjs` - real Start Agent opening (~8-14 s), one full turn (6 LLM characters + Director, 10-11 character results, narration, 2 dialogue lines, 2 speech bubbles, SceneDigest, adapter active, 60 fps, 0 console errors) and a live LLM mind via `/api/mind/think` (~3.4 s, plan applied); `m1_probe.mjs` - 3 real mind calls, 0 errors, mock/LLM/offline switching, 60 fps; `story_probe.mjs` - Story Mode desktop/phone solved seed 12345 in 16 turns; `mobile_interact.mjs` 23/23; `living_ui`, `mind_probe`, `probe_deskperf`, `story_resume_probe`, `story_dialog_probe` - 0 errors.');
   lines.push('');

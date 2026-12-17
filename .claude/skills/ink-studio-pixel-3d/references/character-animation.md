@@ -1608,3 +1608,30 @@ While the kernel semantics live in `story-runtime.js` (engine/* belongs to the k
 - Permanent browser harnesses copied into `tools/browser/` (headless Chrome `--mute-audio`, `CHROME_PATH` env override): `story_probe.mjs`, `story_resume_probe.mjs`, `story_dialog_probe.mjs`, `m1_probe.mjs`, `mind_probe.mjs`, `living_ui.mjs`, `mobile_interact.mjs`, `probe_deskperf.mjs`, `living_mobile.mjs`, new `llm-ui-playtest.mjs` (title → real Start Agent → real turn → live LLM mind in game, checks narration/dialogue/speech bubbles/digest/adapter/fps/console errors).
 - npm scripts in `package.json` (test, test:story, test:body, playtest:headless, playtest:llm, playtest:report, smoke:llm, probe:*).
 - Real-LLM findings fixed during playtests: (1) `ACCUSE` freeform parsed as `ATTACK` because "murder" matched the attack regex — accuse/charge/denounce now excluded from ATTACK; (2) circular JSON (`res.result = duelRound(...)` where duelRound returns `res`) during active duels → fixed in ATTACK/DEFEND; (3) completed turns advertised `view.pending=true` because `publicView` ran before `state.meta.pendingTurn=null` — reordered; (4) whisperer planner stuck on gated clue — gate step added; (5) forest gate intent rule added (`try to take the night road…`).
+
+## 15. M6 post-playtest polish — latency/cost, hints, body reactions, story UI, epics design
+
+Full list: `examples/elderglen-v2/docs/POLISH_M6.md` (30 items, 22 implemented here, 8 designed as next candidates).
+Epic arcs design (content still disabled): `examples/elderglen-v2/docs/EPICS_V3_DESIGN.md` — `castle_wyrm` (serpent under the keep), `mere_spirit` (water spirit at Elyra's mere), `drowned_church` (church under the forest lake): triggers, stages, outlets, body/stage cues, proof plan.
+
+### LLM latency/cost without cutting content
+- Character prompt history: full history stays in `state.agentSessions[id].history`; `historyTextFor` sends last `RECENT_TURNS` (default 3, `EG_CHAR_RECENT_TURNS`) verbatim and condensed archive entries for older turns (turn, place, deeds, results, present, last events, affect) — prompt growth stays flat; system prompt explains the archive. Tested: `test/polish.test.js`.
+- Timeouts: `CHAR_TIMEOUT_MS` default 9000, `DIRECTOR_TIMEOUT_MS` 9000, `Start` 15000, mind 18000 (env-overridable).
+- Usage accounting: `entry` from `client.call` (promptTokens/completionTokens/totalTokens/cachedTokens/latencyMs/estimate) aggregated in `engine/turn.js` `addUsage`: `response.usage` + `timing.usage` per turn (with `byKind`), `state.meta.usage` / `usageTotals` per session, `GET /api/mind/state` and new `GET /api/metrics` (per-session or aggregate).
+- Live Mind -> Turn Mind: unconsumed `state.live.liveLog` entries are injected into character `scene.newEvents` as `LIVE_*` (only sensible to that character's location) and then consumed.
+
+### Hints & robustness
+- Director context adds `validOrders`, `guardsAlive` (living Harmon guards from roster), `rosterAlive`, `recentDirectorRejections`; prompt forbids inventing patrol guards, restricts `SET_ORDER` orders, gates `SET_VENUE fight_club` on `canSetFightClub`, bounds `SET_GATE`/`DIRECT_BEAT`. Rejections stored in `state.meta.directorRejections` for feedback.
+- Start Agent: explicit `SELECT_EXTRAS {"extras":[{id,location,disposition,agenda,secret}]}` schema line; `runStartAgent` normalises `picks`/`extraPool`/`list`/bare item into `extras`; returns `entry`.
+- Character observations add `scene.venue`, `scene.activeScene {sceneId, phase, role}` and live `LIVE_*` events.
+
+### Body & UI (Sims Plus / Sherlock + GoT polish)
+- `living-adapter.js`: `reactTurn(res)` called from `app.renderTurn` (non-replay): dialogue lines at `tavern` -> `sim.stimulus({type:'say', actor, text})` (live minds hear Turn-Mind speech) + speaker `talk` overlay; event reactions (deduped by `seenEvents`): `ACCUSE` (percept + room gestures), `ARREST`, `WITNESS_SPEAKS`/`SOURCE_SPEAKS`, `CONFESSION`/`TRUTH` (listeners nod + percept), `CLEARED`, `OMEN_READ` (cold-spot percept + notice), `CLUE_DESTROYED`, `ATTACK`/`STRIKE`/`DUEL_*` (impact stimulus + startle overlays), `LIVE_SAY` (speech), `TRIGGERED_EVENT` notice; safe overlay filtering via `EGTavernStage.describeActions()`; `syncView` also drives `energy`/`pain` from HP alongside `fear`.
+- Kernel journal (`app.js renderJournal`): new "THE INVESTIGATION" block — victim/occupation/site/magic/witness hint, time/coins/standing/heat/clues-in-hand/confession, omen state + lore requirement, every gate (OPEN/SEALED + next method label + requirement hint), witness statements.
+- Kernel quick chips (`setQuickActions`): contextual story suggestions when no explicit list is passed (Read the omen, Earn Elyra's trust, gather herbs & try hut ward, try keep hall, night forest road, ask around); capped at 7.
+- Mind scheduler: addressed speech uses `percept.data.addressed` / `data.target` for P0 wake.
+- Tests: `test/polish.test.js` (6 tests) — memory archive vs full history, live events in observations, usage totals/byKind, Start extras normalisation, Director guard hints, adapter turn reactions/dedupe. `node --test test/*.test.js` 77/77.
+
+### Docs
+- `examples/elderglen-v2/docs/PLAYTEST_V2.md` report now includes token/cost metrics; `docs/POLISH_M6.md`; `docs/EPICS_V3_DESIGN.md`.
+- Parallel work of another owner (`story-play.js`, `story-runtime.js`, `story-ui.js`, `tavern-stage.js`, `domains.js`) intentionally untouched.

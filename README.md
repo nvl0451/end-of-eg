@@ -139,3 +139,9 @@ npm run probe:deskperf        # desktop 60 fps frame timing
 ```
 
 Browser harnesses live in `tools/browser/` (headless Chrome with `--mute-audio`; set `CHROME_PATH` if Chrome is not in the default location, `MOBILE=1` for the phone Story Mode probe). Reports: `docs/PLAYTEST_V2.md`, `docs/playtest-headless-report.json`, `docs/playtest-llm-report.json`.
+
+### M6 polish pass (see `examples/elderglen-v2/docs/POLISH_M6.md`)
+- Character prompt history is compacted into archived summaries for older turns (full history retained in state); per-turn/session LLM token & cost usage is tracked (`usage`/`usageTotals`, `GET /api/mind/state`, `GET /api/metrics`).
+- Director context includes `guardsAlive`, `validOrders`, `rosterAlive`, `recentDirectorRejections`; Start Agent prompt requires `SELECT_EXTRAS {"extras":[...]}` and normalises near-miss keys.
+- Live-mind events appear in Turn-Mind observations; kernel dialogue/deeds reach the living body via `EGLivingAdapter.reactTurn`; the kernel Journal now shows THE INVESTIGATION (gates+hints, omen, witnesses, coins/standing/heat) and contextual story quick chips.
+- Epic arc designs (content still disabled): `examples/elderglen-v2/docs/EPICS_V3_DESIGN.md` (serpent under the keep, mere spirit at the herbalist, drowned church under the forest lake).

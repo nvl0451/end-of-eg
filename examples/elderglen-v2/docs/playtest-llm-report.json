@@ -1,5 +1,5 @@
 {
-  "startedAt": "2026-12-17T19:42:28.482Z",
+  "startedAt": "2026-12-17T20:01:30.618Z",
   "base": "http://127.0.0.1:8790",
   "model": "deepseek-v4.1-flash",
   "hasLLM": true,
@@ -19,26 +19,55 @@
     {
       "seed": 12345,
       "style": "lawman",
-      "startedAt": "2026-12-17T19:42:28.483Z",
+      "startedAt": "2026-12-17T20:01:30.619Z",
       "turns": [
         {
           "turn": 1,
           "action": "I go to the tavern and search the area for clues.",
           "why": "search accessible clue",
           "tag": "search",
-          "ms": 7611,
+          "ms": 5762,
           "status": 200,
           "retries": 0,
           "partial": false,
+          "usage": {
+            "calls": 7,
+            "promptTokens": 22336,
+            "completionTokens": 574,
+            "totalTokens": 22910,
+            "cachedTokens": 1024,
+            "estimateUSD": 0.003544,
+            "latencyMs": 14078,
+            "byKind": {
+              "character": {
+                "calls": 6,
+                "promptTokens": 16880,
+                "completionTokens": 447,
+                "totalTokens": 17327,
+                "cachedTokens": 1024,
+                "latencyMs": 10306,
+                "estimateUSD": 0.002649
+              },
+              "director": {
+                "calls": 1,
+                "promptTokens": 5456,
+                "completionTokens": 127,
+                "totalTokens": 5583,
+                "cachedTokens": 0,
+                "latencyMs": 3772,
+                "estimateUSD": 0.000895
+              }
+            }
+          },
           "error": null,
-          "narration": "Morning light slants through the Gilded Ram's windows as the taproom stirs to life, though the warmth of Bram's welcome stops well short of his eyes. Mira's smile is easy and her g",
+          "narration": "Morning light slants through the Gilded Ram's dusty windows, catching the polish on taps that Bram wipes with more care than the coins in his till deserve. Breakfast steam curls of",
           "dialogue": 2,
           "liveEvents": 0,
           "intents": "MOVE+SEARCH",
           "player": "MOVE SEARCH:found=",
-          "charsOk": 9,
+          "charsOk": 12,
           "charsBad": 0,
-          "directorApplied": "SET_PRESSURE,SET_ATMOSPHERE",
+          "directorApplied": "SET_ATMOSPHERE,SET_PRESSURE",
           "directorRejected": [],
           "story": {
             "clues": [],
@@ -63,17 +92,46 @@
           "action": "I go to the tavern and search the area for clues.",
           "why": "search accessible clue",
           "tag": "search",
-          "ms": 8908,
+          "ms": 5031,
           "status": 200,
           "retries": 0,
           "partial": false,
+          "usage": {
+            "calls": 7,
+            "promptTokens": 26668,
+            "completionTokens": 565,
+            "totalTokens": 27233,
+            "cachedTokens": 1024,
+            "estimateUSD": 0.00419,
+            "latencyMs": 13410,
+            "byKind": {
+              "character": {
+                "calls": 6,
+                "promptTokens": 21164,
+                "completionTokens": 432,
+                "totalTokens": 21596,
+                "cachedTokens": 0,
+                "latencyMs": 10489,
+                "estimateUSD": 0.003435
+              },
+              "director": {
+                "calls": 1,
+                "promptTokens": 5504,
+                "completionTokens": 133,
+                "totalTokens": 5637,
+                "cachedTokens": 1024,
+                "latencyMs": 2921,
+                "estimateUSD": 0.000755
+              }
+            }
+          },
           "error": null,
-          "narration": "The taproom's morning hush breaks as Bram's voice cuts across the bar, hard as a slammed shutter, while Mira glides between taps with a smile that never quite reaches her eyes. Beh",
+          "narration": "Your fingers close on a corked bottle tucked behind the bar's shadowed edge, and beside it a scratched tally that doesn't match Bram's cheerful arithmetic. The Ram has gone quiet i",
           "dialogue": 2,
           "liveEvents": 0,
           "intents": "MOVE+SEARCH",
           "player": "MOVE SEARCH:found=c1,c7",
-          "charsOk": 9,
+          "charsOk": 12,
           "charsBad": 0,
           "directorApplied": "SET_ATMOSPHERE,SET_PRESSURE",
           "directorRejected": [],
@@ -103,19 +161,48 @@
           "action": "I go to the village square and search the area for clues.",
           "why": "search accessible clue",
           "tag": "search",
-          "ms": 12798,
+          "ms": 6129,
           "status": 200,
           "retries": 0,
           "partial": false,
+          "usage": {
+            "calls": 7,
+            "promptTokens": 30640,
+            "completionTokens": 590,
+            "totalTokens": 31230,
+            "cachedTokens": 0,
+            "estimateUSD": 0.004951,
+            "latencyMs": 15034,
+            "byKind": {
+              "character": {
+                "calls": 6,
+                "promptTokens": 24855,
+                "completionTokens": 449,
+                "totalTokens": 25304,
+                "cachedTokens": 0,
+                "latencyMs": 11221,
+                "estimateUSD": 0.003999
+              },
+              "director": {
+                "calls": 1,
+                "promptTokens": 5785,
+                "completionTokens": 141,
+                "totalTokens": 5926,
+                "cachedTokens": 0,
+                "latencyMs": 3813,
+                "estimateUSD": 0.000952
+              }
+            }
+          },
           "error": null,
-          "narration": "Noon settles over the square in a thin, stubborn fog, and the cobbles around the well have been scuffed by more than weather — a ribbon of ink-stained cloth lies half under a bootp",
+          "narration": "The square lies grey and hushed under a noon fog that never quite lifts, and where the scribe's body was found the cobbles still hold a dark stain the mist refuses to wash away. Yo",
           "dialogue": 0,
           "liveEvents": 0,
           "intents": "MOVE+SEARCH",
           "player": "MOVE SEARCH:found=c2,c8",
-          "charsOk": 9,
+          "charsOk": 12,
           "charsBad": 0,
-          "directorApplied": "SET_PRESSURE,ADVANCE_CLOCK",
+          "directorApplied": "SET_PRESSURE,SET_ATMOSPHERE",
           "directorRejected": [],
           "story": {
             "clues": [
@@ -145,17 +232,46 @@
           "action": "I go to the Gilded Tavern and accuse Mira of the murder.",
           "why": "accuse killer",
           "tag": "accuse",
-          "ms": 17218,
+          "ms": 13663,
           "status": 200,
           "retries": 0,
           "partial": false,
+          "usage": {
+            "calls": 6,
+            "promptTokens": 29644,
+            "completionTokens": 584,
+            "totalTokens": 30228,
+            "cachedTokens": 1024,
+            "estimateUSD": 0.004646,
+            "latencyMs": 14364,
+            "byKind": {
+              "character": {
+                "calls": 5,
+                "promptTokens": 24102,
+                "completionTokens": 420,
+                "totalTokens": 24522,
+                "cachedTokens": 0,
+                "latencyMs": 11109,
+                "estimateUSD": 0.003867
+              },
+              "director": {
+                "calls": 1,
+                "promptTokens": 5542,
+                "completionTokens": 164,
+                "totalTokens": 5706,
+                "cachedTokens": 1024,
+                "latencyMs": 3255,
+                "estimateUSD": 0.000779
+              }
+            }
+          },
           "error": null,
-          "narration": "The Gilded Ram goes quiet as the accusation lands — Bram's voice still ringing off the rafters, his knuckles white on the bar, the cups he was counting untouched. Mira is led out p",
+          "narration": "The Gilded Ram falls still as the accusation lands — a bottle, a tally, and a name spoken aloud in the fog-grey noon. Bram steps between you and Mira, his knuckles white on the bar",
           "dialogue": 1,
           "liveEvents": 0,
           "intents": "MOVE+ACCUSE",
           "player": "MOVE ACCUSE",
-          "charsOk": 7,
+          "charsOk": 10,
           "charsBad": 0,
           "directorApplied": "SET_PRESSURE,SET_ATMOSPHERE",
           "directorRejected": [],
@@ -192,8 +308,8 @@
       "ok": true,
       "verdict": "over",
       "reason": null,
-      "startMs": 12014,
-      "totalMs": 58559,
+      "startMs": 10911,
+      "totalMs": 41507,
       "solved": true,
       "ending": {
         "verdict": "solved",
@@ -202,7 +318,7 @@
         "fates": 6
       },
       "startStatus": 200,
-      "sessionId": "eg2-2caa37f2ad",
+      "sessionId": "eg2-ffae5f6e36",
       "start": {
         "killer": "mira",
         "victim": "Willa Ash",
@@ -212,9 +328,9 @@
           "forest"
         ],
         "roster": 6,
-        "opening": "You wake on a bench in the Gilded Ram, head thick with last night's ale and a city badge you no longer carry. Through the shutters, word spr",
-        "bootMs": 12002,
-        "startApplied": 9,
+        "opening": "You wake in the Gilded Ram with a sour headache and someone else's blood on your boots. Outside, the village square is already roped off aro",
+        "bootMs": 10900,
+        "startApplied": 6,
         "startRejected": [
           "SELECT_EXTRAS:tool SELECT_EXTRAS missing required arg: extras"
         ]
@@ -241,24 +357,53 @@
     {
       "seed": 12345,
       "style": "whisperer",
-      "startedAt": "2026-12-17T19:43:27.045Z",
+      "startedAt": "2026-12-17T20:02:12.128Z",
       "turns": [
         {
           "turn": 1,
           "action": "I go to the herbalist's shack and do a favour for Elyra.",
           "why": "witness favor",
           "tag": "witness",
-          "ms": 11592,
+          "ms": 9462,
           "status": 200,
           "retries": 0,
           "partial": false,
+          "usage": {
+            "calls": 7,
+            "promptTokens": 22125,
+            "completionTokens": 478,
+            "totalTokens": 22603,
+            "cachedTokens": 1024,
+            "estimateUSD": 0.003456,
+            "latencyMs": 21707,
+            "byKind": {
+              "character": {
+                "calls": 6,
+                "promptTokens": 16837,
+                "completionTokens": 344,
+                "totalTokens": 17181,
+                "cachedTokens": 1024,
+                "latencyMs": 15536,
+                "estimateUSD": 0.002582
+              },
+              "director": {
+                "calls": 1,
+                "promptTokens": 5288,
+                "completionTokens": 134,
+                "totalTokens": 5422,
+                "cachedTokens": 0,
+                "latencyMs": 6171,
+                "estimateUSD": 0.000874
+              }
+            }
+          },
           "error": null,
-          "narration": "Morning light slants through the herbalist's doorway, catching the dust of crushed leaves and the sharp green smell of the mortar. Elyra's words hang in the air like a closed door:",
+          "narration": "Morning light slants through the herbalist's shack, catching the fine dust of crushed roots as Elyra's pestle turns with grim rhythm. The returned charm lies between you, and with ",
           "dialogue": 1,
           "liveEvents": 0,
           "intents": "MOVE+STORY_SOCIAL",
           "player": "MOVE STORY_SOCIAL",
-          "charsOk": 10,
+          "charsOk": 9,
           "charsBad": 0,
           "directorApplied": "SET_PRESSURE,SET_ATMOSPHERE",
           "directorRejected": [],
@@ -287,12 +432,41 @@
           "action": "I go to the tavern and search the area for clues.",
           "why": "find trace c1",
           "tag": "search",
-          "ms": 9203,
+          "ms": 11631,
           "status": 200,
           "retries": 0,
           "partial": false,
+          "usage": {
+            "calls": 7,
+            "promptTokens": 26713,
+            "completionTokens": 556,
+            "totalTokens": 27269,
+            "cachedTokens": 2048,
+            "estimateUSD": 0.004039,
+            "latencyMs": 24682,
+            "byKind": {
+              "character": {
+                "calls": 6,
+                "promptTokens": 21095,
+                "completionTokens": 410,
+                "totalTokens": 21505,
+                "cachedTokens": 2048,
+                "latencyMs": 16038,
+                "estimateUSD": 0.003109
+              },
+              "director": {
+                "calls": 1,
+                "promptTokens": 5618,
+                "completionTokens": 146,
+                "totalTokens": 5764,
+                "cachedTokens": 0,
+                "latencyMs": 8644,
+                "estimateUSD": 0.00093
+              }
+            }
+          },
           "error": null,
-          "narration": "The Gilded Ram's morning quiet breaks around you like thin ice — Bram's eyes track every inch of the taproom you've touched, while Mira's smile sits too easily on her face, her gaz",
+          "narration": "The Gilded Ram's morning quiet breaks around you like a held breath — Bram's rag has stopped moving on the bar, and behind it a wine-stained apron and a chalk tally by the cellar d",
           "dialogue": 2,
           "liveEvents": 0,
           "intents": "MOVE+SEARCH",
@@ -329,19 +503,48 @@
           "action": "I go to the village square and search the area for clues.",
           "why": "find trace c2",
           "tag": "search",
-          "ms": 7336,
+          "ms": 8608,
           "status": 200,
           "retries": 0,
           "partial": false,
+          "usage": {
+            "calls": 7,
+            "promptTokens": 30488,
+            "completionTokens": 615,
+            "totalTokens": 31103,
+            "cachedTokens": 1664,
+            "estimateUSD": 0.004697,
+            "latencyMs": 22246,
+            "byKind": {
+              "character": {
+                "calls": 6,
+                "promptTokens": 24685,
+                "completionTokens": 468,
+                "totalTokens": 25153,
+                "cachedTokens": 1024,
+                "latencyMs": 16836,
+                "estimateUSD": 0.003832
+              },
+              "director": {
+                "calls": 1,
+                "promptTokens": 5803,
+                "completionTokens": 147,
+                "totalTokens": 5950,
+                "cachedTokens": 640,
+                "latencyMs": 5410,
+                "estimateUSD": 0.000865
+              }
+            }
+          },
           "error": null,
-          "narration": "Noon hangs over the square like a held breath — the fog thins to a pale haze, and in the churned mud near the well you turn up a small apothecary phial, wiped clean but for a red c",
+          "narration": "Noon haze curls through the square, and where the cobbles darken with spilled ink you find what the morning hid: a corked bottle of dark glass, and the stain of a scribe's last scr",
           "dialogue": 0,
           "liveEvents": 0,
           "intents": "MOVE+SEARCH",
           "player": "MOVE SEARCH:found=c2,c8",
-          "charsOk": 10,
+          "charsOk": 12,
           "charsBad": 0,
-          "directorApplied": "SET_PRESSURE,SET_ATMOSPHERE",
+          "directorApplied": "SET_ATMOSPHERE,SET_PRESSURE",
           "directorRejected": [],
           "story": {
             "clues": [
@@ -373,20 +576,51 @@
           "action": "I go to the stables and search the area for clues.",
           "why": "find trace c3",
           "tag": "search",
-          "ms": 8575,
+          "ms": 10500,
           "status": 200,
           "retries": 0,
           "partial": false,
+          "usage": {
+            "calls": 7,
+            "promptTokens": 35227,
+            "completionTokens": 612,
+            "totalTokens": 35839,
+            "cachedTokens": 1024,
+            "estimateUSD": 0.005501,
+            "latencyMs": 25428,
+            "byKind": {
+              "character": {
+                "calls": 6,
+                "promptTokens": 29215,
+                "completionTokens": 473,
+                "totalTokens": 29688,
+                "cachedTokens": 1024,
+                "latencyMs": 18782,
+                "estimateUSD": 0.004516
+              },
+              "director": {
+                "calls": 1,
+                "promptTokens": 6012,
+                "completionTokens": 139,
+                "totalTokens": 6151,
+                "cachedTokens": 0,
+                "latencyMs": 6646,
+                "estimateUSD": 0.000985
+              }
+            }
+          },
           "error": null,
-          "narration": "The stableyard smells of hay and old leather, and Igan's challenge lands flat and hard across the noon quiet — his eyes flick from your boots to the stalls and back, weighing what ",
+          "narration": "The stables smell of hay and horse-sweat, and Igan's voice cuts through it like a whip — his eyes fixed on the key and the fresh marks in the straw. Outside, the fog presses agains",
           "dialogue": 1,
           "liveEvents": 0,
           "intents": "MOVE+SEARCH",
           "player": "MOVE SEARCH:found=c3,c9",
           "charsOk": 12,
           "charsBad": 0,
-          "directorApplied": "SET_ATMOSPHERE,SET_PRESSURE",
-          "directorRejected": [],
+          "directorApplied": "SET_PRESSURE",
+          "directorRejected": [
+            "ADVANCE_CLOCK:tool ADVANCE_CLOCK missing required arg:"
+          ],
           "story": {
             "clues": [
               "c1",
@@ -419,19 +653,48 @@
           "action": "I go to the Gilded Tavern and show Mira the evidence c1.",
           "why": "present c1 to killer",
           "tag": "present",
-          "ms": 7076,
+          "ms": 11045,
           "status": 200,
           "retries": 0,
           "partial": false,
+          "usage": {
+            "calls": 7,
+            "promptTokens": 35990,
+            "completionTokens": 610,
+            "totalTokens": 36600,
+            "cachedTokens": 3072,
+            "estimateUSD": 0.005314,
+            "latencyMs": 25738,
+            "byKind": {
+              "character": {
+                "calls": 6,
+                "promptTokens": 30204,
+                "completionTokens": 453,
+                "totalTokens": 30657,
+                "cachedTokens": 2048,
+                "latencyMs": 18464,
+                "estimateUSD": 0.004502
+              },
+              "director": {
+                "calls": 1,
+                "promptTokens": 5786,
+                "completionTokens": 157,
+                "totalTokens": 5943,
+                "cachedTokens": 1024,
+                "latencyMs": 7274,
+                "estimateUSD": 0.000812
+              }
+            }
+          },
           "error": null,
-          "narration": "The Gilded Ram holds its breath as Bram plants himself between the bar and his girl, one hand flat on the oak and the other offering a cup he plainly expects you to earn. Mira's qu",
+          "narration": "The Ram's noon hush curdles as Bram plants himself between you and his daughter, knuckles whitening on the bar while Mira answers with a barmaid's easy shrug that doesn't quite rea",
           "dialogue": 2,
           "liveEvents": 0,
           "intents": "MOVE+GIVE_CLUE",
           "player": "MOVE GIVE_CLUE",
-          "charsOk": 12,
+          "charsOk": 10,
           "charsBad": 0,
-          "directorApplied": "SET_ATMOSPHERE,SET_PRESSURE",
+          "directorApplied": "SET_PRESSURE,SET_ATMOSPHERE",
           "directorRejected": [],
           "story": {
             "clues": [
@@ -465,19 +728,48 @@
           "action": "I go to the Gilded Tavern and show Mira the evidence c2.",
           "why": "present c2 to killer",
           "tag": "present",
-          "ms": 8146,
+          "ms": 14221,
           "status": 200,
           "retries": 0,
           "partial": false,
+          "usage": {
+            "calls": 7,
+            "promptTokens": 36296,
+            "completionTokens": 589,
+            "totalTokens": 36885,
+            "cachedTokens": 1024,
+            "estimateUSD": 0.005647,
+            "latencyMs": 35460,
+            "byKind": {
+              "character": {
+                "calls": 6,
+                "promptTokens": 30524,
+                "completionTokens": 458,
+                "totalTokens": 30982,
+                "cachedTokens": 0,
+                "latencyMs": 26127,
+                "estimateUSD": 0.004853
+              },
+              "director": {
+                "calls": 1,
+                "promptTokens": 5772,
+                "completionTokens": 131,
+                "totalTokens": 5903,
+                "cachedTokens": 1024,
+                "latencyMs": 9333,
+                "estimateUSD": 0.000794
+              }
+            }
+          },
           "error": null,
-          "narration": "The phial changes hands beneath the low smoke of the Ram, and Mira's smile does not quite reach her eyes as she turns the red-corded glass in her fingers. Bram keeps his rag moving",
-          "dialogue": 2,
+          "narration": "The Gilded Ram fills with the low murmur of the dusk crowd, and at the bar a cup is set before you with a quiet, deliberate steadiness — a bargain offered as plainly as a handshake",
+          "dialogue": 1,
           "liveEvents": 0,
           "intents": "MOVE+GIVE_CLUE",
           "player": "MOVE GIVE_CLUE",
           "charsOk": 11,
           "charsBad": 0,
-          "directorApplied": "SET_ATMOSPHERE,SET_PRESSURE",
+          "directorApplied": "SET_PRESSURE",
           "directorRejected": [],
           "story": {
             "clues": [
@@ -511,19 +803,48 @@
           "action": "I go to the Gilded Tavern and show Mira the evidence c3.",
           "why": "present c3 to killer",
           "tag": "present",
-          "ms": 7780,
+          "ms": 15688,
           "status": 200,
           "retries": 0,
           "partial": false,
+          "usage": {
+            "calls": 7,
+            "promptTokens": 36976,
+            "completionTokens": 591,
+            "totalTokens": 37567,
+            "cachedTokens": 3072,
+            "estimateUSD": 0.00545,
+            "latencyMs": 31638,
+            "byKind": {
+              "character": {
+                "calls": 6,
+                "promptTokens": 31016,
+                "completionTokens": 444,
+                "totalTokens": 31460,
+                "cachedTokens": 2048,
+                "latencyMs": 20516,
+                "estimateUSD": 0.004618
+              },
+              "director": {
+                "calls": 1,
+                "promptTokens": 5960,
+                "completionTokens": 147,
+                "totalTokens": 6107,
+                "cachedTokens": 1024,
+                "latencyMs": 11122,
+                "estimateUSD": 0.000832
+              }
+            }
+          },
           "error": null,
-          "narration": "The taproom goes quiet enough to hear the fire settle, Bram's hands still on Mira's shoulders as if steadying a cart on a hill. She has said it aloud now — the bottle, the nightsha",
+          "narration": "The taproom's warmth sours in a breath: the confession hangs over the bar like smoke, and Bram's face goes grey as tallow while Mira's hands stay steady on the tap. Behind her easy",
           "dialogue": 2,
           "liveEvents": 0,
           "intents": "MOVE+GIVE_CLUE",
           "player": "MOVE GIVE_CLUE",
           "charsOk": 11,
           "charsBad": 0,
-          "directorApplied": "SET_PRESSURE,PLAY_SOUND_CUE",
+          "directorApplied": "ADVANCE_CLOCK,SET_ATMOSPHERE",
           "directorRejected": [],
           "story": {
             "clues": [
@@ -557,19 +878,48 @@
           "action": "I go to the Gilded Tavern and accuse Mira of the murder.",
           "why": "accuse killer",
           "tag": "accuse",
-          "ms": 15073,
+          "ms": 21774,
           "status": 200,
           "retries": 0,
           "partial": false,
+          "usage": {
+            "calls": 6,
+            "promptTokens": 32114,
+            "completionTokens": 551,
+            "totalTokens": 32665,
+            "cachedTokens": 2688,
+            "estimateUSD": 0.004754,
+            "latencyMs": 26854,
+            "byKind": {
+              "character": {
+                "calls": 5,
+                "promptTokens": 26271,
+                "completionTokens": 409,
+                "totalTokens": 26680,
+                "cachedTokens": 1664,
+                "latencyMs": 16408,
+                "estimateUSD": 0.003943
+              },
+              "director": {
+                "calls": 1,
+                "promptTokens": 5843,
+                "completionTokens": 142,
+                "totalTokens": 5985,
+                "cachedTokens": 1024,
+                "latencyMs": 10446,
+                "estimateUSD": 0.000811
+              }
+            }
+          },
           "error": null,
-          "narration": "The word lands like a dropped glass: Mira is taken, her hands still smelling of the Ram's best, and the taproom's warmth drains away to a cold hush. Bram stands rooted to the floor",
-          "dialogue": 1,
+          "narration": "The Gilded Ram empties by lamplight, chairs scraping back and the door swinging wide onto fog that has swallowed the square whole. Bram moves through his own taproom like a man wal",
+          "dialogue": 2,
           "liveEvents": 0,
           "intents": "MOVE+ACCUSE",
           "player": "MOVE ACCUSE",
-          "charsOk": 9,
+          "charsOk": 10,
           "charsBad": 0,
-          "directorApplied": "TRIGGER_EVENT,SET_ATMOSPHERE",
+          "directorApplied": "SET_ATMOSPHERE,ADVANCE_CLOCK",
           "directorRejected": [],
           "story": {
             "clues": [
@@ -583,7 +933,7 @@
             "gates": {
               "hut_in": false,
               "castle_in": false,
-              "forest": true
+              "forest": false
             },
             "witnesses": [
               "elyra"
@@ -608,8 +958,8 @@
       "ok": true,
       "verdict": "over",
       "reason": null,
-      "startMs": 10363,
-      "totalMs": 85163,
+      "startMs": 9050,
+      "totalMs": 111998,
       "solved": true,
       "ending": {
         "verdict": "solved",
@@ -618,7 +968,7 @@
         "fates": 6
       },
       "startStatus": 200,
-      "sessionId": "eg2-7dc380919f",
+      "sessionId": "eg2-22dcb43c7a",
       "start": {
         "killer": "mira",
         "victim": "Willa Ash",
@@ -628,8 +978,8 @@
           "forest"
         ],
         "roster": 6,
-        "opening": "You wake at the Gilded Ram with a dry mouth and a copper taste of old failure. Outside, Elderglen's square is already whispering over a scri",
-        "bootMs": 10359,
+        "opening": "You wake on a bench at the Gilded Ram with a sour taste and a dead scribe on your mind. Outside, the village square is already crowded aroun",
+        "bootMs": 9045,
         "startApplied": 6,
         "startRejected": [
           "SELECT_EXTRAS:tool SELECT_EXTRAS missing required arg: extras"
@@ -649,7 +999,7 @@
         "gates": {
           "hut_in": false,
           "castle_in": false,
-          "forest": true
+          "forest": false
         },
         "witnesses": [
           "elyra"
@@ -661,26 +1011,55 @@
     {
       "seed": 41001,
       "style": "lawman",
-      "startedAt": "2026-12-17T19:44:52.212Z",
+      "startedAt": "2026-12-17T20:04:04.131Z",
       "turns": [
         {
           "turn": 1,
           "action": "I go to the village square and search the area for clues.",
           "why": "search accessible clue",
           "tag": "search",
-          "ms": 7436,
+          "ms": 6539,
           "status": 200,
           "retries": 0,
           "partial": false,
+          "usage": {
+            "calls": 7,
+            "promptTokens": 21675,
+            "completionTokens": 507,
+            "totalTokens": 22182,
+            "cachedTokens": 1024,
+            "estimateUSD": 0.003406,
+            "latencyMs": 18986,
+            "byKind": {
+              "character": {
+                "calls": 6,
+                "promptTokens": 16380,
+                "completionTokens": 363,
+                "totalTokens": 16743,
+                "cachedTokens": 1024,
+                "latencyMs": 15584,
+                "estimateUSD": 0.002525
+              },
+              "director": {
+                "calls": 1,
+                "promptTokens": 5295,
+                "completionTokens": 144,
+                "totalTokens": 5439,
+                "cachedTokens": 0,
+                "latencyMs": 3402,
+                "estimateUSD": 0.000881
+              }
+            }
+          },
           "error": null,
-          "narration": "Morning light spills thin and pale across the village square, where the body of Corvin Ash still lies under a hastily thrown blanket. In the churned mud near the well, your eye cat",
+          "narration": "Morning light spills thin and pale across the village square, where the drain's iron grate still holds the mark of a hurried boot. A copper button glints in the dust near the well,",
           "dialogue": 0,
           "liveEvents": 0,
           "intents": "MOVE+SEARCH",
           "player": "MOVE SEARCH:found=c1,c7",
           "charsOk": 10,
           "charsBad": 0,
-          "directorApplied": "SET_PRESSURE,SPREAD_RUMOR",
+          "directorApplied": "SET_PRESSURE,DROP_PROP",
           "directorRejected": [],
           "story": {
             "clues": [
@@ -708,19 +1087,48 @@
           "action": "I go to the stables and search the area for clues.",
           "why": "search accessible clue",
           "tag": "search",
-          "ms": 8782,
+          "ms": 6326,
           "status": 200,
           "retries": 0,
           "partial": false,
+          "usage": {
+            "calls": 7,
+            "promptTokens": 25768,
+            "completionTokens": 510,
+            "totalTokens": 26278,
+            "cachedTokens": 2432,
+            "estimateUSD": 0.003813,
+            "latencyMs": 22204,
+            "byKind": {
+              "character": {
+                "calls": 6,
+                "promptTokens": 20565,
+                "completionTokens": 375,
+                "totalTokens": 20940,
+                "cachedTokens": 1408,
+                "latencyMs": 19427,
+                "estimateUSD": 0.003102
+              },
+              "director": {
+                "calls": 1,
+                "promptTokens": 5203,
+                "completionTokens": 135,
+                "totalTokens": 5338,
+                "cachedTokens": 1024,
+                "latencyMs": 2777,
+                "estimateUSD": 0.000711
+              }
+            }
+          },
           "error": null,
-          "narration": "Straw dust hangs in the stable's morning light as Igan leans on his pitchfork, his sidelong stare never quite leaving you. Among the chaff you've turned up a stone step chipped fre",
+          "narration": "Straw dust hangs in the stable's slanted light, and the horses shift uneasily as Igan's pitchfork pauses mid-sweep. Beneath the tack rack's clutter lies a thin hooked blade, wiped ",
           "dialogue": 1,
           "liveEvents": 0,
           "intents": "MOVE+SEARCH",
           "player": "MOVE SEARCH:found=c2,c8",
-          "charsOk": 12,
+          "charsOk": 10,
           "charsBad": 0,
-          "directorApplied": "SET_PRESSURE,ADVANCE_CLOCK",
+          "directorApplied": "SET_ATMOSPHERE,SET_PRESSURE",
           "directorRejected": [],
           "story": {
             "clues": [
@@ -750,18 +1158,47 @@
           "action": "I go to the Gilded Tavern and accuse Bram of the murder.",
           "why": "accuse killer",
           "tag": "accuse",
-          "ms": 12672,
+          "ms": 14934,
           "status": 200,
           "retries": 0,
           "partial": false,
+          "usage": {
+            "calls": 6,
+            "promptTokens": 25639,
+            "completionTokens": 439,
+            "totalTokens": 26078,
+            "cachedTokens": 3072,
+            "estimateUSD": 0.003657,
+            "latencyMs": 21266,
+            "byKind": {
+              "character": {
+                "calls": 5,
+                "promptTokens": 20446,
+                "completionTokens": 294,
+                "totalTokens": 20740,
+                "cachedTokens": 2048,
+                "latencyMs": 17163,
+                "estimateUSD": 0.002942
+              },
+              "director": {
+                "calls": 1,
+                "promptTokens": 5193,
+                "completionTokens": 145,
+                "totalTokens": 5338,
+                "cachedTokens": 1024,
+                "latencyMs": 4103,
+                "estimateUSD": 0.000715
+              }
+            }
+          },
           "error": null,
-          "narration": "The Ram's taproom has gone still and cold as a held breath — the cellar hatch stands open behind the bar, and Bram is led out between two men who will not meet his eye. Mira's ques",
+          "narration": "The tavern's noon hush breaks as the accusation lands — Bram's cup is still half-full on the bar when the law's hand closes on his shoulder, and he does not resist. Mira watches he",
           "dialogue": 1,
           "liveEvents": 0,
           "intents": "MOVE+ACCUSE",
           "player": "MOVE ACCUSE",
-          "charsOk": 9,
-          "charsBad": 0,
+          "charsOk": 7,
+          "charsBad": 1,
           "directorApplied": "SET_PRESSURE,SET_ATMOSPHERE",
           "directorRejected": [],
           "story": {
@@ -797,8 +1234,8 @@
       "ok": true,
       "verdict": "over",
       "reason": null,
-      "startMs": 9172,
-      "totalMs": 38069,
+      "startMs": 9266,
+      "totalMs": 37072,
       "solved": true,
       "ending": {
         "verdict": "solved",
@@ -807,7 +1244,7 @@
         "fates": 6
       },
       "startStatus": 200,
-      "sessionId": "eg2-1a9990f3a0",
+      "sessionId": "eg2-1c119fc2bc",
       "start": {
         "killer": "bram",
         "victim": "Corvin Ash",
@@ -817,9 +1254,9 @@
           "forest"
         ],
         "roster": 6,
-        "opening": "You wake to sour ale and a tolling bell in the Gilded Ram. The village square is already crowded around Corvin Ash's body, and everyone swea",
-        "bootMs": 9168,
-        "startApplied": 7,
+        "opening": "You wake at the Gilded Ram to a knock and a rumour: Corvin Ash lies dead in the village square. Bram wipes the same tankard as if the mornin",
+        "bootMs": 9261,
+        "startApplied": 4,
         "startRejected": [
           "SELECT_EXTRAS:tool SELECT_EXTRAS missing required arg: extras"
         ]
@@ -846,26 +1283,55 @@
     {
       "seed": 41001,
       "style": "whisperer",
-      "startedAt": "2026-12-17T19:45:30.283Z",
+      "startedAt": "2026-12-17T20:04:41.206Z",
       "turns": [
         {
           "turn": 1,
           "action": "I go to the Gilded Tavern and try to earn Mira's trust.",
           "why": "witness trust",
           "tag": "witness",
-          "ms": 5886,
+          "ms": 6121,
           "status": 200,
           "retries": 0,
           "partial": false,
+          "usage": {
+            "calls": 7,
+            "promptTokens": 22161,
+            "completionTokens": 500,
+            "totalTokens": 22661,
+            "cachedTokens": 0,
+            "estimateUSD": 0.003625,
+            "latencyMs": 13626,
+            "byKind": {
+              "character": {
+                "calls": 6,
+                "promptTokens": 16889,
+                "completionTokens": 390,
+                "totalTokens": 17279,
+                "cachedTokens": 0,
+                "latencyMs": 10078,
+                "estimateUSD": 0.002768
+              },
+              "director": {
+                "calls": 1,
+                "promptTokens": 5272,
+                "completionTokens": 110,
+                "totalTokens": 5382,
+                "cachedTokens": 0,
+                "latencyMs": 3548,
+                "estimateUSD": 0.000857
+              }
+            }
+          },
           "error": null,
-          "narration": "Morning light slants through the tavern's warped shutters, catching dust and the pale ring where a cup was set down too hard. A body lies out in the square, and the village's quiet",
+          "narration": "Morning light slants through the Gilded Ram's warped windows, catching the dust that never quite settles. Bram wipes the same cup twice too often, his eyes flicking to the door and",
           "dialogue": 2,
           "liveEvents": 0,
           "intents": "MOVE+STORY_SOCIAL",
           "player": "MOVE STORY_SOCIAL",
-          "charsOk": 9,
+          "charsOk": 11,
           "charsBad": 0,
-          "directorApplied": "SET_PRESSURE,SET_ATMOSPHERE",
+          "directorApplied": "SET_PRESSURE",
           "directorRejected": [],
           "story": {
             "clues": [],
@@ -890,22 +1356,49 @@
           "action": "I go to the Gilded Tavern and try to earn Mira's trust.",
           "why": "witness trust",
           "tag": "witness",
-          "ms": 6090,
+          "ms": 9191,
           "status": 200,
           "retries": 0,
           "partial": false,
+          "usage": {
+            "calls": 7,
+            "promptTokens": 26079,
+            "completionTokens": 534,
+            "totalTokens": 26613,
+            "cachedTokens": 2432,
+            "estimateUSD": 0.003875,
+            "latencyMs": 21823,
+            "byKind": {
+              "character": {
+                "calls": 6,
+                "promptTokens": 20829,
+                "completionTokens": 393,
+                "totalTokens": 21222,
+                "cachedTokens": 1408,
+                "latencyMs": 17018,
+                "estimateUSD": 0.003153
+              },
+              "director": {
+                "calls": 1,
+                "promptTokens": 5250,
+                "completionTokens": 141,
+                "totalTokens": 5391,
+                "cachedTokens": 1024,
+                "latencyMs": 4805,
+                "estimateUSD": 0.000722
+              }
+            }
+          },
           "error": null,
-          "narration": "The tavern's morning settles into an uneasy rhythm — a warm loaf set down between you and the bar, and two sets of eyes measuring the stranger who asks more than he drinks. Somewhe",
+          "narration": "The morning's warmth curdles as word of Lord Harmon's decree reaches the tavern — the ledger and its keeper, summoned to the castle. Bram's knuckles whiten on the bar rail, and the",
           "dialogue": 2,
           "liveEvents": 0,
           "intents": "MOVE+STORY_SOCIAL",
           "player": "MOVE STORY_SOCIAL",
           "charsOk": 10,
           "charsBad": 0,
-          "directorApplied": "SET_ATMOSPHERE",
-          "directorRejected": [
-            "DISPATCH_PATROL:no living guards"
-          ],
+          "directorApplied": "SET_PRESSURE,SET_ATMOSPHERE",
+          "directorRejected": [],
           "story": {
             "clues": [],
             "gates": {
@@ -931,19 +1424,48 @@
           "action": "I go to the village square and search the area for clues.",
           "why": "find trace c1",
           "tag": "search",
-          "ms": 6489,
+          "ms": 8834,
           "status": 200,
           "retries": 0,
           "partial": false,
+          "usage": {
+            "calls": 7,
+            "promptTokens": 29849,
+            "completionTokens": 525,
+            "totalTokens": 30374,
+            "cachedTokens": 640,
+            "estimateUSD": 0.004698,
+            "latencyMs": 18783,
+            "byKind": {
+              "character": {
+                "calls": 6,
+                "promptTokens": 24451,
+                "completionTokens": 382,
+                "totalTokens": 24833,
+                "cachedTokens": 0,
+                "latencyMs": 13777,
+                "estimateUSD": 0.003897
+              },
+              "director": {
+                "calls": 1,
+                "promptTokens": 5398,
+                "completionTokens": 143,
+                "totalTokens": 5541,
+                "cachedTokens": 640,
+                "latencyMs": 5006,
+                "estimateUSD": 0.000801
+              }
+            }
+          },
           "error": null,
-          "narration": "Noon fog hangs thin and grey over the square, softening the edges of the crowd that has gathered around the place where Corvin Ash fell. In the churned mud you find a splinter of d",
+          "narration": "Noon settles over the village square, the fog thinning to a pale haze as the well's stones glisten in the half-light. By the well's rim, a wet bootprint darkens the dust — fresh, d",
           "dialogue": 0,
           "liveEvents": 0,
           "intents": "MOVE+SEARCH",
           "player": "MOVE SEARCH:found=c1,c7",
           "charsOk": 11,
           "charsBad": 0,
-          "directorApplied": "TRIGGER_EVENT,SET_PRESSURE",
+          "directorApplied": "SET_PRESSURE,SET_ATMOSPHERE",
           "directorRejected": [],
           "story": {
             "clues": [
@@ -973,19 +1495,48 @@
           "action": "I go to the stables and search the area for clues.",
           "why": "find trace c2",
           "tag": "search",
-          "ms": 7781,
+          "ms": 9944,
           "status": 200,
           "retries": 0,
           "partial": false,
+          "usage": {
+            "calls": 7,
+            "promptTokens": 34520,
+            "completionTokens": 567,
+            "totalTokens": 35087,
+            "cachedTokens": 3328,
+            "estimateUSD": 0.005029,
+            "latencyMs": 24512,
+            "byKind": {
+              "character": {
+                "calls": 6,
+                "promptTokens": 28940,
+                "completionTokens": 420,
+                "totalTokens": 29360,
+                "cachedTokens": 2304,
+                "latencyMs": 19810,
+                "estimateUSD": 0.004254
+              },
+              "director": {
+                "calls": 1,
+                "promptTokens": 5580,
+                "completionTokens": 147,
+                "totalTokens": 5727,
+                "cachedTokens": 1024,
+                "latencyMs": 4702,
+                "estimateUSD": 0.000775
+              }
+            }
+          },
           "error": null,
-          "narration": "The stables smell of hay, leather, and old iron, and the noon fog drifts through the open doors like a slow grey visitor. Your eye catches what a hurried hand missed: a stone step ",
-          "dialogue": 0,
+          "narration": "The stable's shadows close in around you as Igan's voice cuts through the straw-dust — his eyes fixed on the key and the torn page in your hands, and on the hay you've disturbed. S",
+          "dialogue": 1,
           "liveEvents": 0,
           "intents": "MOVE+SEARCH",
           "player": "MOVE SEARCH:found=c2,c8",
-          "charsOk": 11,
+          "charsOk": 10,
           "charsBad": 0,
-          "directorApplied": "SET_PRESSURE,SET_ATMOSPHERE",
+          "directorApplied": "SET_ATMOSPHERE,SET_ORDER",
           "directorRejected": [],
           "story": {
             "clues": [
@@ -1017,19 +1568,48 @@
           "action": "I go to the keep and try to get into the keep great hall past the guards.",
           "why": "gate keep for c3",
           "tag": "gate",
-          "ms": 7657,
+          "ms": 10290,
           "status": 200,
           "retries": 0,
           "partial": false,
+          "usage": {
+            "calls": 7,
+            "promptTokens": 35388,
+            "completionTokens": 504,
+            "totalTokens": 35892,
+            "cachedTokens": 3968,
+            "estimateUSD": 0.005028,
+            "latencyMs": 30114,
+            "byKind": {
+              "character": {
+                "calls": 6,
+                "promptTokens": 29882,
+                "completionTokens": 365,
+                "totalTokens": 30247,
+                "cachedTokens": 3968,
+                "latencyMs": 24826,
+                "estimateUSD": 0.004119
+              },
+              "director": {
+                "calls": 1,
+                "promptTokens": 5506,
+                "completionTokens": 139,
+                "totalTokens": 5645,
+                "cachedTokens": 0,
+                "latencyMs": 5288,
+                "estimateUSD": 0.000909
+              }
+            }
+          },
           "error": null,
-          "narration": "The keep's great hall smells of cold stone and candle smoke, and the noon fog presses pale against the high windows as the captain's pass buys you a hearing you were never meant to",
+          "narration": "The keep's great hall swallows you in cold stone and tallow-smoke, the fog pressing at the high windows like a witness who won't be sent home. Lord Harmon stands at the hearth with",
           "dialogue": 2,
           "liveEvents": 0,
           "intents": "MOVE+GATE",
           "player": "MOVE GATE:gate=true",
-          "charsOk": 8,
+          "charsOk": 11,
           "charsBad": 0,
-          "directorApplied": "OPEN_SCENE,SET_PRESSURE",
+          "directorApplied": "SET_ORDER,SET_PRESSURE",
           "directorRejected": [],
           "story": {
             "clues": [
@@ -1051,7 +1631,7 @@
             "reason": null,
             "heat": 0,
             "coins": 6,
-            "scenes": "harmon_hearing",
+            "scenes": null,
             "sceneDigest": true,
             "ending": null
           }
@@ -1061,19 +1641,48 @@
           "action": "I go to the castle keep and search inside the great hall for clues.",
           "why": "find trace c3",
           "tag": "search",
-          "ms": 9141,
+          "ms": 9653,
           "status": 200,
           "retries": 0,
           "partial": false,
+          "usage": {
+            "calls": 7,
+            "promptTokens": 36354,
+            "completionTokens": 565,
+            "totalTokens": 36919,
+            "cachedTokens": 1024,
+            "estimateUSD": 0.005642,
+            "latencyMs": 20901,
+            "byKind": {
+              "character": {
+                "calls": 6,
+                "promptTokens": 30714,
+                "completionTokens": 410,
+                "totalTokens": 31124,
+                "cachedTokens": 0,
+                "latencyMs": 16658,
+                "estimateUSD": 0.004854
+              },
+              "director": {
+                "calls": 1,
+                "promptTokens": 5640,
+                "completionTokens": 155,
+                "totalTokens": 5795,
+                "cachedTokens": 1024,
+                "latencyMs": 4243,
+                "estimateUSD": 0.000788
+              }
+            }
+          },
           "error": null,
-          "narration": "Dusk settles over the keep, the fog thinning to a pale haze beyond the high windows as candlelight takes over the great hall. Your fingers have found what a hurried steward left be",
+          "narration": "The great hall's tallow-smoke curls around the two papers in your hands — a torn ledger page and a writ that would strip the Ram down to its cellar beams. Lord Harmon has risen fro",
           "dialogue": 2,
           "liveEvents": 0,
           "intents": "MOVE+SEARCH",
           "player": "MOVE SEARCH:found=c3,c9",
-          "charsOk": 10,
-          "charsBad": 0,
-          "directorApplied": "SET_PRESSURE,SET_LIGHT",
+          "charsOk": 11,
+          "charsBad": 1,
+          "directorApplied": "SET_ORDER,SET_ATMOSPHERE",
           "directorRejected": [],
           "story": {
             "clues": [
@@ -1097,7 +1706,7 @@
             "reason": null,
             "heat": 0,
             "coins": 6,
-            "scenes": "harmon_hearing",
+            "scenes": null,
             "sceneDigest": true,
             "ending": null
           }
@@ -1107,19 +1716,48 @@
           "action": "I go to the Gilded Tavern and show Bram the evidence c1.",
           "why": "present c1 to killer",
           "tag": "present",
-          "ms": 8901,
+          "ms": 7596,
           "status": 200,
           "retries": 0,
           "partial": false,
+          "usage": {
+            "calls": 7,
+            "promptTokens": 36975,
+            "completionTokens": 581,
+            "totalTokens": 37556,
+            "cachedTokens": 1024,
+            "estimateUSD": 0.005743,
+            "latencyMs": 18682,
+            "byKind": {
+              "character": {
+                "calls": 6,
+                "promptTokens": 31436,
+                "completionTokens": 431,
+                "totalTokens": 31867,
+                "cachedTokens": 0,
+                "latencyMs": 14110,
+                "estimateUSD": 0.004973
+              },
+              "director": {
+                "calls": 1,
+                "promptTokens": 5539,
+                "completionTokens": 150,
+                "totalTokens": 5689,
+                "cachedTokens": 1024,
+                "latencyMs": 4572,
+                "estimateUSD": 0.00077
+              }
+            }
+          },
           "error": null,
-          "narration": "Dusk has drained the colour from the taproom, and the fog outside the windows has thickened to a grey wool that swallows the street. Bram's cloth moves in slow circles over the bar",
+          "narration": "The tavern's firelight wavers as the door swings shut behind you, wet boots leaving dark prints across the Ram's worn boards. Bram's offer hangs in the smoky air like a coin spun o",
           "dialogue": 2,
           "liveEvents": 0,
           "intents": "MOVE+GIVE_CLUE",
           "player": "MOVE GIVE_CLUE",
-          "charsOk": 10,
+          "charsOk": 9,
           "charsBad": 0,
-          "directorApplied": "SET_ATMOSPHERE,SET_PRESSURE",
+          "directorApplied": "SET_PRESSURE,SET_ATMOSPHERE",
           "directorRejected": [],
           "story": {
             "clues": [
@@ -1143,7 +1781,7 @@
             "reason": null,
             "heat": 0,
             "coins": 6,
-            "scenes": "harmon_hearing",
+            "scenes": null,
             "sceneDigest": true,
             "ending": null
           }
@@ -1153,13 +1791,42 @@
           "action": "I go to the Gilded Tavern and show Bram the evidence c2.",
           "why": "present c2 to killer",
           "tag": "present",
-          "ms": 7127,
+          "ms": 13092,
           "status": 200,
           "retries": 0,
           "partial": false,
+          "usage": {
+            "calls": 7,
+            "promptTokens": 37566,
+            "completionTokens": 576,
+            "totalTokens": 38142,
+            "cachedTokens": 4096,
+            "estimateUSD": 0.005379,
+            "latencyMs": 24604,
+            "byKind": {
+              "character": {
+                "calls": 6,
+                "promptTokens": 31766,
+                "completionTokens": 430,
+                "totalTokens": 32196,
+                "cachedTokens": 3072,
+                "latencyMs": 19491,
+                "estimateUSD": 0.004572
+              },
+              "director": {
+                "calls": 1,
+                "promptTokens": 5800,
+                "completionTokens": 146,
+                "totalTokens": 5946,
+                "cachedTokens": 1024,
+                "latencyMs": 5113,
+                "estimateUSD": 0.000807
+              }
+            }
+          },
           "error": null,
-          "narration": "The taproom has gone quiet enough to hear the fog press against the panes. Bram's cloth has stopped entirely on the bar, his knuckles pale around it, and Mira's eyes flick between ",
-          "dialogue": 3,
+          "narration": "The rusted key turns over on the bar boards, and the Ram's evening crowd seems to lean in without moving — Igan's cup stops halfway to his mouth, his eyes fixed on the door and on ",
+          "dialogue": 2,
           "liveEvents": 0,
           "intents": "MOVE+GIVE_CLUE",
           "player": "MOVE GIVE_CLUE",
@@ -1189,7 +1856,7 @@
             "reason": null,
             "heat": 0,
             "coins": 6,
-            "scenes": "harmon_hearing",
+            "scenes": null,
             "sceneDigest": true,
             "ending": null
           }
@@ -1199,19 +1866,48 @@
           "action": "I go to the Gilded Tavern and show Bram the evidence c3.",
           "why": "present c3 to killer",
           "tag": "present",
-          "ms": 8306,
+          "ms": 13498,
           "status": 200,
           "retries": 0,
           "partial": false,
+          "usage": {
+            "calls": 7,
+            "promptTokens": 38424,
+            "completionTokens": 595,
+            "totalTokens": 39019,
+            "cachedTokens": 1024,
+            "estimateUSD": 0.00597,
+            "latencyMs": 25304,
+            "byKind": {
+              "character": {
+                "calls": 6,
+                "promptTokens": 32639,
+                "completionTokens": 447,
+                "totalTokens": 33086,
+                "cachedTokens": 0,
+                "latencyMs": 20198,
+                "estimateUSD": 0.005164
+              },
+              "director": {
+                "calls": 1,
+                "promptTokens": 5785,
+                "completionTokens": 148,
+                "totalTokens": 5933,
+                "cachedTokens": 1024,
+                "latencyMs": 5106,
+                "estimateUSD": 0.000806
+              }
+            }
+          },
           "error": null,
-          "narration": "The taproom has gone still as a held breath, the fire banked low and the door barred against the fog. Bram stands with his cloth forgotten on the bar, his words hanging in the air ",
+          "narration": "The words hang in the Ram like smoke that won't clear — Igan's accusation, Bram's flat denial, and Mira's white-knuckled plea all colliding in the same breath. The fire gutters low",
           "dialogue": 3,
           "liveEvents": 0,
           "intents": "MOVE+GIVE_CLUE",
           "player": "MOVE GIVE_CLUE",
           "charsOk": 10,
           "charsBad": 0,
-          "directorApplied": "SET_PRESSURE,SET_ATMOSPHERE",
+          "directorApplied": "SET_PRESSURE,PLAY_SOUND_CUE",
           "directorRejected": [],
           "story": {
             "clues": [
@@ -1235,7 +1931,7 @@
             "reason": null,
             "heat": 0,
             "coins": 6,
-            "scenes": "harmon_hearing",
+            "scenes": null,
             "sceneDigest": true,
             "ending": null
           }
@@ -1245,19 +1941,48 @@
           "action": "I go to the Gilded Tavern and accuse Bram of the murder.",
           "why": "accuse killer",
           "tag": "accuse",
-          "ms": 15126,
+          "ms": 22172,
           "status": 200,
           "retries": 0,
           "partial": false,
+          "usage": {
+            "calls": 6,
+            "promptTokens": 32783,
+            "completionTokens": 548,
+            "totalTokens": 33331,
+            "cachedTokens": 4480,
+            "estimateUSD": 0.004588,
+            "latencyMs": 23618,
+            "byKind": {
+              "character": {
+                "calls": 5,
+                "promptTokens": 27295,
+                "completionTokens": 411,
+                "totalTokens": 27706,
+                "cachedTokens": 3456,
+                "latencyMs": 19723,
+                "estimateUSD": 0.003833
+              },
+              "director": {
+                "calls": 1,
+                "promptTokens": 5488,
+                "completionTokens": 137,
+                "totalTokens": 5625,
+                "cachedTokens": 1024,
+                "latencyMs": 3895,
+                "estimateUSD": 0.000755
+              }
+            }
+          },
           "error": null,
-          "narration": "The last of the night's business settles over the Ram like dust after a cart: the cellar hatch is barred, the evidence is spoken, and the man who kept the keys is gone in the watch",
+          "narration": "The Ram falls quiet as the last of the accusation settles into the boards — Bram's hands are bound now, and the fire behind the bar burns down to embers while the fog outside press",
           "dialogue": 2,
           "liveEvents": 0,
           "intents": "MOVE+ACCUSE",
           "player": "MOVE ACCUSE",
           "charsOk": 8,
           "charsBad": 0,
-          "directorApplied": "CLOSE_SCENE,SET_PRESSURE",
+          "directorApplied": "SET_ATMOSPHERE,PLAY_SOUND_CUE",
           "directorRejected": [],
           "story": {
             "clues": [
@@ -1296,8 +2021,8 @@
       "ok": true,
       "verdict": "over",
       "reason": null,
-      "startMs": 15526,
-      "totalMs": 98056,
+      "startMs": 7118,
+      "totalMs": 117532,
       "solved": true,
       "ending": {
         "verdict": "solved",
@@ -1306,7 +2031,7 @@
         "fates": 6
       },
       "startStatus": 200,
-      "sessionId": "eg2-573eead7ff",
+      "sessionId": "eg2-46018dd8de",
       "start": {
         "killer": "bram",
         "victim": "Corvin Ash",
@@ -1316,9 +2041,9 @@
           "forest"
         ],
         "roster": 6,
-        "opening": "You wake at the Gilded Ram with a sour taste and the smell of last night's fire. Through the shutters, the village square is already crowded",
-        "bootMs": 15523,
-        "startApplied": 6,
+        "opening": "You wake in the Gilded Ram with a sour taste and a dead man's name on your lips. Corvin Ash lies in the village square, a thin cut under his",
+        "bootMs": 7113,
+        "startApplied": 7,
         "startRejected": [
           "SELECT_EXTRAS:tool SELECT_EXTRAS missing required arg: extras"
         ]
@@ -1382,28 +2107,52 @@
     ],
     "turns": 25,
     "turnMs": {
-      "avg": 9308,
-      "p50": 8306,
-      "p95": 15126,
-      "max": 17218
+      "avg": 10868,
+      "p50": 9944,
+      "p95": 21774,
+      "max": 22172
     },
     "startMs": {
-      "avg": 11769
+      "avg": 9086
     },
     "partialTurns": 0,
     "retriedTurns": 0,
     "failedTurns": 0,
     "dialogueLines": 36,
     "liveEvents": 0,
+    "usage": {
+      "calls": 171,
+      "promptTokens": 768398,
+      "completionTokens": 13866,
+      "totalTokens": 782264,
+      "cachedTokens": 47232,
+      "estimateUSD": 0.116642,
+      "byKind": {
+        "character": {
+          "calls": 146,
+          "promptTokens": 629080
+        },
+        "director": {
+          "calls": 25,
+          "promptTokens": 139318,
+          "completionTokens": 3548
+        },
+        "start": {
+          "calls": 0,
+          "promptTokens": 0,
+          "completionTokens": 0
+        }
+      }
+    },
     "director": {
-      "applied": 49,
+      "applied": 47,
       "rejected": 1,
       "rejectedList": [
-        "DISPATCH_PATROL:no living guards"
+        "ADVANCE_CLOCK:tool ADVANCE_CLOCK missing required arg:"
       ]
     },
     "gatesOpened": {
-      "forest": 3,
+      "forest": 2,
       "castle_in": 1
     },
     "witnessesBroken": {
@@ -1412,5 +2161,5 @@
     },
     "errors": []
   },
-  "finishedAt": "2026-12-17T19:47:08.343Z"
+  "finishedAt": "2026-12-17T20:06:38.742Z"
 }

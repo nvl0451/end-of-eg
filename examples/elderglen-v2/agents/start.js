@@ -11,7 +11,7 @@ Tools (required args): ${menu}
 MUST include (in this order, compact):
 1. SET_PLAYER_SKILLS: observation+charm+stealth+combat = exactly 5 (ints 0..5) matching persona/god.
 2. SET_OPENING: 2 atmospheric sentences in ${config.language || 'English'} (<=45 words), set in the tavern (the Gilded Ram — keep its proper name; the player wakes there on the murder morning). The body was found in the village square (victim.found_at) — do NOT move the body or the murder scene into the tavern.
-3. SELECT_EXTRAS: exactly extraCount extras from extraPool (ids from pool, short location/disposition/agenda/secret).
+3. SELECT_EXTRAS: {"extras":[{...}]} — the key MUST be "extras" and the array length MUST equal extraCount; each item {"id":"<id from extraPool>","location":"<one of locations>","disposition":"friendly|neutral|hostile","agenda":"short","secret":"short"}. Use only ids from extraPool; never omit the extras array.
 4. SET_CAST_MASK for the killer: short secret that explicitly says they killed the victim, plus short agenda/voice and a GOAL written as a full sentence (e.g. "Keep the village silent and bury the truth."). Optional SET_CAST_MASK for up to 2 other core npcs: "goal" must be a full sentence in the npc's own words (never a single word like "protect" or "wealth").
 5. SET_CLUE_TEXT: short fragment (<=10 words) + detail (<=12 words) for the 3 TRUE clues c1,c2,c3 that fit their FIXED locations; optional short fragments for c4..c9.
 OPTIONAL (only if it fits under the size limit): SET_ROUTINE for at most 2 npcs (phases morning/noon/dusk/night, each {location, activity}); SET_NPC_PLAN for at most 2 npcs (title + 2-3 short beats {intent, advanceOn:[deeds], target?, location?, need?}; advanceOn from: work, move, search, found_clue, say, offer, seduce, help, threaten, steal, attack, report, detain, accuse, confess, follow, hide, wait, rumor, lie, interact; these are intentions the NPC will adapt in play); SET_RELATION_MODIFIER (max 4 tags like rival/ally/owes_favour/fears/protects); SET_START_ATMOSPHERE.
@@ -36,12 +36,26 @@ function skeletonBrief(state) {
 }
 
 async function runStartAgent({ state, client }) {
-  let commands = [], failed = false, error = null;
+  let commands = [], failed = false, error = null, usageEntry = null;
   if (client) {
     try {
       const res = await client.call({ kind: 'start', agent: 'start', system: SYSTEM_START(state.config), user: JSON.stringify(skeletonBrief(state)), maxTokens: 900, temperature: 0.8, timeoutMs: Math.max(9000, Number(process.env.EG_START_TIMEOUT_MS) || 15000), maxRetries: 0, sessionKey: state.meta.sessionId + ':start', reasoningEffort: 'none' });
+      usageEntry = res && res.entry ? res.entry : null;
       const raw = res && res.json && typeof res.json === 'object' ? res.json : {};
       commands = Array.isArray(raw.commands) ? raw.commands.slice(0, 16) : [];
+      // tolerant normalisation: models sometimes wrap the extras list in another key or send a bare item
+      commands = commands.map(c => {
+        if (!c || typeof c !== 'object') return c;
+        const tool = String(c.tool || c.op || '').toUpperCase();
+        if (tool !== 'SELECT_EXTRAS') return c;
+        const a = c.args && typeof c.args === 'object' ? Object.assign({}, c.args) : {};
+        if (!Array.isArray(a.extras)) {
+          const alt = Array.isArray(a.picks) ? a.picks : Array.isArray(a.extraPool) ? a.extraPool : Array.isArray(a.list) ? a.list : null;
+          if (alt) a.extras = alt;
+          else if (a.id) a.extras = [{ id: a.id, location: a.location, disposition: a.disposition, agenda: a.agenda, secret: a.secret }];
+        }
+        return Object.assign({}, c, { args: a });
+      });
     } catch (e) { failed = true; error = str(e && e.message ? e.message : String(e), 180); }
   } else { failed = true; error = 'no client — deterministic skeleton used'; }
   // validate tool names/permissions before applying
@@ -57,7 +71,7 @@ async function runStartAgent({ state, client }) {
   if (!state.eventLog.some(e => e.type === 'START')) {
     appendEvent(state, { type: 'START', actor: 'system', location: 'tavern', payload: { opening: state.opening || '', warnings: state.bootWarnings || [] }, visualCue: { type: 'SCENE', location: 'tavern', ...state.visual } });
   }
-  return { applied: appliedRes.applied, rejected: [...rejected, ...appliedRes.rejected], failed, error, warnings: state.bootWarnings || [] };
+  return { applied: appliedRes.applied, rejected: [...rejected, ...appliedRes.rejected], failed, error, warnings: state.bootWarnings || [], entry: usageEntry };
 }
 
 module.exports = { runStartAgent, SYSTEM_START, skeletonBrief };

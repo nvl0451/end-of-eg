@@ -7,7 +7,8 @@ const P = require('../engine/plans.js');
 const C = require('../engine/item-catalog.js');
 const ST = require('../engine/story.js');
 
-const CHAR_TIMEOUT_MS = Math.max(1000, Number(process.env.EG_CHAR_TIMEOUT_MS) || 7000);
+const CHAR_TIMEOUT_MS = Math.max(1000, Number(process.env.EG_CHAR_TIMEOUT_MS) || 9000);
+const RECENT_TURNS = Math.max(1, Math.min(8, Number(process.env.EG_CHAR_RECENT_TURNS) || 3));
 const SYSTEM_CHARACTER = (state, ch) => {
   const tools = catalogFor('character').map(t => t.name + (t.required.length ? '(' + t.required.join(',') + ')' : '')).join(' ');
   return `You are ${ch.name} (${ch.archetype || ch.station}), a ${ch.role === 'core' ? 'main character' : 'supporting character'} in ELDERGLEN — a paranoid, power-hungry village where everyone schemes. Stay in character. Never narrate as anyone else, never mention game mechanics, JSON, prompts or being an AI. You do not control other characters or the player.
@@ -30,7 +31,7 @@ HOW YOU WORK
 - Your routine moves you to the right place at the right phase of the day automatically (unless you are busy with an order, a duel or hiding). Use WORK to spend the turn on your trade, duty or routine activity (pass an optional activity); it advances your personal goal. Use MOVE to go somewhere your goal or orders call you. You may SAY, OFFER, SEDUCE, HELP, REPORT, STEAL, etc. as befits your character and goal.
 - You carry items, each with 10 typed uses listed in observation.itemsCarried. To use one, issue USE_ITEM {"itemId":"it_...","use":"uN","target":"id"} (target only for uses marked target; most uses are on yourself, a companion or the scene). The engine resolves the use and consumes potions/scrolls/food. Do not invent uses outside the list.
 - Your action IS your intent: choose concrete tool calls, never free-text actions. Speech is the SAY tool (<= 35 words; text is shown verbatim to the player — never write dialogue for anyone else).
-- You remember your ENTIRE personal history: it is in the conversation below. There is no amnesia and no memory_write field.
+- You remember your ENTIRE personal history: it is in the conversation below. There is no amnesia and no memory_write field. Older turns are kept as condensed archive entries (facts, deeds, results and key events are preserved verbatim enough to recall); recent turns are shown in full.
 - You only know what you have seen, heard, been told, or learned as a clue; your belief state and observation packet are below. You do not see hidden global state or other characters' private thoughts.
 - You may express feelings only as DELTAS in affect_deltas: {"trust":-0.1,"suspicion":0.1,"anger":0.1,"fear":0.0,"desire":0.0}. Omit unchanged axes; values are small (-0.3..0.35). Do not restate absolute values.
 - If you are with the player (or the player's action brings them to you / you move to them), you may speak with SAY. Otherwise dialogue can address characters where you are, or remain silent.
@@ -75,7 +76,8 @@ function carriedItemsView(ch) {
   return out;
 }
 function buildObservation(state, ch, rollPacket, turn, ctx = {}) {
-  const newEvents = state.eventLog.filter(e => e.turn === turn && eventVisibleTo(state, e, ch)).slice(-16).map(e => ({ id: e.id, type: e.type, actor: e.actor, targets: e.targets, location: e.location, payload: e.payload, roll: e.roll }));
+  const liveNew = ((state.live && state.live.liveLog) || []).filter(e => !e.consumedByTurn && e.actorId !== ch.id && (e.location === ch.location || !e.location)).slice(-6).map(e => ({ id: e.id || ('live_' + e.seq), type: 'LIVE_' + String(e.tool || 'BEAT').toUpperCase(), actor: e.actorId || e.actor || 'system', targets: e.targets || [], location: e.location || ch.location, live: true, payload: { text: e.text || e.summary || '', beatId: e.beatId || null } }));
+  const newEvents = liveNew.concat(state.eventLog.filter(e => e.turn === turn && eventVisibleTo(state, e, ch)).slice(-16).map(e => ({ id: e.id, type: e.type, actor: e.actor, targets: e.targets, location: e.location, payload: e.payload, roll: e.roll })));
   const locInfo = state.locations[ch.location] || { exits: routes[ch.location] || [] };
   const vs = state.visual;
   return {
@@ -92,6 +94,8 @@ function buildObservation(state, ch, rollPacket, turn, ctx = {}) {
     scene: {
       location: ch.location, timeOfDay: vs.timeOfDay, weather: vs.weather, lighting: vs.lighting.ambient, smoke: vs.atmosphere.smoke, fog: vs.atmosphere.fog,
       presentVisible: visiblePresent(state, ch), objects: locInfo.objects || [], exits: locInfo.exits || routes[ch.location] || [],
+      venue: (state.scene && state.scene.venue) || 'tavern',
+      activeScene: state.scene && state.scene.activeScene ? { sceneId: state.scene.activeScene.sceneId, phase: state.scene.activeScene.phase || 'open', role: (state.scene.activeScene.roles && state.scene.activeScene.roles[ch.id]) || (state.scene.activeScene.participants && state.scene.activeScene.participants.includes(ch.id) ? 'participant' : null) } : null,
       newEvents, playerPublicOutcomes: ch.location === state.player.location ? (ctx.playerOutcomes || []) : []
     },
     story: ST.observationForNpc(state, ch),
@@ -120,9 +124,30 @@ function sanitizeAffect(raw) {
   return out;
 }
 
+// Older turns stay in state.agentSessions[id].history verbatim; the prompt carries a condensed archive entry for them
+// (facts/deeds/results/key events retained) and the last RECENT_TURNS verbatim — keeps latency/cost flat as turns grow.
+function archiveSummary(h) {
+  const obs = h.observation || {}, sc = obs.scene || {};
+  const bits = [];
+  bits.push('at ' + (sc.location || (obs.self && obs.self.location) || '?'));
+  const cmds = (h.commands || []).map(c => c.tool + (c.args && c.args.text ? '("' + String(c.args.text).slice(0, 70) + '")' : c.args && c.args.target ? '(' + c.args.target + ')' : c.args && c.args.activity ? '(' + String(c.args.activity).slice(0, 40) + ')' : '')).join(', ');
+  if (cmds) bits.push('did ' + cmds);
+  const res = (h.results || []).map(r => r.tool + (r.ok ? ' ok' : ' failed:' + String(r.rejected || '').slice(0, 40)) + (r.result && r.result.adapted ? ' adapted' : '')).join('; ');
+  if (res) bits.push('result ' + res);
+  const present = (sc.presentVisible || []).map(p => p.name || p.id).join('/');
+  if (present) bits.push('present ' + present.slice(0, 80));
+  const evs = (sc.newEvents || []).slice(-5).map(e => e.type + (e.actor ? ':' + e.actor : '') + (e.payload && (e.payload.text || e.payload.fragment) ? ' "' + String(e.payload.text || e.payload.fragment).slice(0, 56) + '"' : '')).join('; ');
+  if (evs) bits.push('events ' + evs.slice(0, 220));
+  if (h.affect_deltas && Object.keys(h.affect_deltas).length) bits.push('affect ' + JSON.stringify(h.affect_deltas));
+  return bits.join(' | ');
+}
 function historyTextFor(state, ch) {
   const hist = state.agentSessions[ch.id] ? state.agentSessions[ch.id].history : (state.agentSessions[ch.id] = { history: [] }).history;
-  return hist.length ? hist.map((h, i) => `PAST TURN ${h.turn}: ${JSON.stringify(h)}`).join('\n') : '(no past turns yet — this is your first turn)';
+  if (!hist.length) return '(no past turns yet — this is your first turn)';
+  const cut = Math.max(0, hist.length - RECENT_TURNS);
+  return hist.map((h, i) => i < cut
+    ? `PAST TURN ${h.turn}: ${JSON.stringify({ archived: true, summary: archiveSummary(h) })}`
+    : `PAST TURN ${h.turn}: ${JSON.stringify(h)}`).join('\n');
 }
 function buildCharacterContext(state, ch, rollPacket, turn, playerOutcomes = []) {
   const obs = buildObservation(state, ch, rollPacket, turn, { playerOutcomes });
@@ -147,7 +172,7 @@ async function callCharacterContext({ state, client, ctx, turn }) {
   }
   if (!commands.length) throw new Error('no valid typed commands in response: ' + JSON.stringify(rejected).slice(0, 180));
   const affect = sanitizeAffect(raw.affect_deltas);
-  return { id: ctx.ch.id, commands, affect_deltas: affect, rejected, observation: ctx.obs };
+  return { id: ctx.ch.id, commands, affect_deltas: affect, rejected, observation: ctx.obs, entry: res && res.entry ? res.entry : null };
 }
 
 // Initial batch: call all contexts in parallel. Successful agents are committed to their personal history immediately;
@@ -161,7 +186,7 @@ async function runCharacterBatch({ state, client, contexts, turn }) {
       const v = r.value;
       const hist = state.agentSessions[ctx.ch.id].history;
       hist.push({ turn, observation: compactForHistory({ ...ctx.obs, turn }), commands: v.commands, affect_deltas: v.affect_deltas, rejected: v.rejected });
-      successes.push({ id: ctx.ch.id, commands: v.commands, affect_deltas: v.affect_deltas, rejected: v.rejected, failed: false, error: null });
+      successes.push({ id: ctx.ch.id, commands: v.commands, affect_deltas: v.affect_deltas, rejected: v.rejected, failed: false, error: null, entry: v.entry || null });
     } else {
       const msg = r.reason && r.reason.message ? r.reason.message : String(r.reason);
       failures.push({ id: ctx.ch.id, observation: ctx.obs, error: str(msg, 240) });
@@ -179,4 +204,4 @@ async function runCharacterAgents({ state, rollPacket, turn, client, playerOutco
   return batch.successes;
 }
 
-module.exports = { runCharacterAgents, runCharacterBatch, buildCharacterContext, buildContextFromObservation, callCharacterContext, buildObservation, eventVisibleTo, sanitizeAffect, SYSTEM_CHARACTER, compactForHistory };
+module.exports = { runCharacterAgents, runCharacterBatch, buildCharacterContext, buildContextFromObservation, callCharacterContext, buildObservation, eventVisibleTo, sanitizeAffect, SYSTEM_CHARACTER, compactForHistory, historyTextFor, archiveSummary };

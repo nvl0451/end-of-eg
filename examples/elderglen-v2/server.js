@@ -328,9 +328,26 @@ function createApp({ client = undefined } = {}) {
           activeScene: state.scene && state.scene.activeScene || null, sceneCheckpoint: !!(state.scene && state.scene.checkpoint),
           mind: { calls: ms.calls || 0, actors: ms.actors || {}, lastTurns: (ms.lastTurns || []).slice(-12) },
           live: { commits: state.live && state.live.liveLog ? state.live.liveLog.length : 0, log: (state.live && state.live.liveLog || []).slice(-10), commitsThisTurn: state.live && state.live.commitsThisTurn || 0 },
+          usage: state.meta && state.meta.usage || { calls: 0, promptTokens: 0, completionTokens: 0, totalTokens: 0, cachedTokens: 0, estimateUSD: 0, latencyMs: 0, byKind: {} },
           digest: state.sceneDigest || buildSceneDigest(state, {}),
           budgets: { maxConcurrent: 2, minIntervalMs: 2500, callsPerMin: 20, thinkIntervalMs: [4000, 6500] }
         });
+      }
+      if (req.method === 'GET' && p === '/api/metrics') {
+        // observability: LLM usage/cost, mind calls and live-commit activity (per session or aggregated over loaded sessions)
+        const sid = url.searchParams.get('sessionId');
+        const empty = { calls: 0, promptTokens: 0, completionTokens: 0, totalTokens: 0, cachedTokens: 0, estimateUSD: 0, latencyMs: 0, byKind: {} };
+        if (sid) {
+          const state = load(String(sid)); if (!state) return sendJson(res, 404, { ok: false, error: 'session not found' });
+          return sendJson(res, 200, { ok: true, sessionId: sid, turn: state.meta.turn, usage: state.meta.usage || empty, mind: state.mindState || { calls: 0, actors: {} }, live: { commits: state.live && state.live.liveLog ? state.live.liveLog.length : 0 }, timing: state.meta.lastTiming || null });
+        }
+        const agg = JSON.parse(JSON.stringify(empty)); const rows = [];
+        for (const state of sessions.values()) {
+          const u = state.meta.usage || empty;
+          agg.calls += u.calls || 0; for (const k of ['promptTokens', 'completionTokens', 'totalTokens', 'cachedTokens', 'latencyMs', 'estimateUSD']) agg[k] = Math.round((agg[k] + (u[k] || 0)) * 1e6) / 1e6;
+          rows.push({ sessionId: state.meta.sessionId, turn: state.meta.turn, usage: u, mind: state.mindState ? state.mindState.calls : 0 });
+        }
+        return sendJson(res, 200, { ok: true, sessions: rows.length, usage: agg, mind: { ...mindStats }, perSession: rows.slice(-12) });
       }
       if (req.method === 'POST' && p === '/api/resume') {
         const body = await readBody(req); const state = load(String(body.sessionId || ''));
