@@ -103,7 +103,7 @@
     if (run.verdict) return { ok: false };
     if (run.items[item]) return { ok: true, already: true };
     if (item === 'forest_herb' || item === 'rowan_twig') {
-      if (!isAccessible(run, 'forest', 'day')) { setTime(run, 'day'); }
+      if (!isAccessible(run, 'forest', run.time)) { setTime(run, 'day'); }
       run.items[item] = true; spend(run, TIME_COST.acquire); note(run, 'acquire', { item }); return { ok: true };
     }
     if (item === 'spy_cloak') {
@@ -123,10 +123,13 @@
   }
 
   // ---------------------------------------------------------------- clues: searching, omen
-  function searchLocation(run, loc) {
+  function searchLocation(run, loc, opts) {
     if (run.verdict) return { found: [] };
     const cs = run.case, found = [];
-    const eligible = cs.clues.filter(c => !run.cluesFound.includes(c.id) && c.location === loc && isAccessible(run, c.space, run.time));
+    // opts.space (optional, used by the playable UI): only search the space the player is actually standing in,
+    // so a locked interior's clues are not found from outside, and an open interior only yields its clues inside.
+    const spaceFilter = opts && opts.space ? opts.space : null;
+    const eligible = cs.clues.filter(c => !run.cluesFound.includes(c.id) && c.location === loc && isAccessible(run, c.space, run.time) && (!spaceFilter || c.space === spaceFilter));
     if (!eligible.length) { spend(run, 1); return { found: [], empty: true }; }
     const roll = d100(rng(run, 'search', loc));
     const success = roll <= Math.round(DIFF.standard * 100);
@@ -136,10 +139,11 @@
     for (const id of found) checkBreaking(run, null, id);
     return { found, roll, success };
   }
-  function readOmen(run) {
+  function readOmen(run, opts) {
     if (run.verdict) return { ok: false };
     const oc = run.case.omenClue; if (!oc || !run.case.magic.active) return { ok: false, why: 'no_omen' };
     if (run.omenFound) return { ok: true, already: true };
+    if (opts && ((opts.loc && oc.location !== opts.loc) || (opts.space && oc.space !== opts.space))) return { ok: false, why: 'other_place' };
     if (!isAccessible(run, oc.space, run.time)) return { ok: false, why: 'blocked' };
     const lore = (run.trust.elyra || 0) >= 0.25 || !!run.gatesOpen.forest && run.gatesOpen.forest === 'forest_bond' || run.omenReader;
     if (!lore) return { ok: false, why: 'no_lore' };
@@ -430,7 +434,7 @@
     };
   }
 
-  const api = { createRun, playRun, playMatrix, playtestReport, runSummary, STRATEGIES, isAccessible, tryGate, searchLocation, readOmen, ask, present, accuse, socialize, doFavor, pay, threaten, acquire, reportToCaptain, setTime, suspect, checkBreaking, BASE_CLUES };
+  const api = { createRun, playRun, playMatrix, playtestReport, runSummary, STRATEGIES, isAccessible, gateMethodAvailable, tryGate, searchLocation, readOmen, ask, present, accuse, socialize, doFavor, pay, threaten, acquire, reportToCaptain, setTime, suspect, checkBreaking, finish, baseFound, BASE_CLUES };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.EGStoryRuntime = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

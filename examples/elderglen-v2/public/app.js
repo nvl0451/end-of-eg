@@ -1154,6 +1154,49 @@ function uiFrame() {
 }
 
 /* ---------- init & event wiring ---------- */
+/* ---------- story mode entry: playable generated cases (EGStoryCore + EGStoryRuntime + EGStoryPlay + EGStoryUI) ---------- */
+let storyLoadPromise = null;
+function loadStoryScripts() {
+  if (window.EGStoryUI) return Promise.resolve();
+  if (storyLoadPromise) return storyLoadPromise;
+  const srcs = ['/scene/story-core.js', '/scene/story-runtime.js', '/scene/story-play.js', '/scene/story-ui.js'];
+  storyLoadPromise = srcs.reduce((p, src) => p.then(() => new Promise((res, rej) => {
+    const s = document.createElement('script'); s.src = src; s.async = false;
+    s.onload = () => res();
+    s.onerror = () => { storyLoadPromise = null; rej(new Error('Could not load ' + src)); };
+    document.head.appendChild(s);
+  })), Promise.resolve());
+  return storyLoadPromise;
+}
+async function startStoryMode(seed) {
+  const st = $('start-status'), err = $('start-error');
+  try {
+    if (err) err.classList.add('hidden');
+    if (st) { st.classList.remove('hidden'); st.textContent = 'Unrolling a fresh case file…'; }
+    await loadStoryScripts();
+    if (st) st.classList.add('hidden');
+    window.EGStoryUI.start({ seed: Number(seed) || Number(($('f-seed') && $('f-seed').value) || 0) || 41001 });
+  } catch (e) {
+    if (st) st.classList.add('hidden');
+    if (err) { err.textContent = e.message; err.classList.remove('hidden'); }
+  }
+}
+function initStoryEntry() {
+  const actions = document.querySelector('#start-form .start-actions');
+  if (!actions || $('story-entry')) return;
+  const box = document.createElement('div'); box.id = 'story-entry';
+  box.innerHTML = '<button type="button" id="story-start-btn" class="rbtn">STORY MODE · GENERATED CASE</button><small>Playable case constellation: travel, gates, searches, witnesses, omens and endings — runs offline in the browser, no LLM needed.</small>';
+  actions.insertAdjacentElement('afterend', box);
+  $('story-start-btn').addEventListener('click', () => { sfx('confirm'); startStoryMode(); });
+  try {
+    const q = new URLSearchParams(location.search);
+    const v = q.get('story');
+    if (v != null && (v === '' || v === '1' || /^\d+$/.test(v))) {
+      const sd = /^\d+$/.test(v) ? Number(v) : undefined;
+      setTimeout(() => startStoryMode(sd), 80);
+    }
+  } catch (e) { /* ignore */ }
+}
 function initUi() {
   injectIcons();
   const bind = (id, ev, fn) => { const el = $(id); if (el) el.addEventListener(ev, fn); };
@@ -1213,6 +1256,7 @@ function initUi() {
   window.addEventListener('resize', () => { UI.speech.obsAt = 0; UI.speech.measureDirty = true; UI.tip.key = ''; UI.tip.left = null; UI.tip.top = null; });
   window.addEventListener('scroll', () => { UI.speech.obsAt = 0; }, true);
   bindPointer();
+  initStoryEntry();
   requestAnimationFrame(uiFrame);
   (async () => {
     try { const h = await api('/api/health'); if (!h.hasLLM) { $('start-status').classList.remove('hidden'); $('start-status').textContent = 'No OpenCode API key detected — character agents and Director have no fallback until a key is configured.'; } } catch (e) { /* ignore */ }
