@@ -261,12 +261,34 @@
     const L = (p, r, s, sh) => S.lights.push({ p, r, s, sh: !!sh });
     const hs = (i, j, k) => { const v = Math.sin(i * 127.1 + j * 311.7 + (k || 0) * 74.7) * 43758.5453; return v - Math.floor(v); };
     // RS = authored splat density factor; opts.spacing coarsens everything for phone / low detail (1.55 → ~2.4x fewer splats).
-    const RS = 0.5, SP = opts.spacing != null ? +opts.spacing : 1, RF = RS * SP;
+    // RF is mutable: cast sculpting temporarily restores the authored density (DS) so people stay crisp.
+    const RS = 0.5, SP = opts.spacing != null ? +opts.spacing : 1; let RF = RS * SP;
     const box = (x, yBase, z, w, hgt, d, mat, res, tag) => S.box([x, yBase + hgt / 2, z], [w / 2, hgt / 2, d / 2], mat, { res: (res || 0.14) * RF, ...(tag ? { tag } : {}) });
     const ball = (x, y, z, rx, ry, rz, mat, res, tag) => S.ball([x, y, z], [rx, ry, rz], mat, { res: (res || 0.12) * RF, ...(tag ? { tag } : {}) });
     const tube = (a, b, r1, r2, mat, res, tag) => S.tube([a, b], r1, r2, mat, { res: (res || 0.12) * RF, ...(tag ? { tag } : {}) });
     BUILD[def.id]({ S, B, V, L, box, ball, tube, hs });
+    // cast (optional, same pattern as tavern.js): Mira & Bram as imported ink meshes, the rest as splat puppets
+    const ALL = (G && G.ALL_IDS) || [];
+    const actorList = Array.isArray(opts.actors) ? opts.actors.map(a => (a && a.id) ? a : { id: a, mood: 'calm' }) : [];
+    const wanted = new Set(actorList.map(a => a.id));
+    let inkTags = null, inkActors = null;
+    if (wanted.size && ALL.length) {
+      const DS = (root.EGGraphics && typeof root.EGGraphics.detailScale === 'function') ? root.EGGraphics.detailScale() : 1;
+      const prevRF = RF; RF = DS;
+      inkTags = {}; inkActors = {};
+      for (const id of ['mira', 'bram']) {
+        if (!wanted.has(id)) continue;
+        const r = G.restFor(id);
+        const tk = G.sculptInkMark ? G.sculptInkMark(S, B, id, r, {}) : null;
+        if (tk) Object.assign(inkTags, tk);
+        const actor = G.makeInkActor ? G.makeInkActor(KIT, id) : null;
+        if (actor) inkActors[id] = actor; else G.sculptPerson(S, B, id, G.lookOf(id), r[0], r[1], r[2]);
+      }
+      for (const id of ALL) { if (id === 'mira' || id === 'bram' || !wanted.has(id)) continue; const r = G.restFor(id); G.sculptPerson(S, B, id, G.lookOf(id), r[0], r[1], r[2]); }
+      RF = prevRF;
+    }
     const tags = KIT.deform.tags(S);
+    if (inkTags) Object.assign(tags, inkTags);
     S.bake();
     const W = B.finish({ cam: Object.assign({ sway: 0 }, def.cam), detail: HK, radius: def.radius || 9, dither: 0.32, look: { pixel: true } });
     W.spaceId = def.spaceId; W.kernelLoc = def.kernelLoc; W.spaceName = def.name;
@@ -277,6 +299,19 @@
     W.stageFx = { hearth: def.fire ? 1 : 0, lamps: 1, candles: 1, chandelier: 0, moon: 1 };
     W.getHotspots = () => (def.hotspots || []).map(o => Object.assign({ kind: 'object' }, o));
     W.livingScene = null; W.livingParts = {}; W.paintedFaces = null; W.atlas = null; W.palOriginal = null;
+    if (wanted.size && G && G.attachCast) {
+      // simple per-space choreography: k-th present actor stands on the k-th spot (idle); the stage re-directs actors each turn
+      const spots = def.spots || [[0, 1.3, 180], [-1.5, 1.1, 20], [1.5, 1.1, -20], [0, 2.1, 0]];
+      const placed = {};
+      const choreo = (state, id) => {
+        let k = placed[id];
+        if (k === undefined) { let n = 0; for (const o of state.order) { if (o === id) break; n++; } k = placed[id] = n % spots.length; }
+        const sp = spots[k]; return { x: sp[0], z: sp[1], yaw: sp[2] || 0, mode: 'idle' };
+      };
+      const objects = (def.hotspots || []).map(o => ({ id: o.id, label: o.label, sub: o.sub || '', prompt: o.prompt || o.label, x: o.x, y: o.y, z: o.z }));
+      const castOpts = Object.assign({}, opts, { actors: actorList });
+      G.attachCast(W, KIT, tags, { playerSpot: W.playerSpot, choreo, objects, rigs: G.INK_RIGS, inkActors }, castOpts);
+    }
     W._tags = tags; W._space = true;
     return W;
   }

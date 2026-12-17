@@ -569,11 +569,11 @@ async function ensureWorld() {
 // the herbalist hut live in the branch worktree and can be mapped here later without changing the registry shape.
 const STAGE_LOCS = {
   tavern: { space: 'tavern_in', builder: 'tavern', label: 'The Gilded Ram' },
-  village_square: { space: 'square', builder: 'square', label: 'Village square', spacing: 4.4 },
-  stables: { space: 'stables_in', builder: 'stables', label: 'The stables' },
-  forest: { space: 'forest', builder: 'forest', label: 'The forest' },
-  herbalist_shack: { space: 'hut_in', builder: 'hut_in', label: 'The herbalist\'s hut' },
-  lord_castle: { space: 'castle_in', builder: 'castle_in', label: 'The keep' }
+  village_square: { space: 'square', builder: 'square', label: 'Village square', spacing: 4.4, cast: ['mira', 'bram', 'igan', 'elyra', 'guard_adder', 'spy_red', 'lord_harmon', 'lady_harmon'] },
+  stables: { space: 'stables_in', builder: 'stables', label: 'The stables', cast: ['igan', 'mira', 'bram', 'elyra', 'hand_haystack', 'guard_adder'] },
+  forest: { space: 'forest', builder: 'forest', label: 'The forest', cast: ['elyra', 'igan', 'mira', 'bram', 'guard_adder', 'spy_red'] },
+  herbalist_shack: { space: 'hut_in', builder: 'hut_in', label: 'The herbalist\'s hut', cast: ['elyra', 'igan', 'mira', 'bram', 'guard_adder'] },
+  lord_castle: { space: 'castle_in', builder: 'castle_in', label: 'The keep', cast: ['lord_harmon', 'lady_harmon', 'guard_cobra', 'guard_viper', 'guard_mamba', 'spy_red', 'elyra', 'mira'] }
 };
 const spaceCache = {};      // kernel location -> { scene, world }
 const spaceScenes = {};     // builder name -> scene object
@@ -596,7 +596,7 @@ function makeSpaceWorld(loc) {
     scene = def.builder === 'square' ? window.EGMakeSquare(kit, window.EGCast) : window.EGMakeSpace(def.builder, kit, window.EGCast);
     spaceScenes[def.builder] = scene;
   }
-  const wopts = { actors: [] };
+  const wopts = { actors: (def.cast || []).map(id => ({ id, mood: 'calm' })) };
   if (def.spacing != null) wopts.spacing = MOBILE ? def.spacing + 2.4 : def.spacing;      // square (legacy sphere scene)
   else if (def.builder !== 'square' && MOBILE) wopts.spacing = 1.55;                        // spaces.js: coarser on phones
   const world = scene.build(scene.seed || 7, wopts);
@@ -639,14 +639,22 @@ function applyLocationWorld(loc) {
   S.world = c.world; S.spaceScene = c.scene; S.spaceLoc = loc; S.worldCount = c.world.count || 0;
   return true;
 }
+// S2: in non-tavern spaces the stage shows the characters that the kernel says are physically in this location.
+function refreshSpaceActors(loc) {
+  const w = S.world; if (!w || !w.direct) return;
+  const chars = (S.game.view && S.game.view.characters) || [];
+  const actors = [];
+  for (const c of chars) { if (c && c.status === 'alive' && c.location === loc && !c.hidden) actors.push({ id: c.id, mood: 'calm' }); }
+  S.game.actors = actors;
+  if (w.clearActorOverrides) w.clearActorOverrides();
+  w.direct(actors);
+}
 function setupSpaceGameScene(loc, resetCamera) {
   const w = S.world; if (!w) return;
-  if (w.clearActorOverrides) w.clearActorOverrides();
-  if (w.direct) w.direct([]);
-  S.game.actors = [];
+  refreshSpaceActors(loc);
   if (resetCamera) setCameraHome(gameHomeCam());
 }
-async function showLocationDebug(loc) {
+async function showLocationDebug(loc, castIds) {
   if (S.lab.active) return false;
   if (!S.inited) createDom();
   const wrap0 = $('stage-wrap'); if (wrap0) wrap0.classList.add('tavern-live');
@@ -662,6 +670,8 @@ async function showLocationDebug(loc) {
   try { await ensureLocationWorld(loc); } catch (e) { sceneStartedError(e); return false; }
   S.previewLoc = loc; S.game.shown = false; S.game.tavern = false; S.game.loc = loc;
   applyLocationWorld(loc); S.ready = true; hideLoading(); revealCanvas();
+  const w = S.world;
+  if (w && w.direct) { const ids = Array.isArray(castIds) ? castIds : (STAGE_LOCS[loc].cast || []).slice(0, 4); w.direct(ids.map(id => ({ id, mood: 'calm' }))); }
   setCameraHome(gameHomeCam()); ensureLoopIfNeeded();
   return true;
 }
@@ -2336,7 +2346,7 @@ window.EGTavernStage = {
   isTavernActive: () => !S.lab.active && !!(S.game.active && S.game.shown),
   space: () => (S.world && S.world.spaceId) || null,
   locations: () => Object.keys(STAGE_LOCS).map(k => ({ loc: k, space: STAGE_LOCS[k].space, builder: STAGE_LOCS[k].builder, label: STAGE_LOCS[k].label, cached: k === 'tavern' ? !!S.mainWorld : !!spaceCache[k] })),
-  showLocation: loc => showLocationDebug(loc),
+  showLocation: (loc, castIds) => showLocationDebug(loc, castIds),
   applyCue: c => applyCue(c),
   debug: () => ({
     ready: S.ready, running: S.running, lab: { ...S.lab }, game: { active: S.game.active, tavern: S.game.tavern, loc: S.game.loc, shown: S.game.shown, actors: S.game.actors }, worldCount: S.worldCount,

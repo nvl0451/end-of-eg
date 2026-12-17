@@ -28,15 +28,16 @@
       // ~24 s build; scaling every sculpt res by SPACING (like tavern.js does for mobile/detail) brings it to a few
       // seconds and keeps 60 fps. Override with scene.build(seed, { spacing: 1 }) for the legacy density.
       const SPACING = opts.spacing != null ? +opts.spacing : 3.6;
-      if (SPACING !== 1) for (const [fn, oi] of [['box', 3], ['ball', 3], ['lathe', 4], ['tube', 4], ['torus', 4]]) {
+      let spacingOn = SPACING !== 1;   // disabled while the cast is sculpted so actors keep their authored density
+      if (spacingOn) for (const [fn, oi] of [['box', 3], ['ball', 3], ['lathe', 4], ['tube', 4], ['torus', 4]]) {
         const orig = S[fn].bind(S);
-        S[fn] = (...a) => { const o = a[oi] ? { ...a[oi] } : {}; o.res = (o.res !== undefined ? o.res : (S.res || 0.09)) * SPACING; a[oi] = o; return orig(...a); };
+        S[fn] = (...a) => { const o = a[oi] ? { ...a[oi] } : {}; o.res = (o.res !== undefined ? o.res : (S.res || 0.09)) * (spacingOn ? SPACING : 1); a[oi] = o; return orig(...a); };
       }
       // high-level sculpt builders take an options object: S.pine({at,h,w,tiers,mat,trunk,seed,res}), S.canopy({...res}), S.barrel, S.crate, S.facet
-      if (SPACING !== 1) for (const fn of ['pine', 'canopy', 'barrel', 'crate', 'facet']) {
+      if (spacingOn) for (const fn of ['pine', 'canopy', 'barrel', 'crate', 'facet']) {
         if (typeof S[fn] !== 'function') continue;
         const orig = S[fn].bind(S);
-        S[fn] = (...a) => { if (a[0] && typeof a[0] === 'object') { const o = { ...a[0] }; o.res = (o.res !== undefined ? o.res : 0.09) * SPACING; a[0] = o; } return orig(...a); };
+        S[fn] = (...a) => { if (a[0] && typeof a[0] === 'object') { const o = { ...a[0] }; o.res = (o.res !== undefined ? o.res : 0.09) * (spacingOn ? SPACING : 1); a[0] = o; } return orig(...a); };
       }
       S.sun = V.norm([0.25, 0.8, 0.5]); S.sunK = 0.07; S.amb = 0.095; S.sky = 0.065; S.aoK = 0.26;
 
@@ -646,6 +647,7 @@
       const wanted = new Set(Array.isArray(opts.actors) ? opts.actors.map(a => a && a.id) : []);
       let inkTags = null, inkActors = null;
       if (withCast) {
+        spacingOn = false;
         inkTags = {}; inkActors = {};
         for (const id of ['mira', 'bram']) {
           if (!wanted.has(id)) continue;
@@ -656,10 +658,12 @@
           if (actor) inkActors[id] = actor; else G.sculptPerson(S, B, id, lookOf(id), r[0], r[1], r[2]);
         }
         for (const id of ALL_IDS) { if (id === 'mira' || id === 'bram' || !wanted.has(id)) continue; const r = G.restFor(id); G.sculptPerson(S, B, id, lookOf(id), r[0], r[1], r[2]); }
+        spacingOn = true;
       }
-      S.bake();
+      // v2: wrap S.emit BEFORE baking so every tagged part (and the ink actors' part tags) is recorded
       const tags = K.deform.tags(S);
       if (inkTags) Object.assign(tags, inkTags);
+      S.bake();
       const W = B.finish({
         cam: { target: [-0.2, 2.7, -2.6], dist: 14.8, yaw: 0.05, pitch: 0.165, sway: 0, fov: 50 * DEG },
         detail: HK, radius: 18, dither: 0.32,
