@@ -2189,7 +2189,7 @@
           }
           // 2) Action selection + snapshot crossfade. Every action starts at local time 0 and the mixer eases
           //    from the previous visible pose, so actions connect smoothly without pops (including walk start/stop).
-          const desired = walking ? 'walk' : (mode || 'idle');
+          const desired = walking ? (ch.gait || 'walk') : (mode || 'idle');
           if (st.action === null) { st.action = desired; st.lt = 0; }
           else if (desired !== st.action) {
             for (const c of POSE_KEYS) st.from[c] = st.cur[c] === undefined ? REST_POSE[c] : st.cur[c];
@@ -2210,7 +2210,7 @@
           const res = targetDef.fn(st.lt, ph, info, ctx) || EMPTY_OBJECT;
           for (const c of POSE_KEYS) { const v = res[c]; if (v !== undefined) st.target[c] = +v; }
           st.target.mark = res.mark === true;
-          st.props = res.props !== undefined ? res.props : (targetDef.props || null);
+          st.props = ch.props !== undefined ? ch.props : (res.props !== undefined ? res.props : (targetDef.props || null));
           // 3) Blend target action against the snapshot taken when the action changed.
           let w = 1;
           if (st.blend > 0) {

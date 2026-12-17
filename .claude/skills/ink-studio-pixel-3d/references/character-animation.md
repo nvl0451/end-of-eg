@@ -1281,3 +1281,70 @@ Playtest found three real bugs; root cause and fixes:
   (buttons, venue switch with moved tables `parts:["tableA","tableB"]`, reset, game FIRE + speech + hotspots 0)
   no console errors. Debug tip: `EGTavernStage.world().livingParts` lists actual splat counts for each burnable part;
   if a part count is 0 the tag never reached `S.emit`.
+
+### 6d. Living tavern life pass (purposeful routine, guests, service loop, music & bubbles)
+
+Playtest note: "Living sim" felt like characters just wandering back and forth — they weren't doing anything
+recognisable. Root causes: generic utility picks mixed with many long empty walks, no customers at the tables being
+served, rare/short prop actions, no readable dialogue, and the Lab camera/panel cropped Bram at the bar out of view.
+- **Guest seating**: new anchors `seatA (-2.62, 1.34, yaw 180)` / `seatB (1.55, 2.22, yaw 180)` sit on the front
+  benches facing the table; `DEFAULT_SCENE.seats` maps `igan → seatA (served from tableA_side (-1.25,1.86,-110))`
+  and `elyra → seatB (served from tableB_side (0.55,2.72,112))` — waitress spots are beside the guest so she is never
+  hidden behind them from the camera. Nav: `findPath(sx,sz,tx,tz, allowBlockedEnd)` lets a seat path end inside the
+  bench collider (A* goes to the nearest free cell, final point = exact seat). Guests are placed at their seats by
+  `placeActorsForVenue` on reset (skipping the free-cell snap for seated guests).
+- **Seated actions** (cast.js + scene `actions` in tavern.js): composed from built-in actions via
+  `sitUpper(up, props)` → `sit_talk`, `sit_listen`, `sit_laugh`, `sit_drink [mug]`, `sit_toast [goblet]`,
+  `sit_clap`, `sit_think` (sit root/legs/bob + upper-body/head/arms from talk/listen/laugh/drink/toast/clap/think).
+  **Carrying gait**: new `walk_tray` action (walkPose legs + serve tray arms, gait:true, props:['tray']); cast.js
+  `pose()` now uses `walking ? (ch.gait || 'walk') : mode` and accepts optional `ch.props` override;
+  `sim.choreo` returns `gait` from the current goto step. `CALL` plan steps (`{type:'call', fn}`) run scripted
+  callbacks (dialogue scheduling, guest state, event start/end) between steps.
+- **Guest state machine** (`guestTick`, called for role `guest` even while a plan exists so served drinks/events can
+  interrupt): `order {state:'dry'|'ordering'|'served'|'drinking', drinkAt, coolAt, fed}`; served → `sit_drink`
+  5.4-7.6 s (bark line, `fed++`) → dry; otherwise fidget cycle (`waiting for an order` sit, `chatting at the table`
+  sit_talk + scheduled guestChat line, sit_laugh, sit_toast + "To the Gilded Ram!", sit_think).
+  Special beats (after first drink, when dry & no event): **Elyra plays lute** at `center_stage` (8.8-9.8 s, intro/done
+  lines, sets `sim.event {kind:'music', by, until, id}`), **Igan stirs the cauldron** at `hearth_1` (ladle prop,
+  "Stew's coming along."), **Bram juggles** at his bar spot (`juggle` 5.4-6.5 s, "Watch this!"/"Thank you...");
+  other guests react once per event (`guest:react`: sit_listen/sit_laugh → sit_clap + applause line), staff get
+  scheduled applause lines (`endEventApplause`). Timers: `musicAt` +56-70 s, `tendAt` +46-58 s, `juggleAt` +62-82 s.
+- **Mira's full service loop** (`serve`, utility 2.4+ dominates while a guest seated & dry): walk to the table side
+  → face guest → `talk` 1.7-2.1 s + ask line ("What'll it be, {name}?") → guest replies after 0.8 s ("An ale,
+  please.") → walk to bar front → face bar → 1.1 s talk + "Two ales, Bram." / Bram scheduled reply → `serve` pick
+  up tray 1.3-1.6 s → **walk_tray** to the table side → serve 2.4-3.0 s + "Here you are, {name}." / guest thanks →
+  guest gets `served` with `drinkAt = +1.7 s` → **walk_tray** back to bar → put tray down 0.8 s. Speeds 0.9-0.98.
+  With no guest waiting: `serveRound` (tray bar → table side → bar, "serving the tables"), `tidy` wipe at
+  tableA/B_side, `sweep` at center_stage/center_open, `tendFire` stir at hearth, `polishBar` work at bar front.
+  Bram's `barkeep` loop is now a long bar shift (work 4.6-6.4 s, pour 3.4-4.8 s, work, idle_look/work, bramWork
+  barks) and stays at `bar_back_*`.
+- **Dialogue pipeline**: `sim.scheduleSay(actorOrId, text, delay)` + `sim.scheduledSays` (processed in `update`,
+  emits `say` events at due time if the actor is active & inside); `sim.scheduleSay` exported; `sayText`, `pickLine`,
+  `fillName`, `sayBank`; new barks banks (`miraAsk`, `guestOrder`, `miraBar`, `bramReply`, `miraServe`, `guestThanks`,
+  `guestDrink`, `guestChatA/B`, `bramWork`, `bramShow`, `bramThanks`, `musicIntro/Done`, `applause`, `igFire`,
+  `miraFire`, `miraTidy`, `guestToast`).
+- **Readable activity labels**: every plan sets `agent.activity` (`o.label || intent`) — "serving Elyra",
+  "wiping the right table", "minding the bar", "having a drink", "playing the lute for the room", "stirring the
+  cauldron", "juggling for the room", etc. Exposed in `activeActors()`, `observe()`, `snapshot()`; Lab HUD shows
+  sentence-cased labels + fear%.
+- **Lab speech bubbles** (overlay): in Lab each `say` event pushes/replaces a bubble for that actor (3.0 s TTL,
+  max 4); `drawSimBubbles` projects the actor head (`a.x, 2.02, a.z`) and draws a pixel-cut panel (dark fill, gold
+  border, monospace bold 20 px text, 2-3 wrapped lines, tail toward speaker), clamped to the actually visible
+  logical rect via `labVisibleLogical()` (cover-mapped `glCanvas` rect minus the Lab panel side/bottom overlay —
+  desktop panel covers the right ~370 px; mobile panel sits below), with upward stacking so bubbles don't overlap.
+  Game keeps using the DOM `speechShow` bubbles.
+- **Lab tavern camera** (`venues.tavern.camera`): `target [1.55, 1.1, 0.55], dist 7.6, yaw 0.03, pitch 0.085` —
+  frames hearth, both tables/guests, bar, hutch and Bram in the visible stage area (center mode keeps `LAB_HOME`).
+  Elyra sits at the right (foreground, colourful) table, Igan at the left table (also tends the nearby hearth).
+- **Behaviour sample (70 s, seed 12345)**: guests chat ("Cold night, isn't it?" / "Don't jinx it."); Mira takes
+  Igan's order at the table, takes the tray from the bar, carries it across the room (walk_tray), serves; bar banter
+  "Order up, Bram!" / "Here you go, Mira."; Igan drinks (`sit_drink`), toasts; Elyra orders, drinks, plays lute;
+  Bram juggles, crowd listens/claps/applauds; Igan stirs the stew and returns; second round starts.
+- **Verification**: `node tools/test-living.cjs` 8/8 (routine test now checks activity labels `minding the bar`,
+  `serving ...`, guest life labels, allows guests seated/stepping out of bench cells; fire tests accept any
+  fireFirst/fireOther bark; fight-club cycle window 27 s) — fire + fight club + steering + reflexes all still pass.
+  `node --test test/*.test.js` 46/46; `mobile_interact.mjs` 23/23; `living_ui.mjs` (Lab buttons/venues/reset/game
+  FIRE + hotspots) no console errors. Phone 390×844: 33,636 splats / 640×360 low, 60 fps & 0 long frames in center,
+  living routine, fire ×2, club call, club round. Desktop `probe_deskperf.mjs`: 480/480 frames 60 fps, 0 long
+  frames in Lab center. `living_probe.mjs life|show` screenshots show seated guests, tray-carrying waitress,
+  bubbles above speakers (no clipping/overlap), Bram visible behind the bar, music/juggling beats.

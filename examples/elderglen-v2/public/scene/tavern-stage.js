@@ -148,7 +148,7 @@ const S = {
   ready: false, running: false, raf: 0, lastTs: 0, t: 0, labClock: 0, fps: 0, fpsAcc: 0, fpsN: 0, fpsAt: 0, lastFilter: '', renderCam: null,
   cam: null, home: null, camAnim: null, focusReturnAt: 0, lastVisualFocus: 'wide', sway: 1, drag: null, lastGameSession: null,
   mobile: MOBILE, fxW: RENDER_W, fxH: RENDER_H, lastHud: 0, lastHudText: '', lowFps: 0, adaptStage: 0, readyAt: 0,
-  sim: null, simFireSmoke: 0, lastFireSmoke: 0, fireVisuals: [], paintedOrig: null, paintedK: {}, lastSimHudAt: 0, paintAcc: 0, barkNext: 0, barks: [], burntOut: false, palMix: 0,
+  sim: null, simFireSmoke: 0, lastFireSmoke: 0, fireVisuals: [], paintedOrig: null, paintedK: {}, lastSimHudAt: 0, paintAcc: 0, barkNext: 0, barks: [], bubbles: [], bubbleSeq: 0, burntOut: false, palMix: 0,
   lab: { active: false, actor: 'mira', mode: 'center', venue: 'tavern', current: { mira: 'idle', bram: 'idle' }, timers: { mira: 0, bram: 0 }, rage: { mira: false, bram: false } },
   game: { active: false, tavern: false, view: null, actors: [] },
   fx: FX,
@@ -703,6 +703,7 @@ function resetSceneState(silent, venue) {
   }
   if (S.lastFireSmoke > 0 && FX.T.smoke <= S.lastFireSmoke + 0.03) FX.T.smoke = 0;
   S.simFireSmoke = 0; S.lastFireSmoke = 0; S.barks.length = 0; S.barkNext = 0; S.paintAcc = 0;
+  S.bubbles.length = 0;
   S.burntOut = false;
   applyPaletteBurn(0, true);
   if (S.mainWorld && S.mainWorld.stageFx) S.mainWorld.stageFx.hearth = 1;
@@ -875,7 +876,17 @@ function showBark(ev) {
 }
 function handleSimEvent(ev) {
   if (!ev) return;
-  if (ev.type === 'say') { showBark(ev); return; }
+  if (ev.type === 'say') {
+    if (S.lab.active) {
+      const arr = S.bubbles;
+      for (let i = arr.length - 1; i >= 0; i--) if (arr[i].actor === ev.actor) arr.splice(i, 1);
+      arr.push({ actor: ev.actor, name: ev.name, text: ev.text, until: S.t + 3.0, id: ++S.bubbleSeq });
+      if (arr.length > 4) arr.shift();
+      notify(ev.name + ': ' + ev.text);
+      return;
+    }
+    showBark(ev); return;
+  }
   if (ev.type === 'object.burst') { spawnShards(ev.x, ev.y, ev.z, ev.kind); return; }
   if (ev.type === 'actor.escape') {
     refreshActors();
@@ -961,10 +972,11 @@ function updateSimHud() {
   if (!S.lab.active || S.lab.mode !== 'ambient' || !S.sim) return;
   const cur = $('eg-lab-current'); if (!cur) return;
   const sim = S.sim;
+  const nice = s => { const t = String(s).charAt(0).toUpperCase() + String(s).slice(1); return t; };
   const bits = sim.activeActors().map(a => {
-    const act = a.outside ? 'escaped' : (a.intent || a.mode || 'idle');
+    const act = a.outside ? 'escaped' : (a.activity || a.intent || a.mode || 'idle');
     const fear = a.fear > 0.05 ? ` <span style="color:#e08a5a">fear ${(a.fear * 100) | 0}%</span>` : '';
-    return `<b>${a.name}</b>: ${String(act).replace(/^fight:/, '')}${fear}`;
+    return `<b>${a.name}</b>: ${nice(String(act).replace(/^fight:/, ''))}${fear}`;
   });
   let nf = 0; for (const o of sim.objectList) if (o.state !== 'intact') nf++;
   const active = sim.fire.active || sim.pending.length > 0;
@@ -1074,6 +1086,72 @@ function pixelFlame(ctx, cx, baseY, w, h, t, seed) {
       ctx.fillStyle = cols[Math.min(5, Math.max(0, lvl))];
       ctx.fillRect(Math.round((bx + sway) / S) * S - wpx / 2, Math.round((baseY - (k + 1) * (hh / steps)) / S) * S, wpx, hpx);
     }
+  }
+}
+function labVisibleLogical() {
+  // Logical 1280x720 rect actually visible in the Lab stage (cover-mapped canvas minus the Lab panel overlay).
+  const el = S.glCanvas || S.fxCanvas; if (!el || !el.getBoundingClientRect) return { x0: 0, x1: RENDER_W, y0: 0, y1: RENDER_H };
+  const r = el.getBoundingClientRect();
+  if (!(r.width > 10 && r.height > 10)) return { x0: 0, x1: RENDER_W, y0: 0, y1: RENDER_H };
+  let vx0 = r.left, vx1 = r.right, vy0 = r.top, vy1 = r.bottom;
+  const panel = S.labEl && S.labEl.querySelector('.eg-lab-panel');
+  const pr = panel && panel.getBoundingClientRect();
+  if (pr && pr.width > 10 && pr.height > 10) {
+    if (pr.left > r.left + r.width * 0.5) vx1 = Math.min(vx1, pr.left);
+    else if (pr.top > r.top + r.height * 0.3) vy1 = Math.min(vy1, pr.top);
+  }
+  const sc = Math.max(r.width / RENDER_W, r.height / RENDER_H);
+  const ox = r.left + (r.width - RENDER_W * sc) / 2, oy = r.top + (r.height - RENDER_H * sc) / 2;
+  return {
+    x0: clamp((vx0 - ox) / sc, 0, RENDER_W), x1: clamp((vx1 - ox) / sc, 0, RENDER_W),
+    y0: clamp((vy0 - oy) / sc, 0, RENDER_H), y1: clamp((vy1 - oy) / sc, 0, RENDER_H)
+  };
+}
+function drawSimBubbles(ctx) {
+  const sim = S.sim; if (!sim || !S.bubbles.length) return;
+  const vb = labVisibleLogical();
+  const bx0 = vb.x0, bx1 = vb.x1, by0 = vb.y0, by1 = vb.y1;
+  const placed = [];
+  ctx.font = 'bold 20px ui-monospace, Consolas, monospace';
+  for (const b of S.bubbles) {
+    const a = sim.actors.get(b.actor); if (!a || a.outside) continue;
+    const p = projectWorld(a.x, 2.02, a.z); if (!p) continue;
+    if (!b.lines) {
+      const words = String(b.text || '').split(/\s+/).filter(Boolean);
+      const lines = []; let cur = '';
+      for (const w of words) {
+        const nx = cur ? cur + ' ' + w : w;
+        if (ctx.measureText(nx).width > 236 && cur) { lines.push(cur); cur = w; } else cur = nx;
+        if (lines.length >= 2 && cur) break;
+      }
+      if (cur && lines.length < 3) lines.push(cur);
+      b.lines = lines;
+      let wmax = 0; for (const l of lines) wmax = Math.max(wmax, ctx.measureText(l).width);
+      b.w = Math.min(268, wmax + 22); b.h = lines.length * 24 + 14;
+    }
+    const x = clamp(p.x - b.w / 2, bx0 + 8, bx1 - b.w - 8);
+    let y = clamp(p.y - b.h - 26, by0 + 10, by1 - b.h - 16);
+    // stack upward if it would overlap an earlier bubble
+    for (let guard = 0; guard < 4; guard++) {
+      const hit = placed.find(r => x < r.x + r.w + 6 && x + b.w + 6 > r.x && y < r.y + r.h + 12 && y + b.h + 12 > r.y);
+      if (!hit) break;
+      if (y - hit.y > by0 + 10) { y = hit.y - b.h - 12; break; }
+      y = Math.min(by1 - b.h - 12, hit.y + hit.h + 12);
+    }
+    y = clamp(y, by0 + 8, by1 - b.h - 14);
+    placed.push({ x, y, w: b.w, h: b.h });
+    ctx.save();
+    ctx.font = 'bold 20px ui-monospace, Consolas, monospace'; ctx.textBaseline = 'top';
+    // pixel-cut panel with a tail pointing at the speaker
+    ctx.fillStyle = 'rgba(10,8,7,0.92)'; ctx.fillRect(x + 4, y, b.w - 8, b.h); ctx.fillRect(x, y + 4, b.w, b.h - 8);
+    ctx.strokeStyle = 'rgba(214,164,92,0.92)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(x + 4, y + 1); ctx.lineTo(x + b.w - 4, y + 1); ctx.moveTo(x + b.w - 1, y + 4); ctx.lineTo(x + b.w - 1, y + b.h - 4); ctx.moveTo(x + b.w - 4, y + b.h - 1); ctx.lineTo(x + 4, y + b.h - 1); ctx.moveTo(x + 1, y + b.h - 4); ctx.lineTo(x + 1, y + 4); ctx.stroke();
+    const tx = clamp(p.x, x + 14, x + b.w - 14);
+    ctx.fillStyle = 'rgba(10,8,7,0.92)'; ctx.beginPath(); ctx.moveTo(tx - 6, y + b.h - 1); ctx.lineTo(tx + 6, y + b.h - 1); ctx.lineTo(tx, y + b.h + 9); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(214,164,92,0.92)'; ctx.beginPath(); ctx.moveTo(tx - 6, y + b.h - 1); ctx.lineTo(tx, y + b.h + 9); ctx.lineTo(tx + 6, y + b.h - 1); ctx.stroke();
+    ctx.fillStyle = '#ffe8c2';
+    b.lines.forEach((l, i) => ctx.fillText(l, x + 11, y + 8 + i * 24));
+    ctx.restore();
   }
 }
 function drawSimWorldFx(ctx, t) {
@@ -1804,6 +1882,12 @@ function renderFxOverlay(dt, renderCam) {
     const vgrd = ctx.createRadialGradient(RENDER_W / 2, RENDER_H / 2, RENDER_H * 0.3, RENDER_W / 2, RENDER_H / 2, RENDER_W * 0.68);
     vgrd.addColorStop(0, `rgba(${vc},0)`); vgrd.addColorStop(0.62, `rgba(${vc},${(vg * 0.35).toFixed(3)})`); vgrd.addColorStop(1, `rgba(${vc},${vg.toFixed(3)})`);
     ctx.fillStyle = vgrd; ctx.fillRect(0, 0, RENDER_W, RENDER_H);
+  }
+
+  // ---- living-sim speech bubbles (Lab: world-projected pixel speech above the speaker)
+  if (S.lab.active && S.bubbles.length) {
+    for (let i = S.bubbles.length - 1; i >= 0; i--) if (S.t > S.bubbles[i].until) S.bubbles.splice(i, 1);
+    drawSimBubbles(ctx);
   }
 
   // ---- flash (lightning, impacts, fire)

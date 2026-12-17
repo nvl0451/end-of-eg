@@ -831,8 +831,35 @@
           const v = VISITORS[slot];
           return { x: v[0], z: v[1], yaw: v[2], mode: 'idle' };
         };
+        // Seated life + carrying gait for the living simulation (composed from the built-in actions).
+        const baseAct = G.DEFAULT_ACTIONS;
+        const sitUpper = (up, props, blend) => ({
+          group: 'Seated', label: 'Seated · ' + up, blend: blend || 0.34, loop: true, props: props || null,
+          fn: (t, ph, info, ctx) => {
+            const sit = baseAct.sit.fn(t, ph, info, ctx), u = baseAct[up].fn(t, ph, info, ctx);
+            return Object.assign({}, u, {
+              bob: sit.bob + (u.bob || 0) * 0.3, lean: 2 + (u.lean || 0) * 0.45, roll: sit.roll, twist: (u.twist || 0) * 0.5,
+              legL: sit.legL, legR: sit.legR, kneeL: sit.kneeL, kneeR: sit.kneeR, legLz: sit.legLz, legRz: sit.legRz, squash: 0
+            });
+          }
+        });
+        const sceneActions = {
+          walk_tray: {
+            group: 'Movement', label: 'Walk with tray', blend: 0.3, loop: true, gait: true, props: ['tray'],
+            fn: (t, ph, info, ctx) => {
+              const p = G.walkPose(ctx.walkPhase, ctx.spirit), s = Math.sin(ctx.walkPhase), c2 = Math.cos(ctx.walkPhase * 2);
+              return Object.assign({}, p, {
+                lean: (p.lean || 0) - 1, twist: 1.5 * s,
+                armLx: -28.9 + 1.2 * s, armLy: -35.2, armLz: 1.6, elbowL: -20.6 + 1.2 * c2, elbowLy: -14.8, elbowLz: 52, wristLx: 27.8, wristLy: -68.2, wristLz: 36.1,
+                armRx: -24.5 - 1.2 * s, armRy: -30.5, armRz: -14.2, elbowR: -88.1 - 1.2 * c2, elbowRy: 19.1, elbowRz: 0.7, wristRx: 42.1, wristRy: 63.7, wristRz: -49.3
+              });
+            }
+          },
+          sit_talk: sitUpper('talk', null, 0.34), sit_listen: sitUpper('listen', null, 0.34), sit_laugh: sitUpper('laugh', null, 0.32),
+          sit_drink: sitUpper('drink', ['mug'], 0.36), sit_toast: sitUpper('toast', ['goblet'], 0.34), sit_clap: sitUpper('clap', null, 0.3), sit_think: sitUpper('think', null, 0.38)
+        };
         G.attachCast(W, K, tags, {
-          playerSpot: [0.4, 3.0], choreo, objects, rigs: G.INK_RIGS, inkActors,
+          playerSpot: [0.4, 3.0], choreo, objects, rigs: G.INK_RIGS, inkActors, actions: sceneActions,
           extraParts: (() => {
             const ep = {
               flame: { tag: 'flame', pivot: [HX, 0.42, -3.62] },

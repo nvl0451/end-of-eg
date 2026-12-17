@@ -59,6 +59,12 @@
       tableA_back: { x: -2.62, z: -0.78, yaw: 0 },
       tableB_serve: { x: 1.45, z: 0.35, yaw: 8 },
       tableB_front: { x: 1.55, z: 2.78, yaw: 180 },
+      // guest seats (on the front benches, facing the table across it)
+      seatA: { x: -2.62, z: 1.34, yaw: 180 },
+      seatB: { x: 1.55, z: 2.22, yaw: 180 },
+      // waitress spots beside each table (visible beside the seated guest, never hidden behind them)
+      tableA_side: { x: -1.25, z: 1.86, yaw: -110 },
+      tableB_side: { x: 0.55, z: 2.72, yaw: 112 },
       hearth_1: { x: -0.75, z: -2.22, yaw: 180 },
       hearth_2: { x: -0.2, z: -2.24, yaw: 180 },
       hearth_3: { x: -1.35, z: -2.24, yaw: 172 },
@@ -152,7 +158,7 @@
         id: 'tavern', label: 'The Gilded Ram (tavern)',
         roles: { mira: 'server', bram: 'barkeep', igan: 'guest', elyra: 'guest' },
         layout: {}, colliders: null, routine: true,
-        camera: null
+        camera: { target: [1.55, 1.1, 0.55], dist: 7.6, yaw: 0.03, pitch: 0.085 }
       },
       fight_club: {
         id: 'fight_club', label: 'Fight club',
@@ -180,7 +186,32 @@
       fightDown: ['Down! He\'s down!', 'It\'s over!', 'Pay up!'],
       fightWin: ['A fine bout!', 'Next pair up!', 'Drinks on the winner!'],
       talk: ['Quiet night, is it?', 'Another round, please.', 'The stew\'s better than last week.', 'Mind the fire, it spits.', 'Have you heard the news?', 'Cold out there tonight.', 'The Rams won\'t forget that match.'],
-      greet: ['Evenin\'.', 'Mind your step.', 'Welcome to the Gilded Ram.']
+      greet: ['Evenin\'.', 'Mind your step.', 'Welcome to the Gilded Ram.'],
+      // tavern service dialogue (speech bubbles)
+      miraAsk: ['What\'ll it be, {name}?', 'Another ale, {name}?', 'What can I get you, {name}?'],
+      guestOrder: ['An ale, please.', 'Hot stew and an ale, Mira.', 'Something cold, if you please.', 'The usual, Mira.'],
+      miraBar: ['Two ales, Bram.', 'Order up, Bram!', 'Two more for the room.'],
+      bramReply: ['Coming right up.', 'On its way.', 'Here you go, Mira.'],
+      miraServe: ['Here you are, {name}.', 'Mind, it\'s fresh.', 'There we go.'],
+      guestThanks: ['Ah, grand.', 'Thank you, Mira.', 'That\'s the stuff.'],
+      guestDrink: ['Ahh, that\'s better.', 'Good ale.', 'Warms the bones.'],
+      guestChatA: ['Cold night, isn\'t it?', 'The stew smells fine tonight.', 'Bram\'s ale gets better every year.', 'Quiet evening, for once.'],
+      guestChatB: ['Aye, colder than last winter.', 'Another round would settle it.', 'Don\'t jinx it.'],
+      bramWork: ['Tankards never end...', 'Ale\'s flowing tonight.', 'Mind the wet ones.'],
+      bramShow: ['Watch this!', 'Steady hands, now...', 'For my next trick!'],
+      bramThanks: ['Thank you, thank you.', 'No applause, just drink.'],
+      musicIntro: ['A tune for the Gilded Ram!', 'Something for the firelight.'],
+      musicDone: ['That\'s your lot!', 'My fingers need a rest.'],
+      applause: ['Grand playing!', 'Another tune!', 'Bravo!', 'Lovely stuff.'],
+      igFire: ['Stew\'s coming along.', 'Keep the fire fed.', 'Nearly ready, that stew.'],
+      miraFire: ['Smells ready.', 'A stir and it\'s done.'],
+      miraTidy: ['Who left this mess?', 'Sticky table...', 'There. Clean.'],
+      guestToast: ['To the Gilded Ram!', 'Good health!', 'To old friends!']
+    },
+    // guest seating: seat anchor + where the server stands across the table
+    seats: {
+      igan: { seat: 'seatA', serve: 'tableA_side', table: 'A' },
+      elyra: { seat: 'seatB', serve: 'tableB_side', table: 'B' }
     }
   };
 
@@ -296,10 +327,13 @@
       }
       return true;
     }
-    function findPath(sx, sz, tx, tz) {
+    function findPath(sx, sz, tx, tz, allowBlockedEnd) {
       const sIdx = nearestFree(cellOf(sx, sz));
-      const gIdx = nearestFree(cellOf(tx, tz));
-      if (sIdx < 0 || gIdx < 0 || blockedAt(cellOf(tx, tz))) return null;
+      const gCell = cellOf(tx, tz);
+      let gIdx;
+      if (blockedAt(gCell)) { if (!allowBlockedEnd) return null; gIdx = nearestFree(gCell); if (gIdx < 0) return null; }
+      else gIdx = gCell;
+      if (sIdx < 0 || gIdx < 0) return null;
       if (sIdx === gIdx) return [{ x: sx, z: sz }, { x: tx, z: tz }];
       gScore.fill(Infinity); came.fill(-1); state.fill(0); heapN = 0;
       const gi = gIdx % cols, gj = (gIdx - gi) / cols;
@@ -411,6 +445,7 @@
       actors: new Map(), objects: {}, objectList: [], fire: { active: false, startT: 0, level: 0, smoke: 0, burntOut: false },
       soot: { back: 0, left: 0, right: 0, ceil: 0, floor: 0 },
       venueId: 'tavern', events: [], reserved: new Map(), parts: {}, pending: [],
+      scheduledSays: [], event: { kind: null, by: null, until: 0, id: 0 }, musicAt: 0, tendAt: 0, juggleAt: 0,
       match: { phase: 'idle', t: 0, nextAt: 1e9, hp: {}, winner: null, hits: [], round: 1, cheerAt: 0, barkAt: 0 }
     };
 
@@ -463,7 +498,9 @@
         x: 0, z: 0, yaw: 0, mode: 'idle', walking: false, speed: 0,
         needs: { energy: 0.86, warmth: 0.82, thirst: 0.8, social: 0.72, fun: 0.68 },
         workDrive: 0.3, fear: 0, knownFire: false, noticeAt: 0, startle: 0,
-        plan: null, intent: null, lastIntent: '', nextDecision: 0, cd: {}, lockWith: null,
+        plan: null, intent: null, activity: '', gait: null, lastIntent: '', nextDecision: 0, cd: {}, lockWith: null,
+        order: { state: 'dry', drinkAt: 0, coolAt: 0, fed: 0 },
+        seatKey: null, reactedEvent: 0, fidgetAt: 0,
         stepT: 0, lunge: null,
         hp: 100, guardUntil: 0, lastSay: -99, voice: 0
       };
@@ -506,7 +543,8 @@
     function resetActorState(a, keepActive) {
       cancelPlan(a);
       a.lockWith = null; a.outside = false; a.fear = 0; a.knownFire = false; a.noticeAt = 0; a.startle = 0;
-      a.plan = null; a.intent = null; a.lastIntent = ''; a.nextDecision = 0; a.cd = {}; a.lastSay = -99;
+      a.plan = null; a.intent = null; a.activity = ''; a.gait = null; a.lastIntent = ''; a.nextDecision = 0; a.cd = {}; a.lastSay = -99;
+      a.order = { state: 'dry', drinkAt: 0, coolAt: 0, fed: 0 }; a.reactedEvent = 0; a.fidgetAt = 0;
       a.needs = { energy: 0.86, warmth: 0.82, thirst: 0.8, social: 0.72, fun: 0.68 };
       a.workDrive = 0.25 + a.voice * 0.35; a.hp = 100; a.guardUntil = 0;
       a.mode = 'idle'; a.walking = false; a.speed = 0;
@@ -531,6 +569,26 @@
       emit({ type: 'say', actor: a.id, name: a.name, text: String(text), kind: 'bark' });
       a.lastSay = sim.time;
     }
+    function fillName(text, name) { return String(text).replace(/\{name\}/g, name || ''); }
+    function pickLine(key, name, rngFn) {
+      const bank = barks[key]; if (!bank || !bank.length) return '';
+      return fillName(bank[Math.floor((rngFn || rng)() * bank.length) % bank.length], name);
+    }
+    function sayBank(a, key, force) {
+      if (!a || a.outside) return;
+      const bank = barks[key]; if (!bank || !bank.length) return;
+      if (!force && sim.time - a.lastSay < 3.5) return;
+      const text = fillName(bank[Math.floor(rng() * bank.length) % bank.length], a.name);
+      emit({ type: 'say', actor: a.id, name: a.name, text, kind: key });
+      a.lastSay = sim.time;
+    }
+    function scheduleSay(actorOrId, text, delay) {
+      if (!text) return;
+      const id = typeof actorOrId === 'string' ? actorOrId : actorOrId && actorOrId.id;
+      if (!id) return;
+      sim.scheduledSays.push({ id, text: String(text), at: sim.time + (delay || 0) });
+    }
+    sim.scheduleSay = scheduleSay;
 
     // --- reservations of shared anchors
     function anchorFree(key, who) {
@@ -560,19 +618,19 @@
       if (!step) { finishPlan(agent); return; }
       if (step.type === 'goto') {
         let path = step.path || null;
-        if (!step.path) path = nav.findPath(agent.x, agent.z, step.x, step.z);
+        if (!step.path) path = nav.findPath(agent.x, agent.z, step.x, step.z, !!step.allowBlocked);
         if (!path || !path.length) { finishPlan(agent, 'failed'); return; }
-        plan.path = path; plan.pathI = 0;
+        plan.path = path; plan.pathI = 0; agent.gait = step.gait || null;
         agent.mode = 'walk'; agent.walking = true; agent.speed = step.run ? runSpeedOf(agent) : (step.speed || walkSpeedOf(agent));
         if (path.length <= 2 && Math.hypot(agent.x - step.x, agent.z - step.z) < 0.06) { arriveStep(agent); }
       } else if (step.type === 'act' || step.type === 'wait') {
-        agent.mode = step.mode || 'idle'; agent.walking = false; agent.speed = 0;
+        agent.mode = step.mode || 'idle'; agent.walking = false; agent.speed = 0; agent.gait = null;
         if (step.face != null) agent.yaw = step.face;
         else if (step.faceTo) { const t = sim.actors.get(step.faceTo); if (t) agent.yaw = yawTo(agent.x, agent.z, t.x, t.z); }
         plan.dur = step.dur != null ? step.dur : actionDur(step.mode || 'idle');
         if (!(plan.dur > 0)) plan.dur = 1.6;
       } else if (step.type === 'face') {
-        agent.walking = false; agent.speed = 0;
+        agent.walking = false; agent.speed = 0; agent.gait = null;
         if (step.yaw != null) agent.yaw = step.yaw;
         else if (step.actor) { const t = sim.actors.get(step.actor); if (t) agent.yaw = yawTo(agent.x, agent.z, t.x, t.z); }
         else if (step.x != null) agent.yaw = yawTo(agent.x, agent.z, step.x, step.z);
@@ -581,6 +639,9 @@
       } else if (step.type === 'say') {
         sayText(agent, step.text);
         nextStep(agent);
+      } else if (step.type === 'call') {
+        try { if (typeof step.fn === 'function') step.fn(agent, sim, step); } catch (e) { /* keep sim alive */ }
+        if (agent.plan === plan) nextStep(agent);
       } else if (step.type === 'exit') {
         escapeActor(agent, step.via);
       } else {
@@ -604,7 +665,7 @@
       const plan = agent.plan; if (!plan) return;
       const completed = reason !== 'failed';
       agent.plan = null; agent.intent = null;
-      agent.walking = false; agent.speed = 0;
+      agent.walking = false; agent.speed = 0; agent.gait = null;
       if (agent.mode === 'walk') agent.mode = 'idle';
       releaseReserves(agent);
       if (agent.lockWith) {
@@ -630,7 +691,7 @@
         }
       }
       agent.plan = null; agent.intent = null; releaseReserves(agent);
-      agent.walking = false; agent.speed = 0;
+      agent.walking = false; agent.speed = 0; agent.gait = null;
       if (agent.mode === 'walk') agent.mode = 'idle';
     }
     function setPlan(agent, steps, intent, o) {
@@ -648,6 +709,7 @@
       o = o || {};
       agent.plan = { steps, i: 0, step: null, t: 0, dur: 0, path: null, pathI: 0, intent, reserves: o.reserves || null, onDone: o.onDone || null, steer: !!o.steer, hard: !!o.hard };
       agent.intent = intent;
+      agent.activity = o.label || o.activity || intent;
       reserve(agent, o.reserves);
       beginStep(agent);
       return !!agent.plan || agent.outside;
@@ -734,127 +796,213 @@
 
     function reactDur(name) { return name === 'nod' ? 1.3 : name === 'shake_head' ? 1.35 : name === 'shrug' ? 1.35 : 1.5; }
 
-    // ------------------------------------------------ tavern routine intents (utility AI)
-    function tavernIntents(agent, s) {
-      const tod = s.env.timeOfDay, cold = s.env.weather === 'storm' || s.env.weather === 'rain' || s.env.weather === 'snow' || tod === 'night';
-      const n = agent.needs, tr = agent.traits, role = agent.role, out = [];
+    // ------------------------------------------------ tavern life: service loop, seated guests, music & juggling
+    function planCall(fn) { return { type: 'call', fn }; }
+    function endEventApplause() {
+      for (const id of ['mira', 'bram']) {
+        const a = sim.actors.get(id);
+        if (a && a.active && !a.outside && !emergencyNow(a) && rng() < 0.9) scheduleSay(a.id, pickLine('applause', a.name), 0.35 + rng() * 0.9);
+      }
+    }
+    function staffIntents(agent, s) {
+      const tr = agent.traits, role = agent.role, out = [];
       const free = keys => keys.find(k => anchorFree(k, agent.id));
-      const add = (id, label, util, cooldown, build) => { if (util > 0.02) out.push({ id, label, util: util + (rng() - 0.5) * 0.14, cooldown, build }); };
-      const sayChance = () => rng() < 0.35 ? [waitS(0.05), { type: 'say', text: barks.talk ? barks.talk[Math.floor(rng() * barks.talk.length)] : '' }] : [];
-      const otherOf = () => {
-        const list = [];
-        for (const o of s.actors.values()) if (o !== agent && o.active && !o.outside) list.push(o);
-        if (!list.length) return null;
-        // prefer someone reasonably close; random among the two nearest
-        list.sort((a, b) => dist(agent.x, agent.z, a.x, a.z) - dist(agent.x, agent.z, b.x, b.z));
-        return list[Math.floor(rng() * Math.min(2, list.length)) % list.length];
-      };
-      const todDuty = tod === 'noon' ? 1.25 : tod === 'morning' ? 1.15 : tod === 'night' ? 0.8 : 1;
-
+      const add = (id, util, cooldown, build) => { if (util > 0.02) out.push({ id, util: util + (rng() - 0.5) * 0.07, cooldown, build }); };
       if (role === 'server') {
-        add('serve', 'serving the tables', tr.duty * (0.32 + agent.workDrive * 0.95) * todDuty, 2.2, () => {
-          const pickup = free(['bar_front_1', 'bar_front_2', 'bar_front_3']);
-          const dests = ['tableB_serve', 'tableA_serve'].filter(k => k !== pickup && anchorFree(k, agent.id));
-          const dest = dests[Math.floor(rng() * dests.length) % dests.length];
-          if (!pickup || !dest) return null;
-          const p = anchors[pickup], d = anchors[dest];
-          return {
-            reserves: [pickup, dest],
-            steps: [go(p.x, p.z, { face: p.yaw, speed: 0.82 }), act('serve', 1.9 + rng() * 0.7), go(d.x, d.z, { face: d.yaw, speed: 0.82 }), act('serve', 2.4 + rng() * 0.9), ...sayChance()],
-            onDone: a => { a.workDrive = 0.08; }
-          };
+        const waiting = [];
+        for (const a of actorArr) {
+          if (!a.active || a.outside || a.role !== 'guest') continue;
+          const info = scene.seats && scene.seats[a.id]; if (!info) continue;
+          const seat = anchors[info.seat]; if (!seat) continue;
+          if (dist(a.x, a.z, seat.x, seat.z) > 0.42) continue;
+          if (a.order.state !== 'dry' || s.time < a.order.coolAt) continue;
+          if (a.plan && a.plan.intent && (a.plan.intent === 'guest:music' || a.plan.intent === 'guest:tend' || a.plan.intent === 'escape')) continue;
+          waiting.push({ a, info });
+        }
+        if (waiting.length) add('serve', 2.4 + agent.workDrive * 0.6, 0.5, () => {
+          const g = waiting[Math.floor(rng() * waiting.length) % waiting.length];
+          const guest = g.a, info = g.info, seat = anchors[info.seat], spot = anchors[info.serve];
+          if (!seat || !spot || !anchorFree(info.serve, agent.id)) return null;
+          const pickup = free(['bar_front_1', 'bar_front_2', 'bar_front_3']); if (!pickup) return null;
+          const p = anchors[pickup], bram = sim.actors.get('bram');
+          const askLine = pickLine('miraAsk', guest.name), orderLine = pickLine('guestOrder', guest.name);
+          const barLine = pickLine('miraBar', 'Bram'), replyLine = pickLine('bramReply', 'Mira');
+          const serveLine = pickLine('miraServe', guest.name), thanks = pickLine('guestThanks', guest.name);
+          const steps = [
+            go(spot.x, spot.z, { face: spot.yaw, speed: 0.94 }),
+            face({ actor: guest.id, dur: 0.12 }),
+            planCall(() => { sayText(agent, askLine); scheduleSay(guest.id, orderLine, 0.8); guest.order.state = 'ordering'; }),
+            act('talk', 1.7 + rng() * 0.4, { faceTo: guest.id }),
+            go(p.x, p.z, { face: p.yaw, speed: 0.98 }),
+            act('talk', 0.2, { face: 90 }),
+            planCall(() => { sayText(agent, barLine); if (bram && bram.active && !bram.outside) scheduleSay(bram.id, replyLine, 0.7); }),
+            act('talk', 1.1, { face: 90 }),
+            act('serve', 1.3 + rng() * 0.3, { face: 90 }),
+            go(spot.x, spot.z, { gait: 'walk_tray', face: spot.yaw, speed: 0.9 }),
+            face({ actor: guest.id, dur: 0.1 }),
+            planCall(() => { sayText(agent, serveLine); scheduleSay(guest.id, thanks, 0.45); guest.order.state = 'served'; guest.order.drinkAt = sim.time + 1.7; guest.order.coolAt = 0; }),
+            act('serve', 2.4 + rng() * 0.6, { faceTo: guest.id }),
+            go(p.x, p.z, { gait: 'walk_tray', face: p.yaw, speed: 0.92 }),
+            act('serve', 0.8, { face: 90 })
+          ];
+          return { reserves: [pickup, info.serve], steps, label: 'serving ' + guest.name, onDone: a => { a.workDrive = 0.05; a.needs.social = Math.min(1, a.needs.social + 0.15); } };
         });
+        if (!waiting.length) {
+          add('serveRound', 0.95, 3.2, () => {
+            const spot = free(['tableB_side', 'tableA_side']);
+            const pickup = free(['bar_front_1', 'bar_front_2', 'bar_front_3']);
+            if (!spot || !pickup) return null;
+            const d = anchors[spot], p = anchors[pickup];
+            return {
+              reserves: [pickup, spot], label: 'serving the tables',
+              steps: [
+                go(p.x, p.z, { face: p.yaw, speed: 0.95 }), act('serve', 1.4 + rng() * 0.4, { face: 90 }),
+                go(d.x, d.z, { gait: 'walk_tray', face: d.yaw, speed: 0.9 }), act('serve', 2.4 + rng() * 0.6, { face: d.yaw }),
+                go(p.x, p.z, { gait: 'walk_tray', face: p.yaw, speed: 0.92 }), act('serve', 0.8, { face: 90 })
+              ],
+              onDone: a => { a.workDrive = 0.08; }
+            };
+          });
+          add('tidy', 0.8, 4.5, () => {
+            const spot = free(['tableB_side', 'tableA_side']); if (!spot) return null;
+            const a = anchors[spot];
+            return { reserves: [spot], label: spot === 'tableA_side' ? 'wiping the left table' : 'wiping the right table',
+              steps: [go(a.x, a.z, { face: a.yaw, speed: 0.86 }), planCall(() => { if (rng() < 0.55) sayBank(agent, 'miraTidy', true); }), act('wipe_table', 4.2 + rng() * 1.5)],
+              onDone: a2 => { a2.workDrive = Math.max(0.1, a2.workDrive - 0.15); a2.needs.fun = Math.min(1, a2.needs.fun + 0.1); } };
+          });
+          add('sweep', 0.64, 5, () => {
+            const spot = free(['center_stage', 'center_open']); if (!spot) return null;
+            const a = anchors[spot];
+            return { reserves: [spot], label: 'sweeping the floor', steps: [go(a.x, a.z, { face: a.yaw, speed: 0.82 }), act('sweep', 4.6 + rng() * 1.6)] };
+          });
+          add('tendFire', 0.58, 6, () => {
+            const spot = free(['hearth_2', 'hearth_1', 'hearth_3']); if (!spot) return null;
+            const a = anchors[spot];
+            return { reserves: [spot], label: 'stirring the cauldron', steps: [go(a.x, a.z, { face: a.yaw, speed: 0.84 }), planCall(() => { if (rng() < 0.55) sayBank(agent, 'miraFire', true); }), act('stir', 4.4 + rng() * 1.2)] };
+          });
+          add('polishBar', 0.52, 5.5, () => {
+            const spot = free(['bar_front_1', 'bar_front_3', 'bar_front_2']); if (!spot) return null;
+            const a = anchors[spot];
+            return { reserves: [spot], label: 'polishing tankards at the bar', steps: [go(a.x, a.z, { face: a.yaw, speed: 0.84 }), act('work', 3.8 + rng() * 1.2, { face: 90 })] };
+          });
+        }
       }
       if (role === 'barkeep') {
-        add('barkeep', 'minding the bar', tr.duty * (0.34 + agent.workDrive * 0.95) * todDuty, 2.4, () => {
-          const spot = free(['bar_back_1', 'bar_back_2', 'bar_back_3', 'bar_back_4']);
-          if (!spot) return null;
+        add('barkeep', 1.35 + agent.workDrive * 0.4, 0.35, () => {
+          const spot = free(['bar_back_2', 'bar_back_1', 'bar_back_3', 'bar_back_4']); if (!spot) return null;
           const a = anchors[spot];
-          const steps = [go(a.x, a.z, { face: a.yaw, speed: 0.8 }), act('work', 3.0 + rng() * 1.8)];
-          if (rng() < 0.7) steps.push(act('pour', 2.6 + rng() * 1.0));
-          steps.push(act(rng() < 0.35 ? 'idle_look' : 'work', 2.2 + rng() * 1.4));
-          return { reserves: [spot], steps, onDone: a2 => { a2.workDrive = 0.08; } };
+          const steps = [go(a.x, a.z, { face: a.yaw, speed: 0.85 })];
+          const seq = [['work', 4.6 + rng() * 1.8], ['pour', 3.4 + rng() * 1.4], ['work', 3.2 + rng() * 1.4], [rng() < 0.5 ? 'idle_look' : 'work', 2.4 + rng() * 1.2]];
+          steps.push(planCall(() => { if (rng() < 0.7) sayBank(agent, 'bramWork', true); }));
+          for (const md of seq) steps.push(act(md[0], md[1], { face: a.yaw }));
+          return { reserves: [spot], label: 'minding the bar', steps, onDone: a2 => { a2.workDrive = 0.06; } };
         });
       }
-      if (role === 'server' || role === 'barkeep') {
-        add('clean', 'tidying the tables', tr.duty * (tod === 'morning' ? 0.95 : 0.3) * (0.5 + agent.workDrive * 0.5), 10, () => {
-          const spot = free(['tableA_front', 'tableB_front']);
-          if (!spot) return null;
-          const a = anchors[spot];
-          return { reserves: [spot], steps: [go(a.x, a.z, { face: a.yaw, speed: 0.78 }), act('wipe_table', 3.2 + rng() * 1.2), ...sayChance()], onDone: a2 => { a2.workDrive = Math.max(0.12, a2.workDrive - 0.2); } };
-        });
-      }
-      add('warm', 'warming by the hearth', tr.warmth * (1 - n.warmth) * (cold ? 1.28 : 0.98), 8, () => {
-        const spot = free(['hearth_1', 'hearth_2', 'hearth_3']);
-        if (!spot) return null;
-        const a = anchors[spot];
-        return { reserves: [spot], steps: [go(a.x, a.z, { face: a.yaw, speed: 0.78 }), act(rng() < 0.28 ? 'arms_crossed' : 'idle', 3.8 + rng() * 2.2)], onDone: a2 => { a2.needs.warmth = 1; } };
-      });
-      add('drink', 'having a drink', tr.thirst * (1 - n.thirst) * (tod === 'morning' ? 0.75 : 1.02), 6, () => {
-        const spot = free(['bar_front_1', 'bar_front_2', 'bar_front_3', 'tableA_front', 'tableA_back', 'tableB_front']);
-        if (!spot) return null;
-        const a = anchors[spot];
-        const steps = [go(a.x, a.z, { face: a.yaw, speed: 0.8 }), act('drink', 2.6 + rng() * 1.5)];
-        if (rng() < 0.35) steps.push(act('toast', 2.0 + rng() * 0.6));
-        return { reserves: [spot], steps, onDone: a2 => { a2.needs.thirst = Math.min(1, a2.needs.thirst + 0.9); } };
-      });
-      add('social', 'talking with someone', tr.social * (1 - n.social) * 1.08 * (tod === 'noon' || tod === 'dusk' ? 1.08 : 0.9), 6.5, () => {
-        const target = otherOf(); if (!target) return null;
-        const ap = approachPoint(agent, target); if (!ap) return null;
-        if (!socialRequest(agent, target)) return null;
-        const react = ['nod', 'laugh', 'nod', 'shrug'][Math.floor(rng() * 4) % 4];
-        return {
-          lock: true,
-          steps: [go(ap.x, ap.z, { face: yawTo(ap.x, ap.z, target.x, target.z), speed: 0.8 }), face({ actor: target.id, dur: 0.1 }), act('talk', 2.1 + rng() * 0.8, { faceTo: target.id }), act(react, 0.1, { faceTo: target.id })],
-          onDone: a2 => { a2.needs.social = Math.min(1, a2.needs.social + 0.25); }
-        };
-      });
-      add('fun', 'showing off', tr.fun * (1 - n.fun) * (tod === 'night' ? 0.7 : 0.92), 9, () => {
-        const spot = free(['center_stage', 'center_open']);
-        if (!spot) return null;
-        const a = anchors[spot];
-        const pick = ['juggle', 'dance', 'play_lute', 'juggle'][Math.floor(rng() * 4) % 4];
-        const dur = pick === 'juggle' ? 4.2 + rng() * 1.4 : pick === 'dance' ? 4.2 + rng() * 1.2 : 5.2 + rng() * 1.2;
-        return { reserves: [spot], steps: [go(a.x, a.z, { face: a.yaw, speed: 0.8 }), act(pick, dur), ...sayChance()], onDone: a2 => { a2.needs.fun = 1; } };
-      });
-      add('window', 'looking out at the night', 0.18 + (tod === 'night' ? 0.12 : 0) + (agent.traits.fun || 0.6) * 0.1, 13, () => {
-        const spot = free(['window_look']); if (!spot) return null;
-        const a = anchors[spot];
-        return { reserves: [spot], steps: [go(a.x, a.z, { face: a.yaw, speed: 0.75 }), act(rng() < 0.5 ? 'idle_look' : 'think', 3.8 + rng() * 1.6)], onDone: a2 => { a2.needs.fun = Math.min(1, a2.needs.fun + 0.15); } };
-      });
-      add('rest', 'resting a moment', (1 - n.energy) * (tod === 'night' ? 1.35 : 0.8), 14, () => {
-        const spot = free(['tableA_front', 'tableB_front']); if (!spot) return null;
-        const a = anchors[spot];
-        const steps = [go(a.x, a.z, { face: a.yaw, speed: 0.72 }), act('sit', 4.0 + rng() * 1.5)];
-        if (rng() < 0.6) steps.push(act('yawn', 0.1));
-        if (rng() < 0.5) steps.push(act('stretch', 0.1));
-        return { reserves: [spot], steps, onDone: a2 => { a2.needs.energy = 1; } };
-      });
-      add('wander', 'looking around', 0.2, 2.5, () => {
-        const keys = ['center_stage', 'center_open', 'window_look', 'tableB_front', 'hearth_1', 'hearth_2', 'hearth_3', 'tableA_front'];
-        const spot = free(keys.filter(k => k !== 'window_look' || rng() < 0.4));
-        if (!spot) return null;
-        const a = anchors[spot];
-        return { reserves: [spot], steps: [go(a.x, a.z, { face: a.yaw, speed: 0.72 }), act('idle_look', 2.2 + rng() * 1.4)] };
-      });
       return out;
     }
-
+    function startBramShow(agent) {
+      const spot = anchorFree('bar_back_2', agent.id) ? 'bar_back_2' : (anchorFree('bar_back_1', agent.id) ? 'bar_back_1' : 'bar_back_2');
+      const a = anchors[spot]; const evId = (sim.event.id || 0) + 1;
+      sim.juggleAt = sim.time + 62 + rng() * 20;
+      const steps = [
+        go(a.x, a.z, { face: -90, speed: 0.86 }),
+        act('shrug', 0.1, { face: -90 }),
+        planCall(() => { sim.event = { kind: 'juggle', by: agent.id, until: sim.time + 6.4, id: evId }; sayText(agent, pickLine('bramShow', agent.name)); }),
+        act('juggle', 5.4 + rng() * 1.1, { face: -90 }),
+        planCall(() => { if (sim.event.id === evId) sim.event.kind = null; sayText(agent, pickLine('bramThanks', agent.name)); endEventApplause(); })
+      ];
+      return setPlan(agent, steps, 'juggle', { reserves: [spot], label: 'juggling for the room' });
+    }
+    function guestTick(agent) {
+      const info = scene.seats && scene.seats[agent.id]; if (!info) return;
+      const seat = anchors[info.seat]; if (!seat) return;
+      const t = sim.time;
+      // a served drink (or an event reaction) interrupts whatever the guest was fidgeting with
+      if (agent.order.state === 'served' && t >= agent.order.drinkAt && agent.plan && agent.plan.intent && agent.plan.intent.indexOf('guest:') === 0 && agent.plan.intent !== 'guest:drink' && agent.plan.intent !== 'guest:react') cancelPlan(agent);
+      if (agent.plan) return;
+      const atSeat = dist(agent.x, agent.z, seat.x, seat.z) < 0.3;
+      if (!atSeat) { setPlan(agent, [go(seat.x, seat.z, { face: seat.yaw, speed: 0.86, allowBlocked: true })], 'guest:seat', { reserves: [info.seat], label: 'returning to the table' }); return; }
+      if (agent.order.state === 'served' && t >= agent.order.drinkAt) {
+        agent.order.state = 'drinking';
+        const dur = 5.4 + rng() * 2.2;
+        setPlan(agent, [act('sit_drink', dur, { face: seat.yaw })], 'guest:drink', {
+          reserves: [info.seat], label: 'having a drink',
+          onDone: a => { a.order.state = 'dry'; a.order.coolAt = sim.time + 1.5 + rng() * 2.0; a.order.fed = (a.order.fed || 0) + 1; a.fidgetAt = sim.time + 1.0; if (rng() < 0.72) scheduleSay(a.id, pickLine('guestDrink', a.name), 0.15); }
+        });
+        return;
+      }
+      if (sim.event.kind && sim.event.by !== agent.id && agent.reactedEvent !== sim.event.id) {
+        agent.reactedEvent = sim.event.id;
+        const music = sim.event.kind === 'music';
+        const tx = music ? anchors.center_stage.x : anchors[anchors.bar_back_2 ? 'bar_back_2' : 'center_open'].x;
+        const tz = music ? anchors.center_stage.z : anchors[anchors.bar_back_2 ? 'bar_back_2' : 'center_open'].z;
+        const lookYaw = yawTo(seat.x, seat.z, tx, tz);
+        setPlan(agent, [
+          act(music ? 'sit_listen' : 'sit_laugh', 2.3 + rng() * 0.7, { face: lookYaw }),
+          act('sit_clap', 2.3 + rng() * 0.5, { face: lookYaw })
+        ], 'guest:react', { reserves: [info.seat], label: music ? 'listening to the lute' : 'watching the juggling', onDone: a => { if (rng() < 0.8) scheduleSay(a.id, pickLine('applause', a.name), 0.2 + rng() * 0.5); } });
+        return;
+      }
+      if (agent.id === 'elyra' && !sim.event.kind && t >= sim.musicAt && agent.order.state === 'dry' && agent.order.fed > 0) {
+        const stage = anchors.center_stage, evId = (sim.event.id || 0) + 1;
+        sim.musicAt = t + 56 + rng() * 14;
+        setPlan(agent, [
+          go(stage.x, stage.z, { face: stage.yaw, speed: 0.86 }),
+          face({ yaw: stage.yaw, dur: 0.1 }),
+          planCall(() => { sim.event = { kind: 'music', by: agent.id, until: sim.time + 9.8, id: evId }; sayText(agent, pickLine('musicIntro', agent.name)); }),
+          act('play_lute', 8.8 + rng() * 1.0, { face: stage.yaw }),
+          planCall(() => { if (sim.event.id === evId) sim.event.kind = null; sayText(agent, pickLine('musicDone', agent.name)); endEventApplause(); }),
+          go(seat.x, seat.z, { face: seat.yaw, speed: 0.86, allowBlocked: true })
+        ], 'guest:music', { label: 'playing the lute for the room', onDone: a => { a.fidgetAt = sim.time + 1.4; a.order.coolAt = sim.time + 2; } });
+        return;
+      }
+      if (agent.id === 'igan' && !sim.event.kind && t >= sim.tendAt && agent.order.state === 'dry' && agent.order.fed > 0) {
+        const spot = anchors.hearth_1;
+        sim.tendAt = t + 46 + rng() * 12;
+        setPlan(agent, [
+          go(spot.x, spot.z, { face: spot.yaw, speed: 0.94 }),
+          face({ yaw: spot.yaw, dur: 0.1 }),
+          planCall(() => { sayText(agent, pickLine('igFire', agent.name)); }),
+          act('stir', 4.2 + rng() * 1.2, { face: spot.yaw }),
+          go(seat.x, seat.z, { face: seat.yaw, speed: 0.94, allowBlocked: true })
+        ], 'guest:tend', { label: 'stirring the cauldron', onDone: a => { a.fidgetAt = sim.time + 1.1; a.order.coolAt = sim.time + 1.5; } });
+        return;
+      }
+      if (agent.fidgetAt && t < agent.fidgetAt) {
+        setPlan(agent, [act('sit', Math.min(8, Math.max(0.8, agent.fidgetAt - t + 0.2)), { face: seat.yaw })], 'guest:sit', { reserves: [info.seat], label: 'sitting at the table' });
+        return;
+      }
+      const roll = rng();
+      if (agent.order.state === 'dry' && roll < 0.38) {
+        setPlan(agent, [act('sit', 3.6 + rng() * 2.0, { face: seat.yaw })], 'guest:sit', { reserves: [info.seat], label: 'waiting for an order', onDone: a => { a.fidgetAt = sim.time + 0.3; } });
+      } else if (roll < 0.66) {
+        const line = pickLine(roll < 0.53 ? 'guestChatA' : 'guestChatB', agent.name);
+        setPlan(agent, [act('sit_talk', 3.2 + rng() * 1.8, { face: seat.yaw })], 'guest:chat', { reserves: [info.seat], label: 'chatting at the table', onDone: a => { if (rng() < 0.85) scheduleSay(a.id, line, 0.2); a.fidgetAt = sim.time + 0.6 + rng() * 0.8; } });
+      } else if (roll < 0.8) {
+        setPlan(agent, [act('sit_laugh', 2.6 + rng() * 1.2, { face: seat.yaw })], 'guest:laugh', { reserves: [info.seat], label: 'laughing at the table', onDone: a => { a.fidgetAt = sim.time + 0.5; } });
+      } else if (roll < 0.91) {
+        setPlan(agent, [act('sit_toast', 3.0 + rng() * 1.2, { face: seat.yaw })], 'guest:toast', { reserves: [info.seat], label: 'raising a toast', onDone: a => { sayText(a, pickLine('guestToast', a.name)); a.fidgetAt = sim.time + 0.6; } });
+      } else {
+        setPlan(agent, [act('sit_think', 2.8 + rng() * 1.4, { face: seat.yaw })], 'guest:think', { reserves: [info.seat], label: 'lost in thought', onDone: a => { a.fidgetAt = sim.time + 0.5; } });
+      }
+    }
     function chooseIntent(agent) {
       if (sim.time < agent.nextDecision) return;
       if (agent.lockWith) return;
       const v = venue();
       if (!v.routine) { fightClubIdle(agent); return; }
-      let cands = tavernIntents(agent, sim);
+      if (agent.role === 'guest') { guestTick(agent); return; }
+      if (agent.id === 'bram' && !sim.event.kind && sim.time >= sim.juggleAt && rng() < 0.85) { if (startBramShow(agent)) return; }
+      let cands = staffIntents(agent, sim);
       cands = cands.filter(c => (agent.cd[c.id] || 0) <= sim.time);
       if (!cands.length) { agent.nextDecision = sim.time + 0.4; return; }
       cands.sort((a, b) => b.util - a.util);
       for (const cand of cands) {
         const built = cand.build();
         if (!built) continue;
-        agent.cd[cand.id] = sim.time + (cand.cooldown || 6) + rng() * 2;
+        agent.cd[cand.id] = sim.time + (cand.cooldown || 5) + rng() * 1.2;
         agent.lastIntent = cand.id;
-        const ok = setPlan(agent, built.steps, cand.id, { reserves: built.reserves, onDone: built.onDone });
+        const ok = setPlan(agent, built.steps, cand.id, { reserves: built.reserves, onDone: built.onDone, label: built.label });
         if (ok && agent.plan) return;
         if (agent.outside) return;
       }
@@ -1299,6 +1447,8 @@
         }
       }
       if (agent.plan && agent.plan.steer) return;
+      const v = venue();
+      if (v.routine && agent.role === 'guest') { guestTick(agent); return; }
       if (!agent.plan) chooseIntent(agent);
     }
 
@@ -1403,14 +1553,15 @@
     };
     sim.activeActors = function () {
       const out = [];
-      for (const a of sim.actors.values()) if (a.active && !a.outside) out.push({ id: a.id, name: a.name, role: a.role, x: a.x, z: a.z, yaw: a.yaw, mode: a.mode, intent: a.intent || a.lastIntent || 'idle', fear: a.fear });
+      for (const a of sim.actors.values()) if (a.active && !a.outside) out.push({ id: a.id, name: a.name, role: a.role, x: a.x, z: a.z, yaw: a.yaw, mode: a.mode, intent: a.intent || a.lastIntent || 'idle', activity: a.activity || a.intent || a.mode || 'idle', gait: a.gait || null, fear: a.fear, order: a.order ? a.order.state : null });
       return out;
     };
     sim.observe = function (id) {
       const a = sim.actors.get(id); if (!a) return null;
       return {
         id: a.id, name: a.name, active: a.active, outside: a.outside, role: a.role, x: +a.x.toFixed(3), z: +a.z.toFixed(3), yaw: +a.yaw.toFixed(1),
-        mode: a.mode, walking: a.walking, intent: a.intent, lastIntent: a.lastIntent, fear: +a.fear.toFixed(3), knownFire: a.knownFire,
+        mode: a.mode, walking: a.walking, intent: a.intent, activity: a.activity || a.intent || a.mode || 'idle', lastIntent: a.lastIntent, fear: +a.fear.toFixed(3), knownFire: a.knownFire,
+        order: a.order ? a.order.state : null,
         needs: { energy: +a.needs.energy.toFixed(2), warmth: +a.needs.warmth.toFixed(2), thirst: +a.needs.thirst.toFixed(2), social: +a.needs.social.toFixed(2), fun: +a.needs.fun.toFixed(2) },
         plan: a.plan ? { intent: a.plan.intent, step: a.plan.i + '/' + a.plan.steps.length, type: a.plan.step && a.plan.step.type } : null,
         steering: !!(a.plan && a.plan.steer)
@@ -1445,12 +1596,19 @@
       for (const a of sim.actors.values()) {
         cancelPlan(a);
         a.lockWith = null; a.outside = false; a.fear = 0; a.knownFire = false; a.noticeAt = 0; a.startle = 0;
-        a.plan = null; a.intent = null; a.lastIntent = ''; a.nextDecision = 0; a.cd = {}; a.lastSay = -99;
+        a.plan = null; a.intent = null; a.activity = ''; a.gait = null; a.lastIntent = ''; a.nextDecision = 0; a.cd = {}; a.lastSay = -99;
+        a.order = { state: 'dry', drinkAt: 0, coolAt: 0, fed: 0 }; a.reactedEvent = 0; a.fidgetAt = 0;
+        a.seatKey = scene.seats && scene.seats[a.id] ? scene.seats[a.id].seat : null;
         a.needs = { energy: 0.86, warmth: 0.82, thirst: 0.8, social: 0.72, fun: 0.68 };
         a.workDrive = 0.25 + a.voice * 0.35; a.hp = 100; a.guardUntil = 0;
         a.mode = 'idle'; a.walking = false; a.speed = 0;
       }
       sim.reserved.clear();
+      sim.scheduledSays.length = 0;
+      sim.event = { kind: null, by: null, until: 0, id: (sim.event && sim.event.id) || 0 };
+      sim.musicAt = sim.time + 24 + rng() * 8;
+      sim.tendAt = sim.time + 9 + rng() * 5;
+      sim.juggleAt = sim.time + 34 + rng() * 10;
       resetObjects();
       rebuildNav();
       sim.fire.witnesses = 0;
@@ -1461,16 +1619,18 @@
     }
     function placeActorsForVenue() {
       const v = venue();
-      const taken = {};
       for (const a of sim.actors.values()) {
+        let seated = false;
         if (v.routine) {
-          const st = (actorDefs[a.id] && actorDefs[a.id].start) || [0, 0, 0];
-          a.x = st[0]; a.z = st[1]; a.yaw = st[2] || 0;
+          const seatInfo = scene.seats && scene.seats[a.id];
+          const seat = seatInfo && anchors[seatInfo.seat];
+          if (seat) { a.x = seat.x; a.z = seat.z; a.yaw = seat.yaw || 0; seated = true; }
+          else { const st = (actorDefs[a.id] && actorDefs[a.id].start) || [0, 0, 0]; a.x = st[0]; a.z = st[1]; a.yaw = st[2] || 0; }
         } else {
           const st = startSpot(a);
           a.x = st[0]; a.z = st[1]; a.yaw = st[2] || 0;
         }
-        if (!nav.isFree(a.x, a.z)) { const p = nav.nearestFreeXZ(a.x, a.z); if (p) { a.x = p.x; a.z = p.z; } }
+        if (!seated && !nav.isFree(a.x, a.z)) { const p = nav.nearestFreeXZ(a.x, a.z); if (p) { a.x = p.x; a.z = p.z; } }
         a.mode = 'idle'; a.walking = false; a.speed = 0;
       }
     }
@@ -1547,7 +1707,7 @@
     };
     sim.choreo = function (state, id, info, t, idx) {
       const a = sim.actors.get(id); if (!a) return null;
-      return { x: a.x, z: a.z, yaw: a.yaw, mode: a.mode || 'idle', walking: !!a.walking, speed: a.speed || 0.78 };
+      return { x: a.x, z: a.z, yaw: a.yaw, mode: a.mode || 'idle', walking: !!a.walking, speed: a.speed || 0.78, gait: a.walking && a.gait ? a.gait : undefined };
     };
     sim.drainEvents = function () { if (!sim.events.length) return noEvents; const out = sim.events; sim.events = []; return out; };
     sim.fireSmokeLevel = () => clamp(sim.fire.smoke, 0, 0.92);
@@ -1557,6 +1717,16 @@
       if (sim.paused) return;
       dt = clamp(+dt || 0, 0, 0.05);
       sim.time += dt;
+      if (sim.scheduledSays.length) {
+        for (let i = sim.scheduledSays.length - 1; i >= 0; i--) {
+          const q = sim.scheduledSays[i];
+          if (sim.time < q.at) continue;
+          sim.scheduledSays.splice(i, 1);
+          const a = sim.actors.get(q.id);
+          if (a && a.active && !a.outside) emit({ type: 'say', actor: a.id, name: a.name, text: q.text, kind: 'bark' });
+        }
+      }
+      if (sim.event.kind && sim.time >= sim.event.until) sim.event.kind = null;
       updateFire(dt);
       updateMatch(dt);
       for (const a of actorArr) if (a.active && !a.outside) { updateNeeds(a, dt); updatePlan(a, dt); }

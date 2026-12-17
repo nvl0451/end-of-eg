@@ -26,17 +26,26 @@ const test = (name, fn) => tests.push([name, fn]);
 
 test('routine: agents choose intents, navigate and stay inside walkable bounds', () => {
   const sim = makeSim(12345);
-  const seen = new Set();
-  run(sim, 40, (s) => {
+  const seen = new Set(), acts = new Set();
+  run(sim, 42, (s) => {
     for (const e of s.drainEvents()) if (e.type === 'say') seen.add('say');
     for (const a of s.activeActors()) {
       if (a.intent) seen.add(a.intent.replace(/:.*/, ''));
+      if (a.activity) acts.add(a.activity);
       assert.ok(Number.isFinite(a.x) && Number.isFinite(a.z), 'position finite');
       assert.ok(a.x > -5.4 && a.x < 5.4 && a.z > -4.6 && a.z < 5.2, 'inside room: ' + a.id + ' ' + a.x + ',' + a.z);
-      assert.ok(s.nav.isFree(a.x, a.z), 'standing on free cell: ' + a.id + ' ' + a.x + ',' + a.z);
+      // guests sit on bench seats inside the furniture collider; everyone else stands on free cells
+      const seatInfo = s.scene.seats && s.scene.seats[a.id];
+      const seat = seatInfo && s.scene.anchors[seatInfo.seat];
+      const onSeat = !!(seat && Math.hypot(a.x - seat.x, a.z - seat.z) < 0.36);
+      if (!onSeat && !(a.intent && a.intent.indexOf('guest:') === 0)) assert.ok(s.nav.isFree(a.x, a.z), 'standing on free cell: ' + a.id + ' ' + a.x + ',' + a.z);
     }
   });
   for (const role of ['serve', 'barkeep']) assert.ok(seen.has(role), 'staff routine seen: ' + role);
+  assert.ok([...acts].some(a => /^minding the bar$/.test(a)), 'barkeep label');
+  assert.ok([...acts].some(a => /^serving /.test(a)), 'server label: ' + [...acts].join('|'));
+  assert.ok([...acts].some(a => /having a drink|waiting for an order|chatting at the table|raising a toast/.test(a)), 'guest life labels');
+  assert.ok(seen.has('say'), 'barks/dialogue');
   const s = sim.snapshot();
   assert.strictEqual(s.actors.length, 4);
   assert.doesNotThrow(() => JSON.stringify(s));
@@ -56,7 +65,7 @@ test('fire: spreads across the room, agents notice, escape (door + window), room
   assert.ok(escapes.some(e => e.via === 'window'), 'at least one escapes through the window when the door burns');
   assert.ok(escapes.some(e => e.via === 'door'), 'at least one escapes through the front door');
   assert.ok(evs.some(e => e.type === 'all.escaped'), 'all-escaped event');
-  assert.ok(evs.some(e => e.type === 'say' && /fire/i.test(e.text)), 'fire barks');
+  assert.ok(evs.some(e => e.type === 'say' && (e.kind === 'fireFirst' || e.kind === 'fireOther')), 'fire barks');
   const snap = sim.snapshot();
   for (const id of ['mira', 'bram', 'igan', 'elyra']) assert.strictEqual(snap.actors.find(a => a.id === id).outside, true);
   const bursts = evs.filter(e => e.type === 'object.burst');
@@ -113,7 +122,7 @@ test('fight club venue: furniture moves, roles change, match cycles call->round-
   assert.strictEqual(sim.nav.isFree(-0.82, 0.25), true, 'pit is clear');
   assert.strictEqual(sim.nav.isFree(-2.62, 0.55), true, 'old table A spot is cleared');
   const phases = []; let hits = 0; let says = 0;
-  run(sim, 20, (s) => { for (const e of s.drainEvents()) { if (e.type === 'match.phase') phases.push(e.phase); if (e.type === 'hit') hits++; if (e.type === 'say') says++; } });
+  run(sim, 27, (s) => { for (const e of s.drainEvents()) { if (e.type === 'match.phase') phases.push(e.phase); if (e.type === 'hit') hits++; if (e.type === 'say') says++; } });
   for (const p of ['call', 'ready', 'round', 'down', 'over', 'idle']) assert.ok(phases.includes(p), 'phase ' + p + ' in ' + phases.join(','));
   assert.ok(hits >= 4, 'hits exchanged: ' + hits);
   assert.ok(says > 0, 'crowd/barker barks');
