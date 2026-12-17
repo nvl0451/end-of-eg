@@ -283,8 +283,12 @@
       const r = program ? applyProgram(actorId, program) : { ok: false, code: 'empty_program' };
       let live = null;
       const beatId = 'mind-' + actorId + '-' + seq;
-      if (speech && sessionId && root.EGLivingAdapter && root.EGLivingAdapter.liveCommit && M.liveCommit !== false) {
-        root.EGLivingAdapter.liveCommit(sessionId, actorId, beatId, [{ tool: 'SAY', args: { text: speech, volume: 'public' } }]).then(d => { M.last[actorId] = Object.assign(M.last[actorId] || {}, { live: d ? (d.ok ? 'committed' : (d.error || 'rejected')) : 'no-response' }); }).catch(() => {});
+      // M6 #27: live minds commit SAY plus optional typed kernel actions (TAKE_ITEM / HIDE / OFFER / GIVE_CLUE / INTERACT / WORK)
+      const liveCmds = [];
+      if (speech) liveCmds.push({ tool: 'SAY', args: { text: speech, volume: 'public' } });
+      for (const a of (Array.isArray(data.liveActions) ? data.liveActions.slice(0, 2) : [])) if (a && a.tool && a.args) liveCmds.push({ tool: String(a.tool).toUpperCase(), args: a.args });
+      if (liveCmds.length && sessionId && root.EGLivingAdapter && root.EGLivingAdapter.liveCommit && M.liveCommit !== false) {
+        root.EGLivingAdapter.liveCommit(sessionId, actorId, beatId, liveCmds).then(d => { M.last[actorId] = Object.assign(M.last[actorId] || {}, { live: d ? (d.ok ? 'committed' : (d.error || 'rejected')) : 'no-response', liveCmds: liveCmds.map(c => c.tool) }); }).catch(() => {});
       }
       M.memory[actorId] = { lastThought: thought, lastSpeech: speech, lastIntent: program ? program.intent : null, lastResult: r && r.ok ? 'ok' : (r && r.code) || 'none' };
       M.last[actorId] = Object.assign(M.last[actorId] || {}, { thought, speech, program, result: r, mode: 'llm', ms: M.lastMs, model: data.model || (data.meta && data.meta.model) || 'llm', state: 'idle', kind, priority, seq, live });

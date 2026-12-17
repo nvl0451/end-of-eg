@@ -34,7 +34,17 @@
       try { s.setActorActive(c.id, !!present); } catch { /* ignore */ }
       try {
         const hpPct = (c.hp != null && c.maxHp) ? Math.max(0, Math.min(1, c.hp / c.maxHp)) : 1;
-        const mood = { fear: c.affect && typeof c.affect.fear === 'number' ? Math.max(0, Math.min(1, c.affect.fear)) : 0, energy: 0.25 + 0.75 * hpPct, pain: Math.max(0, Math.min(0.8, (1 - hpPct) * 0.8)) };
+        // time-of-day mood curve: night lowers energy and raises baseline fear; bad lighting adds startle tension
+        const vis = view.visual || {};
+        const night = vis.timeOfDay === 'night' || vis.timeOfDay === 'dusk';
+        const ambient = vis.lighting != null && Number.isFinite(Number(vis.lighting.ambient)) ? Number(vis.lighting.ambient) : 1;
+        const dark = ambient < 0.5;
+        const baseFear = c.affect && typeof c.affect.fear === 'number' ? Math.max(0, Math.min(1, c.affect.fear)) : 0;
+        const mood = {
+          fear: Math.max(0, Math.min(1, baseFear + (night ? 0.06 : 0) + (dark ? 0.08 : 0))),
+          energy: Math.max(0.12, Math.min(1, 0.25 + 0.75 * hpPct - (night ? 0.15 : 0))),
+          pain: Math.max(0, Math.min(0.8, (1 - hpPct) * 0.8))
+        };
         if (root.EGTavernStage.simSetBodyMood) root.EGTavernStage.simSetBodyMood(c.id, mood);
       } catch { /* ignore */ }
     }
@@ -152,6 +162,16 @@
         const s = sim(); const actor = c.actor || c.speaker || c.id;
         if (s && s.stimulus) { s.stimulus({ type: 'say', actor, text: c.text || c.line || '' }); }
         if (inTavern() && actor && st && st.simPlayOverlay) { const now = Date.now(); if (!A.speakerTurns[actor] || now - A.speakerTurns[actor] > 1200) { A.speakerTurns[actor] = now; try { st.simPlayOverlay(actor, 'talk', 1.4); } catch { /* ignore */ } } }
+      } else if (type === 'OMEN') {
+        // M6 #26: omen visual channel - the lamplight gutters, moonlight leans in, everyone feels the cold spot
+        const prev = (root.EGLivingAdapter && root.EGLivingAdapter._state && root.EGLivingAdapter._state.view && root.EGLivingAdapter._state.view.visual) || {};
+        const l = prev.lighting || {};
+        if (inTavern() && st && st.setFx) { try { st.setFx({ ambient: 0.4, lamps: 0.45, hearth: 0.65, moon: 0.95, grade: 'cold' }); } catch { /* ignore */ } }
+        const s = sim(); if (s && s.stimulus) { try { s.stimulus({ type: 'percept', text: 'The lamplight gutters and leans away; a cold spot lingers at ' + String(c.place || 'the scene') + '.', data: { cue: 'omen', event: 'omen' }, salience: 0.9 }); } catch { /* ignore */ } }
+        if (inTavern() && st && st.setFx) {
+          const t = setTimeout(() => { try { st.setFx({ ambient: l.ambient != null ? l.ambient : 1, lamps: l.lamps != null ? l.lamps : 1, hearth: l.hearth != null ? l.hearth : 1, moon: l.moon != null ? l.moon : 0.35, grade: prev.colorGrade || 'neutral' }); } catch { /* ignore */ } }, 1500);
+          if (t && t.unref) t.unref();
+        }
       } else if (type === 'GATE') {
         const s = sim(); if (s && s.stimulus) s.stimulus({ type: 'percept', text: c.opened ? 'The ward opens with a whisper of cold air.' : 'The ward shudders shut.', data: { cue: 'gate' }, salience: 0.55 });
       }
@@ -211,6 +231,7 @@
       case 'CLEARED':
         perceptAll((p.name || actor) + ' is cleared of the whispers against them.', { event: 'cleared' }, 0.5); break;
       case 'OMEN_READ':
+        applyCue({ type: 'OMEN', place: p.place, fragment: p.fragment });
         perceptAll('The candle flame leans away from nothing; a cold spot lingers at ' + (p.place || 'the scene') + '.', { event: 'omen' }, 0.8);
         note('You read the omen: ' + String(p.fragment || '').slice(0, 90)); break;
       case 'CLUE_DESTROYED':
@@ -223,7 +244,10 @@
         break;
       case 'TRIGGERED_EVENT':
         if (p.text) note(String(p.text).slice(0, 120)); break;
-      default: break;
+      default:
+        // live beats committed with several tools arrive as LIVE_<TOOL,TOOL> - any live speech still reaches the body
+        if (type.startsWith('LIVE_') && (p.text || e.text)) speakBody(actor, p.text || e.text, p.target || null, p.volume || 'public');
+        break;
     }
   }
   function reactTurn(res) {

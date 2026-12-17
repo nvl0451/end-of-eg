@@ -1,0 +1,39 @@
+{
+  "note": "Recorded-style turn 1 bundle (seed 55123): Bram and Mira answer the first questions in the Gilded Ram.",
+  "characters": {
+    "bram": {
+      "commands": [
+        { "tool": "SAY", "args": { "text": "Morning. Ale's warm, bread's stale, and Maude's dead. Ask what you're paying for before I pour.", "volume": "public" } },
+        { "tool": "WORK", "args": { "activity": "tending the bar and wiping down the counter" } }
+      ],
+      "affect_deltas": {}
+    },
+    "mira": {
+      "commands": [
+        { "tool": "SAY", "args": { "text": "Sister Maude? She took her ale quiet and paid in coin, not gossip. Last I saw her, she was heading for the herbalist's. What's this about?", "volume": "public" } },
+        { "tool": "WORK", "args": { "activity": "serving breakfast and listening" } }
+      ],
+      "affect_deltas": { "trust": 0.05 }
+    },
+    "igan": {
+      "commands": [{ "tool": "WORK", "args": { "activity": "mucking stalls and counting keys" } }],
+      "affect_deltas": {}
+    },
+    "elyra": {
+      "commands": [{ "tool": "WORK", "args": { "activity": "grinding herbs" } }],
+      "affect_deltas": {}
+    },
+    "lord_harmon": {
+      "commands": [{ "tool": "WORK", "args": { "activity": "holding court" } }],
+      "affect_deltas": {}
+    },
+    "lady_harmon": {
+      "commands": [{ "tool": "WORK", "args": { "activity": "reading in the solar" } }],
+      "affect_deltas": {}
+    }
+  },
+  "director": {
+    "narration": "Morning light spills thin and grey through the tavern's warped glass, catching dust over the counter where Bram wipes the same spot twice and watches the door. Mira moves between tables with her tray held a little too close, and the room has the hush of a place where everyone is listening for footsteps.",
+    "commands": [{ "tool": "SET_PRESSURE", "args": { "thread": "murder", "delta": 1 } }]
+  }
+}

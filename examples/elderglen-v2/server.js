@@ -47,6 +47,7 @@ const { buildSceneDigest } = require('./engine/digest.js');
 const { createClient } = require('../elderglen/lib/llm.js');
 const C = require('./engine/item-catalog.js');
 const { runMind } = require('./agents/mind.js');
+const Gossip = require('./engine/gossip.js');
 
 const ROOT = __dirname;
 const REPO_ROOT = path.resolve(ROOT, '..', '..');
@@ -146,6 +147,26 @@ function createApp({ client = undefined } = {}) {
   });
 
   const strSafe = (v, n = 200) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, n) : '');
+  // M6 #28: opt-in per-session LLM budget guard (EG_BUDGET_USD / EG_BUDGET_TOKENS); unset = unlimited
+  const budgetLimits = () => ({
+    usd: Number.isFinite(Number(process.env.EG_BUDGET_USD)) && Number(process.env.EG_BUDGET_USD) > 0 ? Number(process.env.EG_BUDGET_USD) : null,
+    tokens: Number.isFinite(Number(process.env.EG_BUDGET_TOKENS)) && Number(process.env.EG_BUDGET_TOKENS) > 0 ? Number(process.env.EG_BUDGET_TOKENS) : null
+  });
+  const budgetFor = state => {
+    const lim = budgetLimits(); const u = (state && state.meta && state.meta.usage) || {};
+    const usedUsd = Number(u.estimateUSD) || 0; const usedTok = Number(u.totalTokens) || 0;
+    const exhausted = (lim.usd != null && usedUsd >= lim.usd) || (lim.tokens != null && usedTok >= lim.tokens);
+    return {
+      active: lim.usd != null || lim.tokens != null, limits: lim, used: { estimateUSD: usedUsd, totalTokens: usedTok, calls: Number(u.calls) || 0 },
+      remaining: { usd: lim.usd == null ? null : Math.max(0, Math.round((lim.usd - usedUsd) * 1e6) / 1e6), tokens: lim.tokens == null ? null : Math.max(0, lim.tokens - usedTok) },
+      exhausted
+    };
+  };
+  const budgetExhausted = (res, state) => {
+    const b = budgetFor(state); if (!b.exhausted) return false;
+    sendJson(res, 429, { ok: false, error: 'budget_exhausted', message: 'Session LLM budget exhausted ($' + b.used.estimateUSD + ', ' + b.used.totalTokens + ' tokens used). Start a new case or raise EG_BUDGET_USD / EG_BUDGET_TOKENS.', budget: b });
+    return true;
+  };
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://' + (req.headers.host || 'localhost'));
     const p = url.pathname;
@@ -174,6 +195,7 @@ function createApp({ client = undefined } = {}) {
         if (state.meta.pendingTurn) return sendJson(res, 409, { error: 'The previous turn is awaiting retry. Press Try again.', pending: true, retryable: true, view: publicView(state) });
         if (state.meta.phase !== 'playing') return sendJson(res, 400, { error: 'The story is over. Start a new game.' });
         if (busy.has(id)) return sendJson(res, 409, { error: 'The village is still reacting to your last move. Wait a moment.' });
+        if (budgetExhausted(res, state)) return;
         const turnId = body.turnId ? String(body.turnId) : null;
         if (turnId && state.lastTurnId === turnId && state.lastTurnResponse && state.lastTurnResponse.turnId === turnId) {
           return sendJson(res, 200, { ...state.lastTurnResponse.response, replayed: true, view: publicView(state) });
@@ -199,6 +221,7 @@ function createApp({ client = undefined } = {}) {
         if (!state) return sendJson(res, 404, { error: 'session not found' });
         if (!state.meta.pendingTurn) return sendJson(res, 400, { error: 'There is no pending turn to retry.' });
         if (busy.has(id)) return sendJson(res, 409, { error: 'The village is still reacting. Wait a moment.' });
+        if (budgetExhausted(res, state)) return;
         busy.add(id);
         try {
           const response = await retryTurn(state, { client: llm });
@@ -239,12 +262,20 @@ function createApp({ client = undefined } = {}) {
         if (sessionId && !state) return sendJson(res, 404, { ok: false, error: { code: 'not_found', message: 'session not found' } });
         const cacheKey = sessionId && requestSeq != null ? sessionId + ':' + actorId + ':' + requestSeq : null;
         if (cacheKey && mindCache.has(cacheKey)) { const hit = mindCache.get(cacheKey); if (Date.now() - hit.at < 120000) return sendJson(res, 200, Object.assign({}, hit.payload, { cached: true })); mindCache.delete(cacheKey); }
+        if (state && budgetExhausted(res, state)) return;
         if (mode === 'llm' && !llm) return sendJson(res, 503, { ok: false, error: { code: 'no_llm', message: 'No OpenCode API key configured for LLM minds (use mode: "mock" or set OPENCODE_API_KEY).' } });
         const t0 = Date.now();
         try {
           const ms = state ? mindStateFor(state) : null;
           const mem = (ms && ms.actors[actorId]) || body.memory || null;
-          const out = await runMind({ actorId, mode, observation: body.observation, memory: mem, client: llm });
+          // mind coherence: live minds also receive what the turn-based village is publicly saying (journal tail + last narration)
+          let obsForMind = body.observation;
+          if (state) {
+            const lastNarr = state.recent && state.recent.length ? String(state.recent[state.recent.length - 1].narration || '').slice(0, 240) : '';
+            const pubKnowledge = { publicJournal: (state.journal || []).slice(-3), recentNarration: lastNarr, lastLive: (state.live && state.live.liveLog || []).slice(-2).map(l => l.text || l.summary || '').filter(Boolean) };
+            obsForMind = Object.assign({}, body.observation, { knowledge: pubKnowledge });
+          }
+          const out = await runMind({ actorId, mode, observation: obsForMind, memory: mem, client: llm });
           const latencyMs = Date.now() - t0;
           mindStats.calls++; mindStats.lastMs = latencyMs; mindStats.lastMode = mode;
           if (ms) {
@@ -254,7 +285,7 @@ function createApp({ client = undefined } = {}) {
             save(state);
           }
           const liveTurn = { thought: out.thought || '', speech: out.speech || null, motorPlan: out.program || null, affect_deltas: {}, commands: [] };
-          const payload = { ok: true, actorId, requestSeq, liveTurn, meta: { model: out.model || mode, latencyMs, usage: out.usage || null }, error: null, program: out.program || null, thought: out.thought || '', speech: out.speech || null, mode: out.mode || mode };
+          const payload = { ok: true, actorId, requestSeq, liveTurn, liveActions: out.liveActions || [], meta: { model: out.model || mode, latencyMs, usage: out.usage || null }, error: null, program: out.program || null, thought: out.thought || '', speech: out.speech || null, mode: out.mode || mode };
           if (cacheKey) { mindCache.set(cacheKey, { at: Date.now(), payload }); if (mindCache.size > 300) { const k0 = mindCache.keys().next().value; mindCache.delete(k0); } }
           return sendJson(res, 200, payload);
         } catch (e) {
@@ -297,13 +328,22 @@ function createApp({ client = undefined } = {}) {
           cues.push(...(r.visualCues || []));
         }
         if (body.affect_deltas && typeof body.affect_deltas === 'object') R.addAffect(state, actorId, body.affect_deltas);
+        // M6 #23: contradictory live speech seeds a shadow rumour and shifts listeners' suspicion weighted by their trust in the speaker
+        const gossip = Gossip.noteLiveSpeech(state, actorId, cmds);
+        if (gossip.events && gossip.events.length) {
+          for (const ge of gossip.events) {
+            const src = state.eventLog.find(x => x.id === ge.id);
+            if (src) { src.live = true; src.liveBeatId = beatId; }
+            eventsOut.push({ id: ge.id, type: ge.type, actor: ge.actor, targets: ge.targets, location: ge.location, text: eventText(src || ge), payload: ge.payload, live: true });
+          }
+        }
         state.live.lastSeq = (state.live.lastSeq || 0) + 1;
         const seq = state.live.lastSeq;
         const summaryText = eventsOut.map(e => e.text).filter(Boolean).join(' ').slice(0, 300) || results.map(r => r.tool).join(', ');
-        const entry = { id: 'live_' + seq, seq, beatId, turn: state.meta.turn, actorId, actor: actorId, tool: cmds.map(c => String(c && (c.tool || c.op) || '').toUpperCase()).join(','), text: summaryText, summary: summaryText, targets: eventsOut.flatMap(e => e.targets || []), location: actor.location, eventIds: eventsOut.map(e => e.id), cues, at: Date.now(), consumedByTurn: null };
+        const entry = { id: 'live_' + seq, seq, beatId, turn: state.meta.turn, actorId, actor: actorId, tool: cmds.map(c => String(c && (c.tool || c.op) || '').toUpperCase()).join(','), text: summaryText, summary: summaryText, targets: eventsOut.flatMap(e => e.targets || []), location: actor.location, eventIds: eventsOut.map(e => e.id), cues, gossip: gossip.rumor ? { rumor: gossip.rumor, listeners: gossip.listeners } : null, at: Date.now(), consumedByTurn: null };
         state.live.liveLog.push(entry); if (state.live.liveLog.length > 200) state.live.liveLog.shift();
         state.live.commitsThisTurn = (state.live.commitsThisTurn || 0) + 1;
-        const payload = { ok: true, beatId, results, events: eventsOut, cues, rejected: rejected.length ? rejected : null, live: { commitsThisTurn: state.live.commitsThisTurn, entryId: entry.id } };
+        const payload = { ok: true, beatId, results, events: eventsOut, cues, gossip: gossip.rumor ? { rumor: gossip.rumor, listeners: gossip.listeners } : null, rejected: rejected.length ? rejected : null, live: { commitsThisTurn: state.live.commitsThisTurn, entryId: entry.id } };
         state.live.beats[beatId] = payload;
         save(state);
         return sendJson(res, 200, payload);
@@ -330,7 +370,7 @@ function createApp({ client = undefined } = {}) {
           live: { commits: state.live && state.live.liveLog ? state.live.liveLog.length : 0, log: (state.live && state.live.liveLog || []).slice(-10), commitsThisTurn: state.live && state.live.commitsThisTurn || 0 },
           usage: state.meta && state.meta.usage || { calls: 0, promptTokens: 0, completionTokens: 0, totalTokens: 0, cachedTokens: 0, estimateUSD: 0, latencyMs: 0, byKind: {} },
           digest: state.sceneDigest || buildSceneDigest(state, {}),
-          budgets: { maxConcurrent: 2, minIntervalMs: 2500, callsPerMin: 20, thinkIntervalMs: [4000, 6500] }
+          budgets: { maxConcurrent: 2, minIntervalMs: 2500, callsPerMin: 20, thinkIntervalMs: [4000, 6500], budget: budgetFor(state) }
         });
       }
       if (req.method === 'GET' && p === '/api/metrics') {

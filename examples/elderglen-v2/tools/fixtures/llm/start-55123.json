@@ -1,0 +1,8 @@
+{
+  "note": "Recorded-style Start Agent response for the seed 55123 playtest (normalised fixture, no network/API key needed).",
+  "commands": [
+    { "tool": "SET_PLAYER_SKILLS", "args": { "observation": 3, "charm": 1, "stealth": 1, "combat": 0 } },
+    { "tool": "SET_OPENING", "args": { "text": "You wake in the Gilded Ram with a sour taste and a stranger's coat. Outside, fog lies over Elderglen, and word is already running from door to door that Sister Maude was found dead at the herbalist's hearth." } },
+    { "tool": "SET_START_ATMOSPHERE", "args": { "weather": { "type": "fog", "intensity": 0.5 } } }
+  ]
+}

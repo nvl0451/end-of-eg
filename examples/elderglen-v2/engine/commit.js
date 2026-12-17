@@ -9,6 +9,7 @@ const P = require('./plans.js');
 const ITEMS = require('./items.js');
 const ST = require('./story.js');
 const E = require('./epics.js');
+const T = require('./trial.js');
 const { str, num, round2 } = R;
 
 const PRIORITY = { MOVE: 10, HIDE: 11, FLEE: 12, ADAPT_PLAN: 15, LOOK: 20, SEARCH: 21, INTERACT: 22, TAKE_ITEM: 23, USE_ITEM: 24, DROP_PROP: 25, WORK: 26, SAY: 30, SHARE_RUMOR: 31, LIE: 31, OFFER: 32, SEDUCE: 33, HELP: 34, THREATEN: 35, GIVE_CLUE: 36, REPORT: 40, DETAIN: 41, ATTACK: 50, DEFEND: 51, CHALLENGE_DUEL: 52, STEAL: 53, ACCUSE: 60, CONFESS: 61, FOLLOW: 62, WAIT: 99 };
@@ -516,6 +517,8 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
           state.journal.push(target.name + ' is arrested for the murder.');
           ST.markSolved(state);
           R.updateProgress(state);
+          // M6 #24: a successful tavern accusation with a crowd opens a short trial mini-scene with kernel reactions
+          var trialScene = T.maybeOpenTrial(state, actorId, targetId, evt => pushEvent(state, res, evt));
         } else {
           R.addAffect(state, targetId, { anger: 0.2, suspicion: 0.1 });
           ST.syncRunFromState(state);
@@ -529,6 +532,7 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
         } else R.addAffect(state, targetId, { anger: 0.2, suspicion: 0.1 });
       }
       res.result = { target: targetId, evidence: validEvidence, arrested };
+      if (typeof trialScene !== 'undefined' && trialScene) res.result.trial = trialScene;
       break;
     }
     case 'CONFESS': {
@@ -628,7 +632,10 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
   if (state.story && res.ok && storyBefore) {
     ST.syncRunFromState(state);
     const evts = ST.diffEvents(state, storyBefore);
-    for (const ev of evts) pushEvent(state, res, ev);
+    for (const ev of evts) {
+      pushEvent(state, res, ev);
+      if (ev.type === 'OMEN_READ') state.journal.push('Omen - ' + String((ev.payload && ev.payload.fragment) || '').slice(0, 160));
+    }
   }
   return res;
 }

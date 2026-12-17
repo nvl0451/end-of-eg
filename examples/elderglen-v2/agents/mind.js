@@ -18,18 +18,45 @@ Choose ops from this closed list:
 - {"op":"emote","action":"<one of observation.availableActions>","dur":1.0}
 - {"op":"set_posture","posture":"stand|sit|kneel|crouch|lean"}
 - {"op":"wait","dur":2.5} or {"op":"hold","dur":3}
-Stay in character: react to what you see (the stranger asking questions, other villagers, fire/smoke), use your routine and the anchors that are free. Never invent anchors, actions or characters that are not in the observation. Keep speech short and in English. Do not write dialogue for anyone else.
+Stay in character: react to what you see (the stranger asking questions, other villagers, fire/smoke), use your routine and the anchors that are free. Never invent anchors, actions or characters that are not in the observation. Keep speech short and in English. Do not write dialogue for anyone else. If observation.knowledge is present, it is what the village is saying in the turn-based story (public journal/narration) - let it colour your thought and speech, never cite it as game mechanics.
+Optional live kernel actions (0-2) if the scene calls for them: "liveActions":[{"tool":"TAKE_ITEM","args":{"itemId":"<id>"}},{"tool":"HIDE","args":{"spot":"<short spot>"}},{"tool":"OFFER","args":{"target":"<visible id>","terms":"<short>"}},{"tool":"GIVE_CLUE","args":{"to":"<visible id>","clueId":"<id>"}},{"tool":"INTERACT","args":{"target":"<thing>","verb":"<verb>"}},{"tool":"WORK","args":{}}]. Only use visible characters as targets and never invent item ids; omit the field when unsure.
 Return ONLY this JSON object:
-{"thought":"one short in-character sentence","speech":"optional spoken line or null","program":{"intent":"short intent","priority":3,"ttl":12,"steps":[...]}}`;
+{"thought":"one short in-character sentence","speech":"optional spoken line or null","program":{"intent":"short intent","priority":3,"ttl":12,"steps":[...]},"liveActions":[]}`;
 };
 
+const LIVE_ACTION_TOOLS = { TAKE_ITEM: ['itemId'], HIDE: ['spot'], OFFER: ['target', 'terms'], GIVE_CLUE: ['to', 'clueId'], INTERACT: ['target', 'verb'], WORK: [] };
+function sanitizeLiveActions(raw, obs) {
+  const list = Array.isArray(raw) ? raw.slice(0, 8) : [];
+  const vis = new Set(['player']);
+  for (const v of ((obs && obs.scene && obs.scene.visible) || [])) if (v && v.id) vis.add(String(v.id));
+  const out = [];
+  for (const item of list) {
+    if (!item || typeof item !== 'object') continue;
+    const tool = String(item.tool || item.op || '').toUpperCase();
+    if (!(tool in LIVE_ACTION_TOOLS)) continue;
+    const src = item.args && typeof item.args === 'object' && !Array.isArray(item.args) ? item.args : {};
+    const args = {};
+    let ok = true;
+    for (const k of LIVE_ACTION_TOOLS[tool]) {
+      const val = str(src[k], k === 'terms' ? 200 : 80);
+      if (!val) { ok = false; break; }
+      args[k] = val;
+    }
+    if (!ok) continue;
+    if ((tool === 'OFFER' && !vis.has(args.target)) || (tool === 'GIVE_CLUE' && !vis.has(args.to))) continue;
+    if (tool === 'TAKE_ITEM' && !/^[a-z0-9_\-]{2,48}$/i.test(args.itemId)) continue;
+    out.push({ tool, args });
+    if (out.length >= 2) break;
+  }
+  return out;
+}
 async function runMind({ actorId, mode = 'llm', observation, memory = null, client = null }) {
   const actor = str(actorId, 40) || 'mira';
   if (!observation || typeof observation !== 'object') throw new Error('observation required');
   if (mode === 'mock') {
     const dec = MIND.mockDecide(observation, { memory });
     const program = MIND.sanitizeProgram(dec.program, observation) || dec.program;
-    return { ok: true, mode: 'mock', actorId: actor, thought: dec.thought, speech: dec.speech || null, program, model: 'mock-mind' };
+    return { ok: true, mode: 'mock', actorId: actor, thought: dec.thought, speech: dec.speech || null, program, liveActions: [], model: 'mock-mind' };
   }
   if (!client) throw new Error('LLM mind requires an LLM client (set OPENCODE_API_KEY).');
   const system = SYSTEM_MIND(actor);
@@ -40,6 +67,7 @@ async function runMind({ actorId, mode = 'llm', observation, memory = null, clie
     percepts: Array.isArray(observation.percepts) ? observation.percepts.slice(-5) : [],
     availableActions: (observation.availableActions || []).slice(0, 18),
     availableVerbs: observation.availableVerbs || [],
+    knowledge: observation.knowledge || null,
     memory: memory || null
   });
   let res;
@@ -59,7 +87,8 @@ async function runMind({ actorId, mode = 'llm', observation, memory = null, clie
     steps.push({ op: 'wait', dur: 2.5 });
     program = MIND.sanitizeProgram({ intent: str(raw.intent, 80) || 'pause and watch', priority: 2, ttl: 8, steps }, observation);
   }
-  return { ok: true, mode: 'llm', actorId: actor, thought, speech, program, model: 'deepseek-v4.1-flash', usage: res && res.usage ? res.usage : undefined };
+  const liveActions = sanitizeLiveActions(raw.liveActions || raw.live_actions, observation);
+  return { ok: true, mode: 'llm', actorId: actor, thought, speech, program, liveActions, model: 'deepseek-v4.1-flash', usage: res && res.usage ? res.usage : undefined };
 }
 
-module.exports = { runMind, SYSTEM_MIND, MIND_TIMEOUT_MS };
+module.exports = { runMind, SYSTEM_MIND, MIND_TIMEOUT_MS, sanitizeLiveActions, LIVE_ACTION_TOOLS };
