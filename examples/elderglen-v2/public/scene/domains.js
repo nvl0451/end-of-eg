@@ -24,7 +24,7 @@
       [['hearth','The green still',-3,1.4,-3],['shelves','Nightshade press',3,2,-4],['table','Herbarium',0,1,-1.7],['ward','Rowan lattice',0,3,-5],['go_square','Door to the mere',5,1,2]]),
     castle_in:place('castle_in','castle_in','lord_castle','Hall of the Shed Skin',53,14,3.55,
       [[-1.95,-5,15],[2.1,-3,-30],[-3.4,-1,25],[4.4,1,-35],[-4.8,1,35],[-2.65,2,35],[1.2,2,0],[3,3,-30]],
-      [['throne','The coiled throne',0,4,-16],['banner_w','Harmon standard',-6,5,-12],['table','Treaty table',-5.36,1,-2],['solar','Lady’s solar',9,4,-11],['go_square','Keep gate',0,1,5]]),
+      [['throne','The coiled throne',0,5,-16],['banner_w','Harmon standard',-6,5,-12],['table','Treaty table',-5.36,1,-2],['solar','Lady’s solar',9,4,-11],['go_square','Keep gate',0,1,5]]),
     stables:place('stables','stables_in','stables','The Night Yard',21,10,2,
       [[-1,0,20],[1,1,-10],[-3,2,40],[3,2,-40],[0,3,0],[3,0,-30]],
       [['horse','The black mare',-3,1.8,-2],['middle_stall','Hayloft ladder',0,2,-4],['trough','Water trough',3,1,-2],['go_square','Yard gate',0,1,4]]),
@@ -177,6 +177,10 @@
       // The centre aisle has deep joints and broken reflections from the high glass.
       face([-19,.012,10],[38,0,0],[0,0,-36],768,720,(u,v)=>{
         const x=abs(u-384), a=floor(v/28), b=floor((x+28*(a%2))/56);
+        if(x<33&&v>365){
+          if(x===31||x===26||x>26&&abs(v%14-7)===x-26)return 0x784736;
+          return shade([0x100b12,0x210b14,0x340e18,0x541522],1.38+.48*sin(v*.045)+.24*cos(x*.33)+.24*cos(v*.31));
+        }
         const bands=abs(x-57), joint=(x+28*(a%2))%56;
         if(bands<1||abs(bands-8)<1)return 0x464042;
         if(bands<8)return 0x161b23;
@@ -246,7 +250,7 @@
         face([s*16,0,-25],[0,0,38],[0,26,0],4,4,()=>0x05080e);
         for(let i=0;i<13;i++)box(s*10,0,-6-i*.54,3.4,.22*(i+1),.6,stone,.48);
         table(s*5.36,-2,1.06,4);
-        for(let i=0;i<5;i++)ball(s*5.36,1.05,-3.6+i*.8,.27,.04,.27,slate,.14);
+
         // Frayed mourning standards, with a thin embroidered shed skin.
         pane(s*5.92,2.32,-11,1.55,8.5,42,238,(u,v)=>{
           const a=u-21,n=hs(floor(u/4),floor(v/18));
@@ -300,63 +304,85 @@
         box(s*1.04,3.56,-15.87,.26,.58,1.95,slate,.14);
         tube([s*1.12,3.22,-16.43],[s*1.12,6.72,-16.43],.2,.018,rim,.14);
       }
-      // Pierced iron screen and the seven blades of the high seat
-      pane(0,2.77,-17.65,7,6.6,152,146,(i,j)=>{
-        const x=abs(i-76),a=abs(j-90),r=hypot(x,j-88);
-        if(j<abs(i-76)*1.42||x>61)return null;
-        if(x%15<3||j%43<2||j<8+x*1.42)return 0x0a1019;
-        return shade(glassBlue,5.46-r*.032+.12*sin(j*.16));
+      // The assize throne. Each projecting finial breaks the silhouette of the moon.
+      const gilt=[0x180f11,0x382121,0x69412a,0x96603b,0xcd9254,0xffdb8b];
+      const velvet=[0x0b080e,0x200b14,0x3c0e18,0x5c1621,0x802130];
+      const dusk=[0x05080d,0x101622,0x192331,0x2d3e50,0x557180,0x91abb3];
+      pane(0,2.4,-20.3,12,16,324,432,(i,j)=>{
+        const x=i-162,a=abs(x),y=j-180,r=hypot(x,y);
+        if(j<a*.87+a*a*.003)return null;
+        const sky=3.6-r*.018+.25*sin(j*.09+.49*sin(x*.05));
+        if((a+26)%53<3||abs(j-28-a*.93)<3)return 0x080c12;
+        if(r<106){
+          const cloud=.4*sin(x*.017+j*.21)+.27*sin(x*.072+j*.13);
+          return shade(gilt,4.08-r*.016-y*.009+cloud*.27+.15*hs(floor(i/4),floor(j/3)));
+        }
+        if(r<122)return shade(rock,1.3+cos(r*.86)+.42*sin(x*.24));
+        return shade(dusk,sky);
       });
-      for(let i=-3;i<=3;i++){
-        const d=4.78-abs(i)*.56;
-        pane(i*.383,3.07,-17.35,.42,d,14,132,(x,y)=>{
-          if(y<abs(x-7)*4)return null;
-          return shade(rock,abs(x-7)*.67);
+      // Recesses of black iron, gold leaf worn away along the ribs.
+      for(let i=-6;i<=6;i++){
+        const a=abs(i),x=i*.34,y=11.54-a*.82+(a%2?.13:0),z=-17.42+a*.104;
+        box(x,2.91,z,.37,y-4.92,.56,basalt,.21);
+        pane(x,2.91,z+.39,.43,y-2.91,17,192,(u,v)=>{
+          const edge=abs(u-8);
+          if(v<edge*5)return null;
+          if(v<edge*5+2||u===1||u===15||v===48||v===51)return shade(gilt,2.9+cos(v*.13));
+          if(v>60&&v<126&&edge<5&&v>60+edge*2)return 0x04070c;
+          return shade(rock,.48+1.6*(u/17)+.45*sin(u*1.35));
         });
+        if(a%2===0)tube([x,y-1.6,z],[x,y+.4,z],.15,.011,slate,.16);
       }
-      for(const s of sides){
-        pane(s*1.11,2.94,-14.86,.27,2.4,11,96,(i,j)=>j<abs(i-5)*4?null:shade(rock,i%4+.43));
-        for(let k=0;k<4;k++)h.candle(s*(1.55+k*.24),2.88,-15.9,.26+hs(k,s)*.43);
-      }
-      box(0,3.45,-15.86,1.91,.24,1.31,slate,.13); pane(0,3.32,-16.445,1.67,2.87,43,78,(i,j)=>{
-        const x=abs(i-21);
-        if(j<x*1.12)return null;
-        if(x>18||j<x*1.12+3||j>72)return 0x96663c;
-        return pick([0x170e1b,0x240d20,0x371229,0x4d162c],hs(i,j)+1.4+sin(i*.67));
+      box(0,3.43,-15.86,2.23,.26,1.47,slate,.14);
+      box(0,3.68,-15.92,1.78,.13,1.16,wine,.13);
+      pane(0,3.65,-16.22,2.05,3.55,63,109,(i,j)=>{
+        const x=abs(i-31),edge=j-x*1.26;
+        if(edge<0)return null;
+        if(edge<4||x>27||j>103)return shade(gilt,2.7+sin(i*.28)+.7*cos(j*.4));
+        if(abs(edge-9)<1||x===24)return 0x905637;
+        return shade(velvet,3.6-x*.079+.38*cos(i*.53)-j*.008);
       });
-      h.intervention(0,4.11,-16.36,1.15,1.42,'seal');
-      // The chapter window: two concentric rows of trefoils, leaded amber glass, deep stone reveal.
-      const amber=[0x311923,0x683328,0xa65a34,0xd28a4b,0xfacd82,0xffedb5];
-      const moon=[0x192338,0x31445a,0x4d7186,0x709aab,0x9fc3ca,0xdfebdc];
-      pane(0,6.96,-20.4,11.2,11.2,339,339,(i,j)=>{
-        const x=i-169,y=j-169,r=hypot(x,y),a=Math.atan2(y,x);
-        if(r>168)return null;
-        const dust=.42+.17*sin(a*12)+.13*cos(r*.11);
-        const lead=shade(rock,.14+dust*.71);
-        const ring=shade(rock,1.1+dust+1.25*cos(r*1.12)+.6*sin(a));
-        if(r>149)return abs(sin(a*24))<.08?lead:ring;
-        if(r>143||abs(r-98)<4||abs(r-39)<3)return ring;
-        const tooth=(n)=>((a/(2*PI)+1.5)*n%1-.5)*2*PI/n;
-        const gold=shade(amber,1.42+dust+sin(a*16)*.46-y*.006);
-        const ice=shade(moon,2.1+dust+sin(a*8)*.58-y*.009);
-        if(r<36){
-          if(r<24)return 0x050911;
-          return r<27||r>33?lead:gold;
-        }
-        if(r<94){
-          const q=tooth(12),u=r*sin(q),v=r*cos(q)-68;
-          const d=abs(u)/14+(v/27)**2;
-          if(d>.96)return lead;
-          if(d>.79)return ring;
-          return abs(v)<1||abs(u)<.9?lead:shade(amber,2.56-d*1.25-y*.008);
-        }
-        const b=tooth(24),u=r*sin(b),v=r*cos(b)-123;
-        if(hypot(u,v+8)<7||hypot(abs(u)-5,v-4)<5.4)return ice;
-        return abs(u)<1.6&&v>9?gold:lead;
-      });
+      h.intervention(0,4.65,-16.14,1.3,1.6,'seal');
       for(const s of sides){
+        for(const x of [1.23,1.62]){
+          const a=s*x;
+          box(a,2.87,-15.7,.28,2.03,.82,slate,.16);
+          tube([a,4.8,-15.48],[a,6.1,-15.48],.18,.01,gold,.12);
+          for(const y of [3.05,4.54,4.83])box(a,y,-15.7,.38,.085,.94,gold,.1);
+        }
+        for(let i=0;i<6;i++)h.candle(s*(1.93+i*.205),2.88,-15.73+.22*sin(i),.18+.75*hs(i,s));
+        // Heavy suspended censers at the sides of the raised court
+        for(const [x,y,z] of [[4.47,7.96,-6.8]]){
+          const a=s*x;
+          for(const t of sides){
+            face([a+t*.43,y,z],[.045,0,0],[t*.22,7,0],2,128,(i,j)=>j%4===0?0x54382a:0x151218);
+            tube([a+t*.46,y-.12,z],[a+t*.55,y+.67,z],.084,.005,basalt,.1);
+          }
+          ball(a,y-.13,z,.55,.24,.53,slate,.12);
+          ball(a,y,z,.51,.069,.51,gold,.09);
+          for(let i=-2;i<=2;i++)h.candle(a+i*.14,y,z+.09*cos(i),.11+.18*hs(i,z));
+          haze([a,y+.25,z],1.11,.075,'#c66429');
+        }
+        // Court records, lead seals, ink and rolled warrants.
+        for(let i=0;i<4;i++){
+          const x=s*5.36,z=-.6-i*.69;
+          box(x,1.052,z,.62,.034,.45,mat(10,11,12,14,33),.086);
+          tube([x-.31,1.12,z-.17],[x+.31,1.12,z-.17],.064,.066,mat(10,12,14,33),.078);
+          ball(x+.14,1.1,z+.11,.071,.029,.068,wine,.05);
+        }
+        for(let j=0;j<3;j++)h.candle(s*(5.17+j*.18),1.04,-.24,.23+.19*j);
+        L([s*5.36,1.76,-.38],2.42,1.24);
+        for(let i=0;i<17;i++){
+          const t=i/16,x=s*(4.7+1.44*t),y=1.36-.89*sin(t*PI);
+          pane(x,y,-6,.16,.135,9,7,(u,v)=>{
+            const r=hypot((u-4)*.75,v-3);
+            return r>3||r<1.6?null:v<3?0x516071:0x13161a;
+          });
+        }
+        box(s*4.68,0,-6,.12,1.43,.12,slate,.13);
+        box(s*6.16,0,-6,.12,1.43,.12,slate,.13);
         // A stepped stack of narrow lights continues below the rose.
-        for(let i=0;i<4;i++)glass(s*(1.65+i*1.12),2.6,-19.3,.96,4.1+i*.7);
+        for(let i=0;i<3;i++)glass(s*(3.48+i*.83),2.6,-19.3,.68,4.1+i*.75);
         for(let j=0;j<5;j++){
           const x=s*(4.75+j*.41);
           tube([x,4,-18],[x,9.3+j*1.14,-18],.28,.022,stone,.42);
@@ -371,7 +397,7 @@
       }
       L([0,5,-14],5,1.29);L([0,11,-11],16,.94);L([0,3,1],10,1.22);
       for(const s of sides)L([s*4.8,5,-2],8,.86);
-      haze([0,9,-19.7],6.45,.043,'#af8355');
+      haze([0,10,-19.7],5.9,.045,'#af8355');
       haze([0,1,-8],6.1,.025,'#456370');
     },
 
