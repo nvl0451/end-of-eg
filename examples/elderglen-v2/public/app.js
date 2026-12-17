@@ -1193,6 +1193,9 @@ async function startStoryMode(seed, resume) {
   }
 }
 function initStoryEntry() {
+  if (!document.querySelector('link[data-story-css]')) {
+    const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = '/scene/story-mode.css'; l.dataset.storyCss = '1'; document.head.appendChild(l);
+  }
   const actions = document.querySelector('#start-form .start-actions');
   if (!actions || $('story-entry')) return;
   const box = document.createElement('div'); box.id = 'story-entry';
