@@ -40,6 +40,15 @@ not touched.
 29. **Epic content pass** — implement `castle_wyrm`, `mere_spirit`, `drowned_church` from `docs/EPICS_V3_DESIGN.md` behind `EG_EPICS=1`.
 30. **Recorded-LLM fixtures in CI** — capture a normalised set of real DeepSeek responses as fixtures so browser/flow tests can exercise realistic model text without a key (kept separate from live smoke).
 
+## M6.1 — text CLI and fixes found by a real CLI playtest
+
+- `tools/cli.cjs`: text command interface over the live server (`POST /api/turn` / `/api/turn/retry` / `/api/resume`). Prints the whole state as text after each turn (player, investigation, clues, gates+hints, omen, witnesses, people, intents/results, narration, dialogue, events, Director tools, Changes diff, timing/tokens, ending) and accepts freeform actions verbatim like the input field. Commands: `/new`, `/state`, `/brief`, `/clues`, `/gates`, `/people [present]`, `/scene`, `/events`, `/ending`, `/retry`. `npm run cli`.
+- Real CLI playthrough (seed 55123, cast 6, standard): 19 turns, solved by accusing Elyra with 5 clues (c1/c3/c4/c7/c9); 1 partial turn retried after a 14 s Elyra timeout, 0 failed turns; 133 LLM calls, 704k tokens, 116k cached, est. $0.094 for the whole case. Full log in `tools/README.md`.
+- `agents/intent.js`: multi-destination MOVE picks the last destination clause; natural verbs/gerunds (`cross`, `approach`, `stride`, `searching`, `watching`, `asking`, `trying the ward`); `wait` works when a name is mentioned; cleaner unquoted SAY text; no false MOVE from "step up to the bar".
+- `engine/turn.js`: `dawn` clock wraps at max instead of clamping — fixes an endless-night soft-lock found in play (forest daylight route locked, day-routine NPCs unreachable). Test in `test/polish.test.js`.
+- `agents/start.js`: broader `SELECT_EXTRAS` normalisation (top-level arrays, any array-valued arg key, single object, string ids, `name` instead of `tool`).
+- Tests: 79/79 (`node --test test/*.test.js`), headless suite green.
+
 ## Verification after polish
 
 - `node --test test/*.test.js`: 77/77 (includes new `test/polish.test.js`: memory compaction, live observation, usage, Start extras, Director hints, adapter reactions).

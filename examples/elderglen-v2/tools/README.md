@@ -1,0 +1,54 @@
+# Elderglen v2 — tools
+
+## `cli.cjs` — text command interface (real playtest workbench)
+
+Plays the real game against the running server (`node server.js`, default `http://127.0.0.1:8790`) through the same
+`POST /api/turn` endpoint the in-game input field uses, while printing the **whole game state as text** so a player (or an
+agent) can read the situation after every turn and answer uniquely instead of scanning pixels or queueing canned messages.
+
+```powershell
+node tools/cli.cjs                                  # interactive REPL (/help inside)
+node tools/cli.cjs /new 55123 6 standard            # new case: seed, cast size, difficulty ([persona words...])
+node tools/cli.cjs "I search the tavern..."         # one action, exactly like typing into the game input
+node tools/cli.cjs /state                           # player, investigation, clues, gates, omen, witnesses, people, ending
+node tools/cli.cjs /brief | /clues | /gates | /people [present] | /scene | /events [n] | /ending
+node tools/cli.cjs /retry                           # finish a pending (partial) turn after an LLM timeout
+```
+
+- The case is remembered in `%TEMP%/opencode/eg-cli-state.json` (override with `--state=<path>`); `--base=<url>`, `--seed`, `--chars`, `--diff`, `--persona` are accepted after `/new` too.
+- Plain text not starting with `/` is sent verbatim as the action (freeform natural language → rules parser, optional LLM fallback when configured).
+- After each turn it prints: parsed player intents/results (rolls, found clues, rejections), narration, all dialogue lines
+  at the location, events, Director applied/rejected tools, a **Changes** diff (clues, gates, witnesses, heat, coins,
+  standing, time, moves, character location/status, verdict), timing/token usage, partial-turn warnings, and the ending.
+- It only reads public `view` data from `/api/resume`; it never reads `sessions/*.json` or the hidden truth. The server
+  must be running (with `DEEPSEEK_API_KEY`/env proxy for real LLM play).
+
+### Real CLI playtest (seed 55123, cast 6, standard, 19 turns)
+
+Played turn by turn from the text state only (no UI, no oracle):
+- Turn 1: asked Bram and Mira about Maude → Mira: "Last I saw her, she was heading for the herbalist's."
+- Turn 2-4: moved to the shack, knocked, Elyra: "She came for a tincture" (one partial turn from a 14 s Elyra timeout → `/retry` finished it, nothing lost).
+- Turn 5-6: searched the wet garden → c4 (castle writ, later cleared as the Lord's planted lead).
+- Turn 7-8: at night crept to the crooked door → ward opened via offering (hut_in OPEN), day wrapped back.
+- Turn 9: searched under the tavern benches → c1 (pressed night-leaf + grey wool, herb-craft) and c7 (Igan's debt).
+- Turn 10: Igan: "debt's a knot, not a knife" (motive explained, alibi tone).
+- Turn 11: searched the stables → c3 (small elegant prints pacing near the herbalist's hearth) and c9 (broken serpent token).
+- Turn 12-16: waited for daylight, tried to catch Elyra (found the endless-night clock bug, fixed below).
+- Turn 17-18: after the day-clock fix, Elyra returned to the shack at dawn; showed her c1 → "scraps… where did this nail hang?" (her suspicion hit 1.00).
+- Turn 19: accused Elyra with the evidence → **solved**, "The Case Is Closed" (truth: killer Elyra, planted lead lord_harmon; 133 LLM calls, 704k tokens, est. $0.094 for the whole case, 1 retried turn, 0 failed turns).
+
+### Fixes found by real CLI play (agent/intent/start/turn)
+
+- `agents/intent.js`: later destination clause wins ("walk out into the square and make my way to the herbalist's shack" → `herbalist_shack`); wider natural verbs/gerunds (`cross`, `approach`, `stride`, `searching`, `watching`, `asking`, `trying the ward`, …); `wait` errands still work when a name is mentioned; unquoted speech is cleaned into a readable line ("ask Elyra what …" → "What …?"); "step up to the bar" stays OFFER (no false MOVE).
+- `engine/turn.js`: `processTurnStart` wraps the `dawn` clock at max (10 → 0) instead of clamping at max — previously after ~10 turns the world stayed in endless night, which sealed the forest daylight route and kept day-routine NPCs (Elyra) unreachable (soft-lock found in the run above). Covered by `test/polish.test.js`.
+- `agents/start.js`: `SELECT_EXTRAS` normaliser also accepts a top-level `extras`/`picks`/`extra` array next to `tool`, any array-valued arg key, a single object, string ids, or a `name` field instead of `tool`.
+- Tests: `node --test test/*.test.js` → 79/79 (new: intent destination/gerund, day-clock wrap).
+
+## Other tools
+
+- `playtest-all.cjs` — headless deterministic suite (unit tests, story-core, story gameplay, body/mind, living offline, story playtest matrix) → `docs/playtest-headless-report.json`.
+- `playtest-story.cjs` — 40 seeds × 3 styles matrix; `test-story.cjs`, `test-play.cjs`, `test-mind.cjs`, `test-living.cjs` — focused suites.
+- `playtest-llm.cjs` — scripted LLM benchmark runner (fixed action plans; not a substitute for real play).
+- `llm-smoke.cjs` — one-call live LLM smoke test.
+- `playtest-report.cjs` — regenerates `docs/PLAYTEST_V2.md` from the JSON reports.
+- `browser/` — headless Chrome harnesses (`--mute-audio`); see `browser/README.md`.

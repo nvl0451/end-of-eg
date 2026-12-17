@@ -46,15 +46,22 @@ async function runStartAgent({ state, client }) {
       // tolerant normalisation: models sometimes wrap the extras list in another key or send a bare item
       commands = commands.map(c => {
         if (!c || typeof c !== 'object') return c;
-        const tool = String(c.tool || c.op || '').toUpperCase();
-        if (tool !== 'SELECT_EXTRAS') return c;
+        const tool = String(c.tool || c.op || c.name || '').toUpperCase();
+        if (!tool.includes('SELECT_EXTRAS')) return c;
         const a = c.args && typeof c.args === 'object' ? Object.assign({}, c.args) : {};
+        // tolerate top-level keys next to tool, any array-valued key, a single object, or a bare item
+        const top = !a.extras && (Array.isArray(c.extras) ? c.extras : Array.isArray(c.picks) ? c.picks : Array.isArray(c.extra) ? c.extra : null);
+        if (top) a.extras = top;
         if (!Array.isArray(a.extras)) {
-          const alt = Array.isArray(a.picks) ? a.picks : Array.isArray(a.extraPool) ? a.extraPool : Array.isArray(a.list) ? a.list : null;
-          if (alt) a.extras = alt;
-          else if (a.id) a.extras = [{ id: a.id, location: a.location, disposition: a.disposition, agenda: a.agenda, secret: a.secret }];
+          if (a.extras && typeof a.extras === 'object' && a.extras.id) a.extras = [a.extras];
+          else {
+            const anyArr = Object.keys(a).map(k => a[k]).find(v => Array.isArray(v) && v.some(x => x && typeof x === 'object' && x.id));
+            if (anyArr) a.extras = anyArr;
+            else if (a.id) a.extras = [{ id: a.id, location: a.location, disposition: a.disposition, agenda: a.agenda, secret: a.secret }];
+          }
         }
-        return Object.assign({}, c, { args: a });
+        if (Array.isArray(a.extras)) a.extras = a.extras.map(x => typeof x === 'string' ? { id: x } : x).slice(0, 6);
+        return Object.assign({}, c, { tool: 'SELECT_EXTRAS', args: a });
       });
     } catch (e) { failed = true; error = str(e && e.message ? e.message : String(e), 180); }
   } else { failed = true; error = 'no client — deterministic skeleton used'; }

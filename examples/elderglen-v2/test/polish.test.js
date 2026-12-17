@@ -107,6 +107,29 @@ test('Director hints: guardsAlive/validOrders in context and constraints in the 
   assert.match(sys, /SET_VENUE fight_club only when canSetFightClub is true/);
 });
 
+test('intent rules: a later destination clause wins over an earlier one ("walk out into the square and make my way to the herbalist\'s shack")', () => {
+  const { parseRules } = require('../agents/intent.js');
+  const s = mk(12345);
+  const intents = parseRules("I thank Mira and walk out into the square, then make my way to the herbalist's shack to ask Elyra about Maude", s);
+  const move = intents.find(i => i.tool === 'MOVE');
+  assert.ok(move, 'MOVE intent parsed');
+  assert.equal(move.args.to, 'herbalist_shack');
+  const back = parseRules('go into the tavern and then to the stables to look around', s);
+  assert.equal(back.find(i => i.tool === 'MOVE').args.to, 'stables');
+});
+
+test('day clock wraps at dawn max instead of pinning the world in endless night (real-playtest fix)', () => {
+  const { processTurnStart } = require('../engine/turn.js');
+  const s = mk(12345);
+  s.clocks.dawn.value = s.clocks.dawn.max;
+  s.visual.timeOfDay = 'night';
+  s.characters.elyra.location = 'forest';
+  processTurnStart(s, 12);
+  assert.equal(s.clocks.dawn.value, 0, 'clock wraps to a new day');
+  assert.equal(s.visual.timeOfDay, 'morning');
+  assert.equal(s.characters.elyra.location, 'herbalist_shack', 'Elyra returns to her daytime routine (shack is reachable again)');
+});
+
 test('living adapter reacts to kernel turns: dialogue -> body speech percept + gesture, ACCUSE/CONFESSION/OMEN events reach the body once', () => {
   delete require.cache[require.resolve('../public/scene/living-adapter.js')];
   delete globalThis.EGLivingAdapter;

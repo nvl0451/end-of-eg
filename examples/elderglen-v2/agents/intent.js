@@ -7,6 +7,7 @@ const C = require('../engine/item-catalog.js');
 const PLAYER_TOOLS = catalogFor('character').filter(t => ['GATE', 'STORY_ERRAND', 'STORY_SOCIAL', 'READ_OMEN', 'MOVE', 'LOOK', 'SEARCH', 'SAY', 'INTERACT', 'USE_ITEM', 'TAKE_ITEM', 'GIVE_CLUE', 'SHARE_RUMOR', 'LIE', 'DROP_PROP', 'FOLLOW', 'HIDE', 'REPORT', 'DETAIN', 'ATTACK', 'DEFEND', 'CHALLENGE_DUEL', 'FLEE', 'STEAL', 'OFFER', 'SEDUCE', 'HELP', 'THREATEN', 'ACCUSE', 'CONFESS', 'WAIT'].includes(t.name)).map(t => t.name);
 
 const NAME_TITLES = new Set(['lord', 'lady', 'red', 'old', 'young', 'the', 'sir', 'madam', 'miss', 'master', 'captain']);
+const MOVE_VERB_SRC = 'go|walk|head|travel|move|run|leave|return|ride|come|flee|escape|slip|sneak|cross|approach|stride|stroll|wander|hurry|rush|proceed|set off|make (?:my|our|your|his|her|their) way|make for|march|climb|descend';
 function findCharacter(text, state, exclude = 'player') {
   const lower = String(text || '').toLowerCase();
   const mentions = [];
@@ -63,19 +64,22 @@ function findLocation(text) {
 }
 function findDestination(text) {
   const raw = String(text || '');
-  const verbRe = /\b(go|walk|head|travel|move|run|leave|return|ride|come|flee|escape|slip|sneak)\b/gi;
+  const verbRe = new RegExp('\\b(?:' + MOVE_VERB_SRC + ')\\b', 'gi');
   const verbs = []; let m;
   while ((m = verbRe.exec(raw))) verbs.push(m.index);
   if (!verbs.length) return null;
   const prepRe = /\b(?:to|into|toward|towards|for)\s+(?:the\s+)?/gi;
+  let chosen = null;
   while ((m = prepRe.exec(raw))) {
-    const before = raw.slice(Math.max(0, m.index - 50), m.index);
-    if (!/\b(go|walk|head|travel|move|run|leave|return|ride|come|flee|escape|slip|sneak)\b/i.test(before)) continue;
+    const before = raw.slice(Math.max(0, m.index - 70), m.index);
+    if (!(new RegExp('\\b(?:' + MOVE_VERB_SRC + ')\\b', 'i')).test(before)) continue;
     const segStart = m.index + m[0].length;
     const seg = raw.slice(segStart, segStart + 80);
     const locs = findLocations(seg);
-    if (locs.length) { const l = locs.sort((a, b) => a.index - b.index)[0]; return { ...l, index: segStart + l.index }; }
+    // later destination clauses win: "walk out into the square and make my way to the herbalist's shack"
+    if (locs.length) chosen = { ...locs.sort((a, b) => a.index - b.index)[0], index: segStart + locs[0].index };
   }
+  if (chosen) return chosen;
   // no preposition: nearest location after the last movement verb
   const lastVerb = verbs[verbs.length - 1];
   const after = findLocations(raw).filter(l => l.index > lastVerb).sort((a, b) => a.index - b.index);
@@ -90,9 +94,34 @@ function cleanRest(text, verbRegex) {
 }
 function stripMoveClause(text, locMatch) {
   // remove a leading "go to <location> and" / "leave for <location>," clause
-  return String(text).replace(new RegExp('^.*?\\b(?:go|walk|head|travel|move|run|leave|return|ride|come|take me|bring me)\\b[^,.;]*?\\b' + (locMatch.loc.includes('_') ? locMatch.loc.replace(/_/g, '[ _]') : locMatch.loc.replace(/_/g, '[ _]')) + '[^,.;]*?(?:\\band\\b|\\bthen\\b|[,.;])?', 'i'), '').trim();
+  return String(text).replace(new RegExp('^.*?\\b(?:' + MOVE_VERB_SRC + '|take me|bring me)\\b[^,.;]*?\\b' + (locMatch.loc.includes('_') ? locMatch.loc.replace(/_/g, '[ _]') : locMatch.loc.replace(/_/g, '[ _]')) + '[^,.;]*?(?:\\band\\b|\\bthen\\b|[,.;])?', 'i'), '').trim();
 }
 
+function speechText(rest, quoted, target, state, lowerRest) {
+  if (quoted) return quoted.slice(0, 400);
+  let r = String(rest || '').trim().replace(/^(?:and\s+then|and|then|to)\s+/i, '').trim();
+  const verb = /\b(say(?:s|ing)?|speak(?:s|ing)?|tell(?:s|ing)?|ask(?:s|ing|ed)?|shout(?:s|ing)?|whisper(?:s|ing)?|call(?:s|ing)? out|reply(?:ing|s)?|answer(?:s|ing|ed)?)\b/i.exec(r);
+  if (verb && target) {
+    // drop "ask <name>" / "tell <name> to" so the spoken line reads as a sentence, not "Elyra what ..."
+    const afterVerb = r.slice(verb.index + verb[0].length).replace(/^\s*(?:to\s+)?/i, '');
+    const ch = state.characters && state.characters[target];
+    const names = [ch && ch.name, target].filter(Boolean).map(x => String(x).toLowerCase());
+    const low = afterVerb.toLowerCase();
+    let cut = -1, cutLen = 0;
+    for (const n of names) { const i = low.indexOf(n); if (i >= 0 && (cut < 0 || i < cut)) { cut = i; cutLen = n.length; } }
+    {
+      // cut off any clause before the speech verb: "I unfold the writ for Elyra, asking whether ..." -> "whether ..."
+      const beforeVerb = r.slice(0, verb.index).replace(/[\s,;]+(?:and|then)\s*$/i, '').trim();
+      let tail = cut >= 0 ? afterVerb.slice(cut + cutLen) : afterVerb;
+      tail = tail.replace(/^[\s,:;-]+/, '').replace(/^(?:to|that)\s+/i, '').trim();
+      if (tail && (/^(?:ask|tell)/i.test(verb[0]) || /[\s,;](?:and|then)\b|,$/i.test(beforeVerb))) r = tail;
+    }
+  }
+  if (!r) return String(rest || '').slice(0, 400);
+  r = r.charAt(0).toUpperCase() + r.slice(1);
+  if (/^(what|why|how|when|where|who|which|do|did|does|is|are|was|were|can|could|would|will|have|has|had)\b/i.test(r) && !/[?.!]$/.test(r)) r += '?';
+  return r.slice(0, 400);
+}
 function parseRules(text, state) {
   const raw = String(text || '').trim();
   const lower = raw.toLowerCase();
@@ -139,17 +168,17 @@ function parseRules(text, state) {
 
   // ----- story investigation actions: gates, omens, errands, social pressures -----
   const destLoc = dest ? dest.loc : state.player.location;
-  const gateVerb = /\b(get in|get into|enter|break into|slip into|sneak into|go inside|pass the gate|get past|open the (?:ward|hut door|keep gate|gate)|try the (?:ward|door|gate))\b/i;
+  const gateVerb = /\b(get(?:ting)? in(?:to)?|enter(?:ing)?|break(?:ing)? into|slip(?:ping)? into|sneak(?:ing)? into|go(?:ing)? inside|pass(?:ing)? the gate|get(?:ting)? past|open(?:ing)? the (?:ward|hut door|keep gate|gate)|try(?:ing)? the (?:ward|door|gate))\b/i;
   const gateHut = gateVerb.test(lowerRest) && /\b(hut|ward|threshold|crooked door|witch'?s? (?:door|hut)|herbalist'?s? (?:door|hut))\b/i.test(lowerRest) && destLoc === 'herbalist_shack';
   const gateKeep = gateVerb.test(lowerRest) && /\b(keep|castle|hall|great hall|guards?|pass)\b/i.test(lowerRest) && destLoc === 'lord_castle';
   const gateForest = (gateVerb.test(lowerRest) || /\b(walk|pass|take)\b.{0,20}\b(forest|woods|road|path)\b/i.test(lowerRest)) && /\b(forest|woods|trees|road|path)\b/i.test(lowerRest) && destLoc === 'forest';
   const enterKnown = /\b(enter|go into|go inside|step inside|walk into|get into)\b.{0,24}\b(hut|herbalist|shack|keep|castle|hall)\b/i.test(lowerRest);
-  const isOmen = /\b(read|consult|study|sense)\b.{0,24}\b(omen|signs?|portent)\b|\bomen\b/i.test(lowerRest) && !target;
-  const isHerb = /\b(gather|pick|collect|forage|find)\b.{0,30}\b(herbs?|night-?bloom\w*|tansy|yarrow)\b|\bherbs? at the forest|\bnight-?bloom\w*/i.test(lowerRest) && !target;
+  const isOmen = /\b(read(?:ing)?|consult(?:ing)?|study(?:ing)?|sens(?:e|ing))\b.{0,24}\b(omen|signs?|portent)\b|\bomen\b/i.test(lowerRest) && !target;
+  const isHerb = /\b(gather(?:ing)?|pick(?:ing)?|collect(?:ing)?|forag(?:e|ing)|find(?:ing)?)\b.{0,30}\b(herbs?|night-?bloom\w*|tansy|yarrow)\b|\bherbs? at the forest|\bnight-?bloom\w*/i.test(lowerRest) && !target;
   const isRowan = /\browan\b/i.test(lowerRest) && !target;
   const isCloak = /\b(spy'?s? cloak|disguise cloak|steal a cloak|buy a cloak|find a cloak)\b/i.test(lowerRest) && !target;
   const isWork = /\b(work|take|pick up|do)\b.{0,20}\b(a )?(shift|job|work)\b|\bearn (some )?(coin|money|wages)\b|\bwork for coin\b/i.test(lowerRest) && !target;
-  const isWait = /\b(wait|stay)\b.{0,24}\b(dawn|daylight|morning|dusk|night|till|until)\b/i.test(lowerRest) && !target;
+  const isWait = /\b(wait|stay)\b.{0,24}\b(dawn|daylight|morning|dusk|night|till|until)\b/i.test(lowerRest);
   let storyAny = false;
   if (isOmen) { push('READ_OMEN', {}); storyAny = true; }
   else {
@@ -194,14 +223,13 @@ function parseRules(text, state) {
     push(/^(lie|slander|false)\b|\b(?:lie|false|slander)\b/i.test(lowerRest) ? 'LIE' : 'SHARE_RUMOR', { text: (rumorText || rest).slice(0, 220), location: state.player.location });
   }
   else if (/\b(give|share|hand|show|tell)\b.*\b(clue|evidence|knife|letter|note|key)\b/i.test(lowerRest) && target) { const found = (state.clues || []).find(c => c.found && new RegExp(c.id + '|' + c.category, 'i').test(lowerRest)); push('GIVE_CLUE', { to: target, clueId: found ? found.id : ((state.clues || []).find(c => c.found) || { id: 'c1' }).id }); }
-  else if (/\b(search|examine|inspect|check|look for|investigate|rummage)\b/i.test(lowerRest)) push('SEARCH', { target: cleanRest(rest, /.*?\b(?:search|examine|inspect|check|look for|investigate|rummage)\b/i) || rest.slice(0, 80), detail: rest.slice(0, 120) });
+  else if (/\b(search(?:es|ed|ing)?|examin(?:e|es|ed|ing)|inspect(?:s|ed|ing)?|check(?:s|ed|ing)?|look(?:s|ed|ing)? for|investigat(?:e|es|ed|ing)|rummag(?:e|es|ed|ing))\b/i.test(lowerRest)) push('SEARCH', { target: cleanRest(rest, /.*?\b(?:search(?:es|ed|ing)?|examin(?:e|es|ed|ing)|inspect(?:s|ed|ing)?|check(?:s|ed|ing)?|look(?:s|ed|ing)? for|investigat(?:e|es|ed|ing)|rummag(?:e|es|ed|ing))\b/i) || rest.slice(0, 80), detail: rest.slice(0, 120) });
   else if (/\b(hide|sneak|duck|conceal)\b/i.test(lowerRest)) push('HIDE', { spot: rest.slice(0, 80), stealthCheck: true });
   else if (/\b(flee|escape|run away|run for|bolt|slip away)\b/i.test(lowerRest)) { const lm = findLocation(rest); push('FLEE', lm ? { to: lm.loc } : {}); }
-  else if (/\b(look|observe|watch|stare)\b/i.test(lowerRest)) push('LOOK', { target: cleanRest(rest, /.*?\b(?:look|observe|watch|stare)\b/i) || rest.slice(0, 80) });
+  else if (/\b(look(?:s|ed|ing)?|observ(?:e|es|ed|ing)|watch(?:es|ed|ing)?|star(?:e|es|ed|ing))\b/i.test(lowerRest)) push('LOOK', { target: cleanRest(rest, /.*?\b(?:look(?:s|ed|ing)?|observ(?:e|es|ed|ing)|watch(?:es|ed|ing)?|star(?:e|es|ed|ing))\b/i) || rest.slice(0, 80) });
   else if (/\b(report|tell the guard|tell the lord|inform)\b/i.test(lowerRest) && target) { const lm = findLocation(rest); push('REPORT', { to: target, subject: rest.slice(0, 120), info: rest.slice(0, 240), targetLocation: lm ? lm.loc : state.player.location }); }
-  else if (/\b(say|speak|tell|ask|shout|whisper|call out|reply|answer)\b/i.test(lowerRest)) {
-    const sayText = quoted || cleanRest(rest, /.*?\b(?:say|speak|tell|ask|shout|whisper|call out|reply|answer)\b/i) || rest;
-    push('SAY', { text: sayText.slice(0, 400), target, volume: /\b(shout|yell|scream|call out)\b/i.test(lowerRest) ? 'shout' : /\bwhisper\b/i.test(lowerRest) ? 'whisper' : 'public' });
+  else if (/\b(say(?:s|ing)?|speak(?:s|ing)?|tell(?:s|ing)?|ask(?:s|ing|ed)?|shout(?:s|ing)?|whisper(?:s|ing)?|call(?:s|ing)? out|reply(?:ing|s)?|answer(?:s|ing|ed)?)\b/i.test(lowerRest)) {
+    push('SAY', { text: speechText(rest, quoted, target, state, lowerRest), target, volume: /\b(shout|yell|scream|call out)\b/i.test(lowerRest) ? 'shout' : /\bwhisper\b/i.test(lowerRest) ? 'whisper' : 'public' });
   } else if (/\b(light|ignite|douse|extinguish|open|close|lock|unlock|pick up|push|pull|turn)\b/i.test(lowerRest)) {
     const verb = /\b(light|ignite|douse|extinguish|open|close|lock|unlock|push|pull|turn|pick up)\b/i.exec(lowerRest)?.[1] || 'interact';
     push('INTERACT', { target: (/\b(lamp|hearth|candle|torch|door|gate|chest|box|well|latch|ledger|book)\b/i.exec(lowerRest)?.[1]) || rest.slice(0, 60), verb });

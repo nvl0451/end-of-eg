@@ -13,6 +13,7 @@
     "playtest:headless": "node tools/playtest-all.cjs",
     "playtest:llm": "node tools/playtest-llm.cjs",
     "playtest:report": "node tools/playtest-report.cjs",
+    "cli": "node tools/cli.cjs",
     "smoke:llm": "node tools/llm-smoke.cjs",
     "probe:story": "node tools/browser/story_probe.mjs",
     "probe:story:phone": "set MOBILE=1&& node tools/browser/story_probe.mjs",

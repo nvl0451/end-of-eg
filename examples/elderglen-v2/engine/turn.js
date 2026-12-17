@@ -150,7 +150,11 @@ function processTurnStart(state, turn) {
     cues.push({ type: 'WEATHER', weather: 'clear', intensity: 0 });
   }
   // deterministic day clock + personal routines
-  if (state.clocks && state.clocks.dawn) state.clocks.dawn.value = Math.min(state.clocks.dawn.max, state.clocks.dawn.value + 1);
+  // a full day wraps to the next morning instead of pinning the world in endless night
+  if (state.clocks && state.clocks.dawn) {
+    const dc = state.clocks.dawn;
+    dc.value = dc.value >= dc.max ? 0 : dc.value + 1;
+  }
   const dawnValue = state.clocks && state.clocks.dawn ? state.clocks.dawn.value : 1;
   const slot = TIME_SLOTS[Math.min(3, Math.floor(dawnValue / 3))] || 'morning';
   state.visual.timeOfDay = slot;
