@@ -56,7 +56,7 @@
       // authored density so faces/poses stay crisp.
       const mobile = !!(root.EGGraphics && root.EGGraphics.isMobile);
       const smallScreen = Math.min((root.screen && root.screen.width) || 9999, (root.screen && root.screen.height) || 9999) <= 500;
-      const TAVERN_SPACING = Number(root.__TAVERN_SPACING__) || (mobile ? (smallScreen ? 4.0 : 3.0) : 2.05);
+      const TAVERN_SPACING = Number(root.__TAVERN_SPACING__) || (mobile ? (smallScreen ? 4.5 : 3.2) : 2.05);
       const envSpacing = DS * TAVERN_SPACING;
       let spacingScale = envSpacing;
       for (const [fn, oi] of [['box', 3], ['ball', 3], ['lathe', 4], ['tube', 4], ['torus', 4]]) {

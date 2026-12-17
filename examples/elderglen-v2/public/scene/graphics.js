@@ -7,6 +7,7 @@
   // pixel). Larger delivery targets render on the art grid and nearest-upscale in the renderer (720p = 640×360
   // art buffer enlarged 2×), exactly like the skill's preview pipeline — never splat 1280×720 natively.
   const RESOLUTIONS = [
+    { value: 384, width: 384, height: 216, artWidth: 384, artHeight: 216, label: '384×216 — phone fallback' },
     { value: 480, width: 480, height: 270, artWidth: 480, artHeight: 270, label: '480×270 — light' },
     { value: 640, width: 640, height: 360, artWidth: 640, artHeight: 360, label: '640×360 — crisp pixel art' },
     { value: 960, width: 960, height: 540, artWidth: 480, artHeight: 270, label: '960×540 — 2× retro' },
@@ -46,9 +47,10 @@
     performance: { resolution: 480, detail: 'low', atmosphere: 'off', opaque: true, fps: 60, drift: true },
     balanced: { resolution: 640, detail: 'medium', atmosphere: 'fog', opaque: true, fps: 60, drift: true },
     quality: { resolution: 1280, detail: 'medium', atmosphere: 'full', opaque: true, fps: 60, drift: true },
-    // Phones: 640x360 is the authored 640x360 art grid (same crisp art as 1280's 2x delivery), low detail trims
-    // splat count, and atmosphere off drops the renderer haze/shaft passes. Adaptive scaling can step down to 480.
-    mobile: { resolution: 640, detail: 'low', atmosphere: 'off', opaque: true, fps: 60, drift: true }
+    // Phones: 480x270 light preset — atmosphere off drops the renderer haze/shaft passes, low detail trims splat
+    // count, and the 480 art buffer gives the per-pixel pattern resolve 2.25x fewer pixels than 640. Adaptive scaling
+    // can still step down to 384x216.
+    mobile: { resolution: 480, detail: 'low', atmosphere: 'off', opaque: true, fps: 60, drift: true }
   };
   const IS_MOBILE = (() => {
     try {

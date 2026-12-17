@@ -625,14 +625,15 @@ Root causes were all in the stage/UI path (no ink runtime files needed changing)
 
 1. **Forced 720p/full-atmosphere preset on every device.** `tavern-stage.js` called `EGGraphics.applyPreset('quality')` at
    module load for all clients. Fix: `graphics.js` adds `mobile` as a device flag (`EGGraphics.isMobile`: mobile UA or
-   coarse pointer + small screen) and a `mobile` preset (`640x360`, `low` detail, atmosphere `off`); `tavern-stage.js`
-   applies `mobile` + `{lightShape:false, minRadius:0.25, minAlpha:1/255, supportRadius:2.5}` on phones and keeps
-   `quality` on desktop. 640x360 is the authored 640x360 art grid (same art detail as 1280's 2x delivery) with 4x fewer
-   output/resolve pixels; `lightShape:false` drops the 7x7 resolve smoothing loop to 3x3; `minRadius/minAlpha` cull
-   subpixel/negligible splats; `supportRadius:2.5` tightens quads. Desktop stays 1280x720/high look.
-2. **Splat count.** `tavern.js` scales env spacing on phones (`TAVERN_SPACING` 4.0 phone / 3.0 tablet; desktop 2.05),
-   cast characters keep their authored spacing. Count drops **136,266 -> 38,534 splats (-72%)**; visual at 390x844
-   checked against baseline (characters unchanged).
+   coarse pointer + small screen), a `384x216` fallback resolution tier, and a `mobile` preset (`480x270`, `low`
+   detail, atmosphere `off`); `tavern-stage.js` applies `mobile` +
+   `{lightShape:false, minRadius:0.25, minAlpha:1/255, supportRadius:2.5}` on phones and keeps `quality` on desktop.
+   480x270 gives the per-pixel pattern resolve 2.25x fewer pixels than 640 and 7x fewer than 1280; `lightShape:false`
+   drops the 7x7 resolve smoothing loop to 3x3; `minRadius/minAlpha` cull subpixel/negligible splats;
+   `supportRadius:2.5` tightens quads. Desktop stays 1280x720/high look.
+2. **Splat count.** `tavern.js` scales env spacing on phones (`TAVERN_SPACING` 4.5 phone / 3.2 tablet; desktop 2.05),
+   cast characters keep their authored spacing. Count drops **136,266 -> 31,551 splats (-77%)**; visual at 390x844
+   and 480x270 checked against baseline (characters unchanged; bricks/planks still resolve through the pattern pass).
 3. **Startup shader compile.** `tavern-stage.js` installs a narrow `WebGL2RenderingContext.prototype.shaderSource`
    trim hook before the renderer creates programs:
    - The cleanup resolve (`CLEAN_FS`, fragment with `u_look, u_dep` / `u_keep, u_lineClean`) is never enabled by the
@@ -642,15 +643,28 @@ Root causes were all in the stage/UI path (no ink runtime files needed changing)
      `keyAt()` always fetch `u_keyTex` cut that link **~6.4 s -> ~2.2 s** on ANGLE D3D11 (and proportionally elsewhere);
      output verified visually identical. The hook matches exact shader signatures (fragment with `out vec4 o;` +
      `Cell cellAtL(`) so it does not touch KEY_FS/other programs and fails safe if sources change.
+   - The eager featureless full splat fragment that `createSplatPipeline` compiles is never selected by the v2 stage
+     (both tavern and isolated studio render through the `ownerInAux` variant): its fragment half is stubbed to a tiny
+     output shader, cutting that program's link from ~1.25 s to ~0.5 s (its vertex half still compiles, and it is
+     the same 25.8k vertex source used by the live variant).
+   - On mobile the patterned resolve is also specialized: the per-pixel 3x3/7x7 light-smoothing loop is dropped
+     (`float t = A.y`) and patterned pixels (which already return an exact `u_pal[ci]` colour) return early before
+     the second dither + 64-entry nearest-palette loop. Bricks/planks/seams/palette bands stay, and the 2D overlay
+     carries grade/dim. This cuts POST_FS compile ~2.2 s -> ~1.58 s and removes ~9-25 texel fetches per pixel.
    - Renderer toolkit's `PixelLook` is wrapped (`Object.create(PixelLook)` + `paletteLookup:null`) to skip the optional
      lookup shader path.
-   - Mobile-lab startup waits total **~5.0 s** (vs ~11 s before the trim) in headless ANGLE D3D11; desktop quality
-     17.2 s -> ~14.4 s (full atmosphere adds extra programs).
-4. **Deferred heavy scripts.** `ink-studio.browser.js` (15 MB) and `ink_cast.js` (1.7 MB) are no longer blocking
-   `<script>` tags in `index.html`. `tavern-stage.js ensureSceneScripts()` dynamic-loads them in order when the Lab or
-   tavern first needs them, with a warm start 350 ms after first paint; `ensureWorld()` awaits it after the loading
-   poster paints. Start-screen ready time 1.4 s -> ~0.9 s headless; progressive captions
-   (`Carving oak and stone…` -> `Lighting the hearth…` -> `Warming the hearth…`) replace the silent freeze.
+   - Mobile-lab startup compile waits total **~3.6 s** (vs ~11 s before trims) on headless ANGLE D3D11; desktop
+     quality wait ~7.4 s and first load ~14 s (full atmosphere adds extra programs).
+4. **Deferred scripts + preload + HTTP gzip/ETag.** `index.html` no longer has blocking `<script>` tags for
+   `ink-studio.browser.js` (15 MB) and `ink_cast.js` (1.7 MB); it `<link rel=preload as=script>`s them, and
+   `tavern-stage.js` imports `/ink/webgl.mjs` dynamically too (removing the ~40-module graph from critical path) and
+   dynamic-loads the two classic scripts in order when the Lab/tavern needs them, warmed 200 ms after first paint.
+   `ensureWorld()` awaits `ensureSceneScripts()` after the loading poster paints with progressive captions
+   (`Carving oak and stone…` -> `Lighting the hearth…` -> `Warming the hearth…`). `server.js` now gzips static
+   JS/CSS/HTML/JSON/SVG (bundle 15.2 MB -> 4.16 MB, `ink_cast` 1.72 MB -> 1.02 MB), serves `Content-Encoding: gzip`
+   (headers warmed on server start), adds `ETag` + `304` and marks `/ink/**`, `ink_cast.js`, the poster and
+   `/assets/**` as `public, max-age=604800, immutable`; API JSON >1 KB is gzipped too. Start-screen ready 1.4 s -> ~0.6 s
+   in headless, and phone reloads skip the 17 MB re-download entirely.
 5. **Per-frame GPU/compositor cuts (`style.css`, `tavern-stage.js`):**
    - `applyCanvasFilter()` skips CSS `filter` on the WebGL canvas on mobile (the 2D overlay already draws dim/grade
      veils); CSS `filter` on a full-screen WebGL canvas is a per-frame compositing pass.
@@ -665,16 +679,17 @@ Root causes were all in the stage/UI path (no ink runtime files needed changing)
      animation is skipped on phones; loading poster opacity hand-off remains.
 6. **Runtime FPS guard.** `tick()` now measures fps from the true rAF delta (previous code accumulated the clamped
    animation `dt`), ignores frames >250 ms (tab hidden/compile), and calls `adaptQuality(fps)`: ignores the first
-   1.5 s after `readyAt` (poster hand-off/GC), then after two consecutive 0.5 s windows below 55 fps drops resolution
-   640 -> 480 (art becomes 480x270), and if still slow sets `lightShape:false, edges:false, drift:false,
-   supportRadius:2.5`. Desktop is untouched. (`S.adaptStage` prevents repeated GFX writes.)
+   1.5 s after `readyAt` (poster hand-off/GC), then after **four consecutive** 0.5 s windows below 55 fps drops
+   resolution 480 -> 384 (`384x216` art), and if still slow sets `lightShape:false, edges:false, drift:false,
+   supportRadius:2.5`. Desktop is untouched. (`S.adaptStage` prevents repeated GFX writes.) Transient hitches/screenshot
+   stalls cannot trigger a drop.
 
 **Measured (Windows headless Chrome, ANGLE D3D11 GTX 970, iOS UA + 390x844 DPR3 emulation):**
-- Mobile auto: pageReadyMs ~0.9-1.0 s; Lab ready 8.2 s including immediate deferred-script parse (tap after warm
-  ~7.7 s); before pass baseline was 13.2 s mobile-auto / 17.2 s quality with pageReady 1.4 s.
-- Steady state after 1.8 s settle: **240/240 frames over 4 s, avg 16.67 ms, p50 16.7, p95 16.8, max 16.8 ms,
-  0 long frames, 60 fps**, resolution stayed 640 (adaptive did not trigger); state `mobile` preset, 38,534 splats,
-  640x360, lightShape false, minRadius 0.25, supportRadius 2.5.
+- Mobile auto: pageReadyMs ~0.57-1.0 s; Lab ready ~6.0-6.5 s even when clicking immediately (scripts not yet warmed);
+  before pass baseline was 13.2 s mobile-auto / 17.2 s quality with pageReady 1.4 s.
+- Steady state after 1.8 s settle: **240/240 frames over 4 s, avg 16.67 ms, p50 16.7, p95 16.8, max 17.0 ms,
+  0 long frames, 60 fps**, resolution stayed 480 (adaptive did not trigger); state `performance`/mobile config,
+  **31,551 splats**, 480x270, lightShape false, minRadius 0.25, supportRadius 2.5.
 - Real desktop UA: preset `quality`, 136,266 splats, 1280x720; trimmed screen shows patterns intact.
 - `mobile_interact.mjs` 23/23; `node --test test/*.test.js` 46/46; console errors none; LAN server files match disk.
 - Temp perf tools: `probe_perf.mjs`, `probe_gl.mjs`, `probe_shv.mjs`, `probe_build.mjs`, `cfg_shot.mjs`,

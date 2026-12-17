@@ -3,7 +3,12 @@
 // The kernel/Director never touches DOM or animation directly: this module deterministically interprets
 // VisualState + visualCues (lights, smoke, fog, weather, grades, prop drops, camera, scene frames) on top
 // of the baked scene, and exposes the full cast action library through the Animation Lab.
-import { createRenderer } from '/ink/webgl.mjs';
+// The WebGL renderer module graph (~40 modules) is imported lazily together with the scene scripts, after the start
+// screen has painted; the first-load critical path only needs this stage controller + graphics settings.
+let rendererModulePromise = null;
+function ensureRendererModule() {
+  return rendererModulePromise ||= import('/ink/webgl.mjs');
+}
 
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -20,6 +25,7 @@ const RENDER_W = 1280, RENDER_H = 720, FOV = 56 * Math.PI / 180;
 //    inline keyCalc() fallback path is dead code; removing it cuts the POST_FS link from ~6.5 s to ~2.2 s with
 //    identical output (verified against reference screenshots).
 (function trimInkStudioShaders() {
+  const mobile = !!(window.EGGraphics && window.EGGraphics.isMobile);
   try {
     if (typeof WebGL2RenderingContext === 'undefined') return;
     const proto = WebGL2RenderingContext.prototype;
@@ -29,6 +35,11 @@ const RENDER_W = 1280, RENDER_H = 720, FOV = 56 * Math.PI / 180;
       if (typeof source === 'string') {
         if (source.indexOf('uniform sampler2D u_look, u_dep;') >= 0 && source.indexOf('uniform float u_keep, u_lineClean;') >= 0) {
           source = '#version 300 es\nprecision highp float;\nout vec4 o;\nvoid main(){ o = vec4(0.0); }\n';
+        } else if (source.indexOf('in vec2 v_d; in vec3 v_conic;') >= 0 && source.indexOf('ownerQual') < 0 && source.indexOf('v_ptSize') < 0 && source.length < 6000) {
+          // The eager featureless splat fragment compiled by createSplatPipeline is never selected for the v2 worlds
+          // (tavern and isolated studio both render through the ownerInAux variant); stub its fragment half so linking
+          // it costs ~nothing instead of ~1.2 s on ANGLE/FXC.
+          source = '#version 300 es\nprecision highp float;\nlayout(location=0) out vec4 o;\nvoid main(){ o = vec4(0.0); }\n';
         } else if (source.indexOf('out vec4 o;') >= 0 && source.indexOf('Cell cellAtL(') >= 0 && source.indexOf('ivec3 keyCalc(ivec2 q) {') >= 0) {
           const a = source.indexOf('ivec3 keyCalc(ivec2 q) {');
           const b = source.indexOf('bool differs', a);
@@ -40,6 +51,16 @@ const RENDER_W = 1280, RENDER_H = 720, FOV = 56 * Math.PI / 180;
               source = source.slice(0, k1) + 'ivec3 keyAt(ivec2 q) { ivec2 s = textureSize(u_keyTex, 0); if (q.x < 0 || q.y < 0 || q.x >= s.x || q.y >= s.y) return ivec3(-99999); ivec4 k = texelFetch(u_keyTex, q, 0); return k.w == 1 ? k.xyz : ivec3(-99999); }\n' + source.slice(k2);
             }
             source = source.replace('ivec3 keyCalc(ivec2 q);', '');
+            if (mobile) {
+              // Phone resolve budget: per-pixel patterned materials already return a palette colour and banded ramp
+              // shade. Drop the 3x3/7x7 neighbourhood light smoothing (9-25 texel fetches per pixel) and skip the
+              // second dither + 64-entry nearest-palette search for those already-palette pixels. The 2D overlay
+              // handles grade/dim; bricks, planks, seams and palette bands stay intact.
+              const s0 = source.indexOf('bool shp = u_shape > 0.5;');
+              const s1 = source.indexOf('int ci;', s0);
+              if (s0 >= 0 && s1 > s0) source = source.slice(0, s0) + 'float t = A.y;\n  ' + source.slice(s1);
+              source = source.replace('} else c = pixColour(p, c);\n  }', '} else c = pixColour(p, c);\n  }\n  if (g_pixed) return c;');
+            }
           }
         }
       }
@@ -66,7 +87,7 @@ if (GFX && typeof GFX.applyPreset === 'function') {
     if (MOBILE) GFX.set({ lightShape: false, minRadius: 0.25, minAlpha: 1 / 255, supportRadius: 2.5 });
   } catch { /* keep saved */ }
 }
-const GFX_FALLBACK = { resolution: MOBILE ? 640 : 1280, detail: MOBILE ? 'low' : 'medium', atmosphere: MOBILE ? 'off' : 'full', opaque: true, fps: 60, drift: true, cull: true, minRadius: 0, minAlpha: 0, supportRadius: 3, patterns: true, lightShape: !MOBILE, edges: true, surfaces: true };
+const GFX_FALLBACK = { resolution: MOBILE ? 480 : 1280, detail: MOBILE ? 'low' : 'medium', atmosphere: MOBILE ? 'off' : 'full', opaque: true, fps: 60, drift: true, cull: true, minRadius: 0, minAlpha: 0, supportRadius: 3, patterns: true, lightShape: !MOBILE, edges: true, surfaces: true };
 const FX_W_MOBILE = 480, FX_H_MOBILE = 270;
 function gfxState() { try { return (GFX && GFX.state) || GFX_FALLBACK; } catch { return GFX_FALLBACK; } }
 function pixelTarget() { try { return (GFX && GFX.pixels && GFX.pixels()) || { width: RENDER_W, height: RENDER_H }; } catch { return { width: RENDER_W, height: RENDER_H }; } }
@@ -440,11 +461,14 @@ function loadClassicScript(src) {
 // The Ink Studio bundle (15 MB) and the imported cast meshes (1.7 MB) are loaded off the start-screen critical path.
 // They are fetched after first paint / before the Lab or the tavern needs them, instead of parsing up front.
 function ensureSceneScripts() {
-  if (typeof window.makeBuilder === 'function' && window.EGInkCast) return Promise.resolve();
+  const scriptsReady = typeof window.makeBuilder === 'function' && window.EGInkCast;
+  const mod = ensureRendererModule();
+  if (scriptsReady) return mod.then(() => {});
   if (!sceneScriptsPromise) {
     sceneScriptsPromise = (async () => {
       if (typeof window.makeBuilder !== 'function') await loadClassicScript('/ink/dist/ink-studio.browser.js');
       if (!window.EGInkCast) await loadClassicScript('/scene/ink_cast.js');
+      await mod;
     })().catch(e => { sceneScriptsPromise = null; throw e; });
   }
   return sceneScriptsPromise;
@@ -475,6 +499,7 @@ async function ensureWorld() {
       // The palette-lookup post shader is a huge optional variant (multi-second ANGLE/Metal compile). The regular
       // palette resolve renders the same pixel art without it; skip it so first load is much faster.
       const renderLook = Object.assign(Object.create(PixelLook), { paletteLookup: null });
+      const { createRenderer } = await ensureRendererModule();
       S.renderer = createRenderer(S.glCanvas, { toolkit: { KIT, makeBuilder, makeSculpt, PixelLook: renderLook } });
     }
     S.scene = scene; S.world = world; S.mainWorld = world; S.ready = false;
@@ -1299,12 +1324,17 @@ function adaptQuality(fps) {
   // Let the first paint / poster hand-off / one-time GC settle before judging the steady frame budget.
   if (now - S.readyAt < 1500) { S.lowFps = 0; return; }
   if (fps < 55) S.lowFps++; else S.lowFps = 0;
-  if (S.lowFps < 2 || !GFX) return;
+  if (S.lowFps < 4 || !GFX) return;
   S.lowFps = 0;
   const st = gfxState();
   if (st.resolution > 480) {
     S.readyAt = now;
     try { GFX.setResolution(480); } catch { /* ignore */ }
+    return;
+  }
+  if (st.resolution > 384) {
+    S.readyAt = now;
+    try { GFX.setResolution(384); } catch { /* ignore */ }
     return;
   }
   if (S.adaptStage === 0) {
@@ -1489,7 +1519,7 @@ function init() {
   if (S.inited) return;
   try { createDom(); } catch (e) { sceneStartedError(e); }
   // Warm the deferred scene scripts after the start screen has painted so tapping Lab later skips the download/parse wait.
-  setTimeout(() => { if (typeof document === 'undefined' || document.visibilityState !== 'hidden') ensureSceneScripts().catch(() => {}); }, 350);
+  setTimeout(() => { if (typeof document === 'undefined' || document.visibilityState !== 'hidden') ensureSceneScripts().catch(() => {}); }, 200);
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true }); else init();
 

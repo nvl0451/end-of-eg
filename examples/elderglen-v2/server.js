@@ -5,6 +5,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const zlib = require('node:zlib');
 const { startSession, playTurn, retryTurn } = require('./engine/turn.js');
 const { publicView, migrateState } = require('./engine/world.js');
 const { createClient } = require('../elderglen/lib/llm.js');
@@ -16,6 +17,37 @@ const PUBLIC = path.join(ROOT, 'public');
 const SESSIONS = path.join(ROOT, 'sessions');
 const PORT = Number(process.env.PORT || 8790);
 const HOST = process.env.HOST || '127.0.0.1';
+const GZ_EXT = new Set(['.js', '.mjs', '.css', '.html', '.json', '.svg', '.txt']);
+const gzipCache = new Map();
+function compressedStatic(file, stat) {
+  const ext = path.extname(file).toLowerCase();
+  if (!GZ_EXT.has(ext) || stat.size < 1024) return null;
+  const hit = gzipCache.get(file);
+  if (hit && hit.mtimeMs === stat.mtimeMs && hit.size === stat.size) return hit.gz;
+  try {
+    const gz = zlib.gzipSync(fs.readFileSync(file), { level: 6 });
+    gzipCache.set(file, { mtimeMs: stat.mtimeMs, size: stat.size, gz });
+    return gz;
+  } catch { return null; }
+}
+function serveStatic(req, res, file, mime, cacheControl = 'no-cache') {
+  const stat = fs.statSync(file);
+  const etag = `"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`;
+  const headers = { 'Content-Type': mime, 'Cache-Control': cacheControl, 'ETag': etag, 'Last-Modified': stat.mtime.toUTCString(), 'Vary': 'Accept-Encoding' };
+  const inm = String(req.headers['if-none-match'] || '');
+  if (inm && (inm === '*' || inm.split(',').some(x => x.trim() === etag))) { res.writeHead(304, headers); return res.end(); }
+  const acceptsGzip = /\bgzip\b/i.test(String(req.headers['accept-encoding'] || ''));
+  const gz = acceptsGzip ? compressedStatic(file, stat) : null;
+  if (gz) {
+    headers['Content-Encoding'] = 'gzip'; headers['Content-Length'] = gz.length;
+    res.writeHead(200, headers);
+    return req.method === 'HEAD' ? res.end() : res.end(gz);
+  }
+  headers['Content-Length'] = stat.size;
+  res.writeHead(200, headers);
+  if (req.method === 'HEAD') return res.end();
+  return fs.createReadStream(file).pipe(res);
+}
 
 function loadKey() {
   if (process.env.OPENCODE_API_KEY) return process.env.OPENCODE_API_KEY.trim();
@@ -54,7 +86,15 @@ function createApp({ client = undefined } = {}) {
   };
   const sendJson = (res, status, obj) => {
     const body = JSON.stringify(obj);
-    res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Length': Buffer.byteLength(body) });
+    const headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };
+    if (body.length > 1024 && /\bgzip\b/i.test(String((res.req && res.req.headers && res.req.headers['accept-encoding']) || ''))) {
+      const gz = zlib.gzipSync(body);
+      headers['Content-Encoding'] = 'gzip'; headers['Content-Length'] = gz.length; headers['Vary'] = 'Accept-Encoding';
+      res.writeHead(status, headers);
+      return res.end(gz);
+    }
+    headers['Content-Length'] = Buffer.byteLength(body);
+    res.writeHead(status, headers);
     res.end(body);
   };
   const readBody = req => new Promise((resolve, reject) => {
@@ -151,9 +191,7 @@ function createApp({ client = undefined } = {}) {
           if (fs.existsSync(file) && fs.statSync(file).isFile()) {
             const ext = path.extname(file).toLowerCase();
             const mime = { '.mjs': 'text/javascript; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.png': 'image/png' }[ext] || 'application/octet-stream';
-            res.writeHead(200, { 'Content-Type': mime, 'Cache-Control': 'no-cache' });
-            if (req.method === 'HEAD') return res.end();
-            return fs.createReadStream(file).pipe(res);
+            return serveStatic(req, res, file, mime, 'public, max-age=604800, immutable');
           }
           return sendJson(res, 404, { error: 'Not found' });
         }
@@ -164,9 +202,8 @@ function createApp({ client = undefined } = {}) {
         if (fs.existsSync(file) && fs.statSync(file).isFile()) {
           const ext = path.extname(file).toLowerCase();
           const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml' }[ext] || 'application/octet-stream';
-          res.writeHead(200, { 'Content-Type': mime, 'Cache-Control': 'no-cache' });
-          if (req.method === 'HEAD') return res.end();
-          return fs.createReadStream(file).pipe(res);
+          const longCache = rel.startsWith('/assets/') || rel === '/scene/ink_cast.js' || rel === '/scene/tavern-poster.png';
+          return serveStatic(req, res, file, mime, longCache ? 'public, max-age=604800, immutable' : 'no-cache');
         }
         return sendJson(res, 404, { error: 'Not found' });
       }
@@ -185,6 +222,20 @@ if (require.main === module) {
     console.log('Elderglen v2');
     console.log('  play: http://' + HOST + ':' + PORT + '/');
     console.log('  llm:  ' + (srv.locals.llm ? 'OpenCode Go (deepseek-v4.1-flash)' : 'OFFLINE fallback (no key)'));
+    // Warm the gzip cache for the big scripts/UI on startup so the first phone request does not wait on compression.
+    const warm = [
+      path.join(REPO_ROOT, 'dist', 'ink-studio.browser.js'), path.join(PUBLIC, 'scene', 'ink_cast.js'),
+      path.join(PUBLIC, 'scene', 'cast.js'), path.join(PUBLIC, 'scene', 'tavern-stage.js'), path.join(PUBLIC, 'scene', 'tavern.js'),
+      path.join(PUBLIC, 'app.js'), path.join(PUBLIC, 'style.css'), path.join(PUBLIC, 'index.html'), path.join(PUBLIC, 'scene', 'tavern-stage.css')
+    ];
+    let wi = 0;
+    const warmNext = () => {
+      if (wi >= warm.length) return;
+      const f = warm[wi++];
+      try { if (fs.existsSync(f)) compressedStatic(f, fs.statSync(f)); } catch { /* ignore */ }
+      setImmediate(warmNext);
+    };
+    setImmediate(warmNext);
   });
 }
 module.exports = { createApp, PORT, HOST };
