@@ -51,9 +51,10 @@
       // keep their own authored density (only the user's detail setting applies) so faces and silhouettes stay crisp;
       // scene + five characters stays under 130k, inside the 150k budget.
       const DS = root.EGGraphics && typeof root.EGGraphics.detailScale === 'function' ? root.EGGraphics.detailScale() : 1;
-      // Mobile: the phone screen shows ~166 art px of the 640x360 frame across its width, so coarser environment dabs
-      // are visually invisible there while cutting the splat count (and bake + fill cost) by ~2.5x. Cast keeps its
-      // authored density so faces/poses stay crisp.
+      // Phones show a cropped band of the 640x360 frame (<= ~430 art px wide in the Lab stage) and the pixel materials
+      // resolve bricks/planks/seams for every output pixel, so coarser environment dabs stay dense enough there while
+      // cutting the splat count (and bake + sort + vertex work) ~4x against desktop. Cast characters keep their own
+      // authored density (meshes, not splats; ink_cast_lod.js supplies the phone mesh LOD).
       const mobile = !!(root.EGGraphics && root.EGGraphics.isMobile);
       const smallScreen = Math.min((root.screen && root.screen.width) || 9999, (root.screen && root.screen.height) || 9999) <= 500;
       const TAVERN_SPACING = Number(root.__TAVERN_SPACING__) || (mobile ? (smallScreen ? 4.5 : 3.2) : 2.05);

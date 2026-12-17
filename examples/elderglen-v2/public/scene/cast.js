@@ -517,7 +517,7 @@
         rest[i * 3 + 1] = origin[1] + G[3] * x + G[4] * y + G[5] * z;
         rest[i * 3 + 2] = origin[2] + G[6] * x + G[7] * y + G[8] * z;
       }
-      meta.push({ id: d.name, bone, v0: d.v0, v1: d.v1, kind: d.kind || '', origin, balls: d.balls || null });
+      meta.push({ id: d.name, bone, v0: d.v0, v1: d.v1, kind: d.kind || '', origin, balls: d.balls || null, on: false });
     }
     const materials = matList.map(n => ({ id: id + '-prop-' + n, color: PROP_COL[n] === undefined ? 0xff00ff : PROP_COL[n] }));
     const mesh = SM.create({ id: id + '-props', objectId: id + '-props', positions: rest, uvs, indices: idx, materials, faceMaterials: fm });
@@ -534,7 +534,7 @@
         slotStart = counts;
       }
     }
-    return { mesh, layer, internals, rest, slotStart, slotList, meta, nv };
+    return { mesh, layer, internals, rest, slotStart, slotList, meta, nv, anyOn: false };
   }
 
   function makeInkActor(K, id) {
@@ -588,8 +588,31 @@
   // Forward kinematics for the 10-bone skeleton (root -> head, root -> arm -> forearm, root -> leg -> shin) and
   // linear-blend skinning across up to two bones. Elbows and knees are real child joints, so sitting, kneeling,
   // crossed arms, trays and combat poses bend instead of rotating straight limbs.
+  // Rigid vertices are bucketed by their single bone and two-bone vertices by their bone pair, so inkPose can hoist
+  // every per-bone matrix / pivot / quaternion out of the inner loops (the skinning math itself is unchanged).
+  function buildSkinPlan(part, part2, w, nv) {
+    const rigidLists = Array.from({ length: 13 }, () => []);
+    const pairLists = new Map();
+    for (let i = 0; i < nv; i++) {
+      const p1 = part[i], f = w[i], p2 = part2[i];
+      if (p1 === p2 || f >= 0.999) rigidLists[p1].push(i);
+      else if (f <= 0.001) rigidLists[p2].push(i);
+      else {
+        const key = p1 * 16 + p2; // ordered pair: the blend weight f always belongs to p1
+        let row = pairLists.get(key);
+        if (!row) pairLists.set(key, row = { p1, p2, idx: [] });
+        row.idx.push(i);
+      }
+    }
+    return {
+      rigid: rigidLists.map(list => Int32Array.from(list)),
+      pairs: [...pairLists.values()].map(row => ({ p1: row.p1, p2: row.p2, idx: Int32Array.from(row.idx) }))
+    };
+  }
+
   function inkPose(actor, c) {
     const R = eulerDeg(c.bodyLean || 0, c.yaw || 0, c.bodyRoll || 0), tx = c.x, ty = c.y || 0, tz = c.z, ad = c.ad || 0;
+    actor.parked = ty < -30;
     const F = actor.F, B = actor.B, pa = actor.pivots;
     // root/pelvis bone (0): whole-body yaw/spin and fall tilt (bodyLean/bodyRoll)
     for (let k = 0; k < 9; k++) F[k] = R[k];
@@ -646,11 +669,20 @@
     if (ps && ps.layer && ps.slotStart && ps.layer.vertices instanceof Float32Array) {
       const pv = ps.layer.vertices, rest = ps.rest, SS = ps.slotStart, SL = ps.slotList, props = c.props;
       const isOn = name => props === name || (Array.isArray(props) && props.indexOf(name) >= 0) || !!(props && typeof props === 'object' && props[name]);
-      for (const m of ps.meta) {
+      let anyOn = false, changed = false;
+      for (let mi = 0; mi < ps.meta.length; mi++) {
+        const m = ps.meta[mi];
         if (!isOn(m.id)) {
-          for (let i = m.v0; i < m.v1; i++) for (let k = SS[i]; k < SS[i + 1]; k++) { const q = SL[k] * 5; pv[q] = 0; pv[q + 1] = -80; pv[q + 2] = 0; }
+          // Only write the far-below parking coordinates when a prop actually turns off; idle props stay untouched so
+          // the prop layer is neither re-skinned nor re-uploaded while nobody is holding anything.
+          if (m.on) {
+            for (let i = m.v0; i < m.v1; i++) for (let k = SS[i], ke = SS[i + 1]; k < ke; k++) { const q = SL[k] * 5; pv[q] = 0; pv[q + 1] = -80; pv[q + 2] = 0; }
+            m.on = false; changed = true;
+          }
           continue;
         }
+        anyOn = true;
+        if (!m.on) { m.on = true; changed = true; }
         const o = m.bone * 9, b3 = m.bone * 3;
         const f0 = F[o], f1 = F[o + 1], f2 = F[o + 2], f3 = F[o + 3], f4 = F[o + 4], f5 = F[o + 5], f6 = F[o + 6], f7 = F[o + 7], f8 = F[o + 8];
         const bx = B[b3], by = B[b3 + 1], bz = B[b3 + 2];
@@ -672,50 +704,58 @@
           const rx = rest[i * 3], ry = rest[i * 3 + 1], rz = rest[i * 3 + 2];
           let x = f0 * rx + f1 * ry + f2 * rz + bx, y = f3 * rx + f4 * ry + f5 * rz + by, z = f6 * rx + f7 * ry + f8 * rz + bz;
           if (hasScale) { x = tx + (x - tx) * sx; y = ty + (y - ty) * sy; z = tz + (z - tz) * sx; }
-          for (let k = SS[i]; k < SS[i + 1]; k++) { const q = SL[k] * 5; pv[q] = x; pv[q + 1] = y; pv[q + 2] = z; }
+          for (let k = SS[i], ke = SS[i + 1]; k < ke; k++) { const q = SL[k] * 5; pv[q] = x; pv[q + 1] = y; pv[q + 2] = z; }
         }
       }
-      ps.internals.revision = (ps.internals.revision || 0) + 1;
-      ps.layer.geometryRevision = (ps.layer.geometryRevision || 0) + 1;
-      ps.layer.__fastGeometry = true;
+      if (anyOn || changed) {
+        ps.internals.revision = (ps.internals.revision || 0) + 1;
+        ps.layer.geometryRevision = (ps.layer.geometryRevision || 0) + 1;
+        ps.layer.__fastGeometry = true;
+      }
+      ps.anyOn = anyOn;
     }
     const layer = actor.layer, internals = actor.internals, slotStart = actor.slotStart, slotList = actor.slotList;
     const verts = layer && slotStart && slotList && layer.vertices instanceof Float32Array ? layer.vertices : null;
     if (verts) {
-      // One pass: skin every source vertex (up to two bones) and write straight into the layer's draw-order slot(s).
-      for (let i = 0, j = 0; i < nv; i++, j += 3) {
-        const vx = base[j], vy = base[j + 1], vz = base[j + 2];
-        const p1 = part[i], f = w[i], p2 = part2[i];
-        let x, y, z;
-        if (p1 === p2 || f >= 0.999) {
-          const o = p1 * 9, b = p1 * 3;
-          x = F[o] * vx + F[o + 1] * vy + F[o + 2] * vz + B[b];
-          y = F[o + 3] * vx + F[o + 4] * vy + F[o + 5] * vz + B[b + 1];
-          z = F[o + 6] * vx + F[o + 7] * vy + F[o + 8] * vz + B[b + 2];
-        } else if (f <= 0.001) {
-          const o = p2 * 9, b = p2 * 3;
-          x = F[o] * vx + F[o + 1] * vy + F[o + 2] * vz + B[b];
-          y = F[o + 3] * vx + F[o + 4] * vy + F[o + 5] * vz + B[b + 1];
-          z = F[o + 6] * vx + F[o + 7] * vy + F[o + 8] * vz + B[b + 2];
-        } else {
-          const o1 = p1 * 9, b1 = p1 * 3, o2 = p2 * 9, b2 = p2 * 3, g = 1 - f;
-          const pv = piv[p1], pvx = pv[0], pvy = pv[1], pvz = pv[2];
-          const jx = F[o1] * pvx + F[o1 + 1] * pvy + F[o1 + 2] * pvz + B[b1];
-          const jy = F[o1 + 3] * pvx + F[o1 + 4] * pvy + F[o1 + 5] * pvz + B[b1 + 1];
-          const jz = F[o1 + 6] * pvx + F[o1 + 7] * pvy + F[o1 + 8] * pvz + B[b1 + 2];
-          const q1 = p1 * 4, q2 = p2 * 4;
-          let aw = Q[q1], ax = Q[q1 + 1], ay = Q[q1 + 2], az = Q[q1 + 3], bw = Q[q2], bx = Q[q2 + 1], by = Q[q2 + 2], bz = Q[q2 + 3];
-          if (aw * bw + ax * bx + ay * by + az * bz < 0) { bw = -bw; bx = -bx; by = -by; bz = -bz; }
+      // Skin each source vertex once (up to two bones) and write straight into the layer's draw-order slot(s).
+      // Vertices are bucketed by bone (rigid) or bone pair (blended) so per-bone transforms, pivots and quaternions
+      // are hoisted out of the hot loops; the deformation math is identical to the reference linear-blend skinning.
+      const plan = actor.skinPlan || (actor.skinPlan = buildSkinPlan(part, part2, w, nv));
+      for (let b = 0; b < 13; b++) {
+        const list = plan.rigid[b]; if (!list.length) continue;
+        const o = b * 9, b3 = b * 3;
+        const f0 = F[o], f1 = F[o + 1], f2 = F[o + 2], f3 = F[o + 3], f4 = F[o + 4], f5 = F[o + 5], f6 = F[o + 6], f7 = F[o + 7], f8 = F[o + 8];
+        const bx = B[b3], by = B[b3 + 1], bz = B[b3 + 2];
+        for (let n = 0; n < list.length; n++) {
+          const i = list[n], j = i * 3, vx = base[j], vy = base[j + 1], vz = base[j + 2];
+          let x = f0 * vx + f1 * vy + f2 * vz + bx, y = f3 * vx + f4 * vy + f5 * vz + by, z = f6 * vx + f7 * vy + f8 * vz + bz;
+          if (hasScale) { x = tx + (x - tx) * sx; y = ty + (y - ty) * sy; z = tz + (z - tz) * sx; }
+          for (let k = slotStart[i], ke = slotStart[i + 1]; k < ke; k++) { const q = slotList[k] * 5; verts[q] = x; verts[q + 1] = y; verts[q + 2] = z; }
+        }
+      }
+      for (let pi = 0; pi < plan.pairs.length; pi++) {
+        const pair = plan.pairs[pi], list = pair.idx, p1 = pair.p1, p2 = pair.p2;
+        const o1 = p1 * 9, b1 = p1 * 3, q1 = p1 * 4, q2 = p2 * 4;
+        const pv = piv[p1], pvx = pv[0], pvy = pv[1], pvz = pv[2];
+        const jx = F[o1] * pvx + F[o1 + 1] * pvy + F[o1 + 2] * pvz + B[b1];
+        const jy = F[o1 + 3] * pvx + F[o1 + 4] * pvy + F[o1 + 5] * pvz + B[b1 + 1];
+        const jz = F[o1 + 6] * pvx + F[o1 + 7] * pvy + F[o1 + 8] * pvz + B[b1 + 2];
+        const aw = Q[q1], ax = Q[q1 + 1], ay = Q[q1 + 2], az = Q[q1 + 3];
+        let bw = Q[q2], bx = Q[q2 + 1], by = Q[q2 + 2], bz = Q[q2 + 3];
+        if (aw * bw + ax * bx + ay * by + az * bz < 0) { bw = -bw; bx = -bx; by = -by; bz = -bz; }
+        for (let n = 0; n < list.length; n++) {
+          const i = list[n], j = i * 3, f = w[i], g = 1 - f;
           let qw = f * aw + g * bw, qx = f * ax + g * bx, qy = f * ay + g * by, qz = f * az + g * bz;
           const ql = 1 / Math.sqrt(qw * qw + qx * qx + qy * qy + qz * qz); qw *= ql; qx *= ql; qy *= ql; qz *= ql;
+          const vx = base[j], vy = base[j + 1], vz = base[j + 2];
           const ux = vx - pvx, uy = vy - pvy, uz = vz - pvz;
-          const tx = 2 * (qy * uz - qz * uy), ty = 2 * (qz * ux - qx * uz), tz = 2 * (qx * uy - qy * ux);
-          x = jx + ux + qw * tx + (qy * tz - qz * ty);
-          y = jy + uy + qw * ty + (qz * tx - qx * tz);
-          z = jz + uz + qw * tz + (qx * ty - qy * tx);
+          const ttx = 2 * (qy * uz - qz * uy), tty = 2 * (qz * ux - qx * uz), ttz = 2 * (qx * uy - qy * ux);
+          let x = jx + ux + qw * ttx + (qy * ttz - qz * tty);
+          let y = jy + uy + qw * tty + (qz * ttx - qx * ttz);
+          let z = jz + uz + qw * ttz + (qx * tty - qy * ttx);
+          if (hasScale) { x = tx + (x - tx) * sx; y = ty + (y - ty) * sy; z = tz + (z - tz) * sx; }
+          for (let k = slotStart[i], ke = slotStart[i + 1]; k < ke; k++) { const q = slotList[k] * 5; verts[q] = x; verts[q + 1] = y; verts[q + 2] = z; }
         }
-        if (hasScale) { x = tx + (x - tx) * sx; y = ty + (y - ty) * sy; z = tz + (z - tz) * sx; }
-        for (let k = slotStart[i], ke = slotStart[i + 1]; k < ke; k++) { const q = slotList[k] * 5; verts[q] = x; verts[q + 1] = y; verts[q + 2] = z; }
       }
       internals.revision = (internals.revision || 0) + 1;
       layer.geometryRevision = (layer.geometryRevision || 0) + 1;
@@ -1975,6 +2015,34 @@
       parts['scene.' + name] = { ids, pivot: def.pivot, ...(def.parent ? { parent: def.parent } : {}), ...(def.slices ? { slices: def.slices } : {}), ...(def.axis ? { axis: def.axis } : {}) };
     }
     const inkActors = sceneCfg.inkActors || {};
+    // Only feed the renderer the mesh layers that actually carry something this frame: a parked (undirected) actor and
+    // an actor's prop mesh with no prop in hand are left out of world.meshes so they cost neither a buffer upload nor
+    // a GPU draw. When no actor is visible the parked actor meshes stay listed (clipped far below the room) so the
+    // renderer keeps the same mesh-enabled pipeline variant instead of recompiling a splat-only one.
+    const inkMeshState = { sig: 0 };
+    const syncInkMeshes = () => {
+      let sig = 0, anyVisible = false, bit = 1;
+      for (let i = 0; i < ALL_IDS.length; i++) {
+        const a = inkActors[ALL_IDS[i]]; if (!a) continue;
+        if (!a.parked) { anyVisible = true; sig |= bit; if (a.propSys && a.propSys.anyOn) sig |= bit << 16; }
+        bit <<= 1;
+      }
+      if (!anyVisible) sig = -1;
+      if (sig === inkMeshState.sig) return;
+      inkMeshState.sig = sig;
+      const list = [];
+      if (anyVisible) {
+        for (let i = 0; i < ALL_IDS.length; i++) {
+          const a = inkActors[ALL_IDS[i]]; if (!a || a.parked) continue;
+          list.push(a.mesh);
+          if (a.propSys && a.propSys.anyOn) list.push(a.propSys.mesh);
+        }
+      } else {
+        for (let i = 0; i < ALL_IDS.length; i++) { const a = inkActors[ALL_IDS[i]]; if (a) list.push(a.mesh); }
+      }
+      W.meshes = list;
+    };
+    syncInkMeshes();
     const state = { actors: new Map(), order: [], pos: {}, cfg: sceneCfg };
     // Action registry: built-in actions first, scene `actions` override them / add new ones by name.
     const actionDefs = {};
@@ -2041,6 +2109,7 @@
       state.order = [...uniq.keys()];
       state.pos = {};
       for (const id of Object.keys(inkActors)) if (!state.actors.has(id)) inkHide(inkActors[id]);
+      syncInkMeshes();
       // The stage advances the puppet once a cast is directed; worlds with ink mesh actors always advance so hidden actors stay parked.
       W.castDriven = state.order.length > 0 || Object.keys(inkActors).length > 0;
     };
@@ -2148,6 +2217,7 @@
           idx++;
           finishPose(st, id, rootY, showMark, t, ph, P, k);
         }
+        syncInkMeshes();
       }
     });
     W.puppet = puppet;

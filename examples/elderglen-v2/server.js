@@ -202,7 +202,7 @@ function createApp({ client = undefined } = {}) {
         if (fs.existsSync(file) && fs.statSync(file).isFile()) {
           const ext = path.extname(file).toLowerCase();
           const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml' }[ext] || 'application/octet-stream';
-          const longCache = rel.startsWith('/assets/') || rel === '/scene/ink_cast.js' || rel === '/scene/tavern-poster.png';
+          const longCache = rel.startsWith('/assets/') || rel === '/scene/ink_cast.js' || rel === '/scene/ink_cast_lod.js' || rel === '/scene/tavern-poster.png';
           return serveStatic(req, res, file, mime, longCache ? 'public, max-age=604800, immutable' : 'no-cache');
         }
         return sendJson(res, 404, { error: 'Not found' });
@@ -224,7 +224,7 @@ if (require.main === module) {
     console.log('  llm:  ' + (srv.locals.llm ? 'OpenCode Go (deepseek-v4.1-flash)' : 'OFFLINE fallback (no key)'));
     // Warm the gzip cache for the big scripts/UI on startup so the first phone request does not wait on compression.
     const warm = [
-      path.join(REPO_ROOT, 'dist', 'ink-studio.browser.js'), path.join(PUBLIC, 'scene', 'ink_cast.js'),
+      path.join(REPO_ROOT, 'dist', 'ink-studio.browser.js'), path.join(PUBLIC, 'scene', 'ink_cast.js'), path.join(PUBLIC, 'scene', 'ink_cast_lod.js'),
       path.join(PUBLIC, 'scene', 'cast.js'), path.join(PUBLIC, 'scene', 'tavern-stage.js'), path.join(PUBLIC, 'scene', 'tavern.js'),
       path.join(PUBLIC, 'app.js'), path.join(PUBLIC, 'style.css'), path.join(PUBLIC, 'index.html'), path.join(PUBLIC, 'scene', 'tavern-stage.css')
     ];

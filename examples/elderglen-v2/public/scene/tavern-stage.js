@@ -24,15 +24,22 @@ const RENDER_W = 1280, RENDER_H = 720, FOV = 56 * Math.PI / 180;
 // 2. In the patterned resolve shader the renderer always runs its KEY_FS pass first and sets u_keyOn = 1, so the
 //    inline keyCalc() fallback path is dead code; removing it cuts the POST_FS link from ~6.5 s to ~2.2 s with
 //    identical output (verified against reference screenshots).
+// 3. createSplatPipeline eagerly links a featureless "full" splat program that the v2 worlds never bind (they always
+//    request a specialised owner/pattern variant). Both halves of that unused program are replaced with degenerate
+//    stubs: the 25.8 KB splat vertex shader is the same source the live variant compiles, so stubbing this copy saves
+//    a second full translation/link of it without touching the live program.
 (function trimInkStudioShaders() {
   const mobile = !!(window.EGGraphics && window.EGGraphics.isMobile);
   try {
     if (typeof WebGL2RenderingContext === 'undefined') return;
     const proto = WebGL2RenderingContext.prototype;
     if (proto.__egTavernShaderTrim) return;
-    const origShaderSource = proto.shaderSource;
+    const origShaderSource = proto.shaderSource, origAttach = proto.attachShader, origDetach = proto.detachShader, origLink = proto.linkProgram;
+    const featFS = new WeakSet(), splatVS = new WeakSet(), progShaders = new WeakMap();
+    const STUB_VS = '#version 300 es\nvoid main(){ gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }\n';
     proto.shaderSource = function (shader, source) {
       if (typeof source === 'string') {
+        if (source.indexOf('layout(location=1) in int a_index;') >= 0 && source.length > 12000) splatVS.add(shader);
         if (source.indexOf('uniform sampler2D u_look, u_dep;') >= 0 && source.indexOf('uniform float u_keep, u_lineClean;') >= 0) {
           source = '#version 300 es\nprecision highp float;\nout vec4 o;\nvoid main(){ o = vec4(0.0); }\n';
         } else if (source.indexOf('in vec2 v_d; in vec3 v_conic;') >= 0 && source.indexOf('ownerQual') < 0 && source.indexOf('v_ptSize') < 0 && source.length < 6000) {
@@ -40,6 +47,7 @@ const RENDER_W = 1280, RENDER_H = 720, FOV = 56 * Math.PI / 180;
           // (tavern and isolated studio both render through the ownerInAux variant); stub its fragment half so linking
           // it costs ~nothing instead of ~1.2 s on ANGLE/FXC.
           source = '#version 300 es\nprecision highp float;\nlayout(location=0) out vec4 o;\nvoid main(){ o = vec4(0.0); }\n';
+          featFS.add(shader);
         } else if (source.indexOf('out vec4 o;') >= 0 && source.indexOf('Cell cellAtL(') >= 0 && source.indexOf('ivec3 keyCalc(ivec2 q) {') >= 0) {
           const a = source.indexOf('ivec3 keyCalc(ivec2 q) {');
           const b = source.indexOf('bool differs', a);
@@ -60,11 +68,38 @@ const RENDER_W = 1280, RENDER_H = 720, FOV = 56 * Math.PI / 180;
               const s1 = source.indexOf('int ci;', s0);
               if (s0 >= 0 && s1 > s0) source = source.slice(0, s0) + 'float t = A.y;\n  ' + source.slice(s1);
               source = source.replace('} else c = pixColour(p, c);\n  }', '} else c = pixColour(p, c);\n  }\n  if (g_pixed) return c;');
+              // v2 never paints over patterns and never uses edge sprites (u_sprOn / u_paintOn stay 0): drop both
+              // dead branches so the resolve keeps only the pixColour + palette path.
+              const pr = source.indexOf('if (u_pixOn > 0.5) { if (u_sprOn > 0.5) {');
+              const pEnd = '} else c = pixColour(p, c);\n  }';
+              const pe = source.indexOf(pEnd, pr);
+              if (pr >= 0 && pe > pr) source = source.slice(0, pr) + 'if (u_pixOn > 0.5) c = pixColour(p, c);' + source.slice(pe + pEnd.length);
             }
           }
         }
       }
       return origShaderSource.call(this, shader, source);
+    };
+    proto.attachShader = function (program, shader) {
+      let set = progShaders.get(program);
+      if (!set) progShaders.set(program, set = []);
+      set.push(shader);
+      return origAttach.call(this, program, shader);
+    };
+    proto.linkProgram = function (program) {
+      const set = progShaders.get(program);
+      if (set && set.some(s => featFS.has(s))) {
+        const vs = set.find(s => splatVS.has(s));
+        if (vs) {
+          const stub = this.createShader(this.VERTEX_SHADER);
+          origShaderSource.call(this, stub, STUB_VS);
+          this.compileShader(stub);
+          origDetach.call(this, program, vs);
+          origAttach.call(this, program, stub);
+          progShaders.set(program, [stub]);
+        }
+      }
+      return origLink.call(this, program);
     };
     proto.__egTavernShaderTrim = true;
   } catch { /* shader trim is optional */ }
@@ -80,14 +115,14 @@ const ACTION_GROUP_ORDER = ['Ambient', 'Social', 'Work', 'Movement', 'Combat', '
 const GFX = window.EGGraphics;
 const MOBILE = !!(GFX && GFX.isMobile);
 if (GFX && typeof GFX.applyPreset === 'function') {
-  // Desktop keeps the full-quality look it always forced; phones start on the tuned 60 fps preset instead of 720p/full
-  // atmosphere (the 640x360 art grid is the same authored pixel art; adaptive scaling can still drop to 480x270).
+  // Desktop keeps the full-quality look it always forced; phones run the mobile preset on the authored 640x360 art
+  // grid (atmosphere off, low-detail splat spacing, character LOD and the other phone optimisations carry the budget).
   try {
     GFX.applyPreset(MOBILE ? 'mobile' : 'quality');
     if (MOBILE) GFX.set({ lightShape: false, minRadius: 0.25, minAlpha: 1 / 255, supportRadius: 2.5 });
   } catch { /* keep saved */ }
 }
-const GFX_FALLBACK = { resolution: MOBILE ? 480 : 1280, detail: MOBILE ? 'low' : 'medium', atmosphere: MOBILE ? 'off' : 'full', opaque: true, fps: 60, drift: true, cull: true, minRadius: 0, minAlpha: 0, supportRadius: 3, patterns: true, lightShape: !MOBILE, edges: true, surfaces: true };
+const GFX_FALLBACK = { resolution: MOBILE ? 640 : 1280, detail: MOBILE ? 'low' : 'medium', atmosphere: MOBILE ? 'off' : 'full', opaque: true, fps: 60, drift: true, cull: true, minRadius: 0, minAlpha: 0, supportRadius: 3, patterns: true, lightShape: !MOBILE, edges: true, surfaces: true };
 const FX_W_MOBILE = 480, FX_H_MOBILE = 270;
 function gfxState() { try { return (GFX && GFX.state) || GFX_FALLBACK; } catch { return GFX_FALLBACK; } }
 function pixelTarget() { try { return (GFX && GFX.pixels && GFX.pixels()) || { width: RENDER_W, height: RENDER_H }; } catch { return { width: RENDER_W, height: RENDER_H }; } }
@@ -467,7 +502,7 @@ function ensureSceneScripts() {
   if (!sceneScriptsPromise) {
     sceneScriptsPromise = (async () => {
       if (typeof window.makeBuilder !== 'function') await loadClassicScript('/ink/dist/ink-studio.browser.js');
-      if (!window.EGInkCast) await loadClassicScript('/scene/ink_cast.js');
+      if (!window.EGInkCast) await loadClassicScript(MOBILE ? '/scene/ink_cast_lod.js' : '/scene/ink_cast.js');
       await mod;
     })().catch(e => { sceneScriptsPromise = null; throw e; });
   }
@@ -1310,14 +1345,15 @@ function updateHud(force) {
   if (!el) return;
   if (!S.lab.active) return;
   const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
-  if (!force && now - S.lastHud < 400) return;
+  if (!force && now - S.lastHud < (S.mobile ? 1000 : 400)) return;
   S.lastHud = now;
   const text = `${S.lab.mode === 'ambient' ? 'Ambient choreography' : 'Stage center'} · splats ${S.worldCount.toLocaleString('en-US')} · ${S.fps.toFixed(0)} fps`;
   if (text !== S.lastHudText) { S.lastHudText = text; el.textContent = text; }
 }
 
-// Phone frame-budget guard: if the display refresh drops below ~55 fps for two consecutive half-second windows, step
-// the render down (640 -> 480 art resolution, then optional shader toggles) instead of living at 30-45 fps.
+// Phone frame-budget guard: resolution never drops below the authored 640x360 art grid. If the display refresh still
+// sits under ~55 fps for two seconds after the first-frame settle, trim only optional compositor extras (camera sway,
+// edge sprites) once instead of living at 30-45 fps.
 function adaptQuality(fps) {
   if (!S.mobile || !S.ready || !S.readyAt || typeof document === 'undefined' || document.visibilityState === 'hidden') return;
   const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
@@ -1326,20 +1362,11 @@ function adaptQuality(fps) {
   if (fps < 55) S.lowFps++; else S.lowFps = 0;
   if (S.lowFps < 4 || !GFX) return;
   S.lowFps = 0;
-  const st = gfxState();
-  if (st.resolution > 480) {
-    S.readyAt = now;
-    try { GFX.setResolution(480); } catch { /* ignore */ }
-    return;
-  }
-  if (st.resolution > 384) {
-    S.readyAt = now;
-    try { GFX.setResolution(384); } catch { /* ignore */ }
-    return;
-  }
+  // Keep the authored 640x360/full-DPR resolution on phones no matter what: the scene + character work below carries
+  // the frame budget. At worst trim optional compositor extras after a sustained drop.
   if (S.adaptStage === 0) {
     S.adaptStage = 1; S.readyAt = now;
-    try { GFX.set({ lightShape: false, edges: false, drift: false, supportRadius: 2.5 }); } catch { /* ignore */ }
+    try { GFX.set({ edges: false, drift: false }); } catch { /* ignore */ }
   }
 }
 

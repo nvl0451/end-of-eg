@@ -625,7 +625,8 @@ Root causes were all in the stage/UI path (no ink runtime files needed changing)
 
 1. **Forced 720p/full-atmosphere preset on every device.** `tavern-stage.js` called `EGGraphics.applyPreset('quality')` at
    module load for all clients. Fix: `graphics.js` adds `mobile` as a device flag (`EGGraphics.isMobile`: mobile UA or
-   coarse pointer + small screen), a `384x216` fallback resolution tier, and a `mobile` preset (`480x270`, `low`
+   coarse pointer + small screen), a `384x216` fallback resolution tier (both the 384 tier and the 480x270 mobile
+   default were removed again in pass 3 below), and a `mobile` preset (`480x270`, `low`
    detail, atmosphere `off`); `tavern-stage.js` applies `mobile` +
    `{lightShape:false, minRadius:0.25, minAlpha:1/255, supportRadius:2.5}` on phones and keeps `quality` on desktop.
    480x270 gives the per-pixel pattern resolve 2.25x fewer pixels than 640 and 7x fewer than 1280; `lightShape:false`
@@ -682,7 +683,8 @@ Root causes were all in the stage/UI path (no ink runtime files needed changing)
    1.5 s after `readyAt` (poster hand-off/GC), then after **four consecutive** 0.5 s windows below 55 fps drops
    resolution 480 -> 384 (`384x216` art), and if still slow sets `lightShape:false, edges:false, drift:false,
    supportRadius:2.5`. Desktop is untouched. (`S.adaptStage` prevents repeated GFX writes.) Transient hitches/screenshot
-   stalls cannot trigger a drop.
+   stalls cannot trigger a drop. **Superseded by pass 3: resolution never changes on phones any more; the guard only
+   disables `edges`/`drift` once after a sustained drop.**
 
 **Measured (Windows headless Chrome, ANGLE D3D11 GTX 970, iOS UA + 390x844 DPR3 emulation):**
 - Mobile auto: pageReadyMs ~0.57-1.0 s; Lab ready ~6.0-6.5 s even when clicking immediately (scripts not yet warmed);
@@ -694,6 +696,75 @@ Root causes were all in the stage/UI path (no ink runtime files needed changing)
 - `mobile_interact.mjs` 23/23; `node --test test/*.test.js` 46/46; console errors none; LAN server files match disk.
 - Temp perf tools: `probe_perf.mjs`, `probe_gl.mjs`, `probe_shv.mjs`, `probe_build.mjs`, `cfg_shot.mjs`,
   `probe_camera.mjs` (under `Temp/opencode`).
+
+### Mobile performance pass 3 (640x360 restored; cast + scene + shader-load optimisation)
+
+Phone feedback after pass 2: loading was fast but the iPhone 14 still did not hold 60 fps even at 480x270, and
+cutting resolution further was rejected. Diagnosis with in-page tick timers (mobile emulation, headless ANGLE D3D11):
+at 480x270 the **characters** were the part that had not been shrunk — full imported meshes are CPU-skinned every
+frame (`inkPose` ~4.1 ms/frame desktop) and re-uploaded as non-indexed draw buffers (~5 MB/frame) plus two prop layers
+(±347 KB/frame) even with no prop held; the depth **sort** of the splat list (~0.7 ms/frame desktop) and GL submit
+were the other per-frame costs. At 6x CPU throttling the tick took 14.9 ms/frame (58 fps); the target is a full
+640x360 authored-art frame instead of a 480x270 compromise.
+
+1. **Resolution restored (graphics.js, tavern-stage.js).** `PRESETS.mobile` is now `resolution: 640` (the authored
+   640x360 art grid that the 1280 preset also renders; 1280 only upscales it). The `384x216` tier is removed from
+   `RESOLUTIONS`, `GFX_FALLBACK` uses 640, and `adaptQuality()` no longer calls `setResolution()` at all — after four
+   consecutive sub-55 windows past the 1.5 s settle it only does one `GFX.set({edges:false, drift:false})` (optional
+   camera sway / edge sprites). Scene splat spacing stays at the pass-2 phone values (31,551 splats): coarser 5.5/6.5
+   trials (`probe_spacing.mjs`) visibly blobbified the hearth fire and embers, so 4.5 x low-detail is the ceiling.
+2. **Phone character LOD (`tools/gen-lod.cjs` -> `public/scene/ink_cast_lod.js`).** The generator clusters the
+   imported Mira/Bram vertices on a 3D grid **per UV chart** (chart = triangles connected through shared edges, so UV
+   islands never merge and the 512x512 pigment atlas stays valid), drops collapsed/duplicate triangles and quantises
+   positions/UVs exactly like the source. Shipped cell 0.032: Mira 29,071 -> 6,649 verts / 40,909 -> 7,997 tris;
+   Bram 26,543 -> 6,226 verts / 37,614 -> 7,523 tris (same palette, atlas, rigging, UVs; 647 KB vs 1.72 MB raw).
+   `ensureSceneScripts()` loads it only when `EGGraphics.isMobile` (desktop keeps full `ink_cast.js`); `index.html`
+   no longer preloads the desktop cast; `server.js` warms and marks `ink_cast_lod.js` immutable next to `ink_cast.js`.
+   Visual checks on the isolated studio (tablet 768x1024) at cells 0.025/0.032/0.038 showed 0.032 indistinguishable at
+   stage size while 0.038 started softening the face.
+3. **Skinned cast (`cast.js inkPose`).**
+   - `buildSkinPlan()` buckets rigid vertices by their single bone and two-bone vertices by ordered `(p1,p2)` pair;
+     `inkPose` hoists the per-bone 3x3 matrix + bias, pivot, joint translation (`jx/jy/jz`) and the two bone
+     quaternions (including the shortest-arc sign flip) out of the inner loops. The blend math is unchanged: verified
+     against the previous per-vertex algorithm in-page (max vertex delta 1.2e-7, float32 rounding) for idle/walk/
+     throw/sweep poses.
+   - Held props are stateful: `m.on` is written/parked only when a prop turns on or off, so when nobody holds
+     anything no prop vertex is touched, `ps.anyOn` stays false and the prop layer's geometryRevision is not bumped.
+   - `syncInkMeshes()` in `attachCast` (called from `W.direct()` and after each `puppet.pose`) builds `world.meshes`
+     from the cast state: visible actor meshes + prop meshes only while `ps.anyOn`. Parked actors and idle props are
+     omitted entirely (no upload, no draw, no GL uniforms). If no actor is visible the parked actor meshes stay listed
+     so the renderer keeps its mesh-enabled pipeline variant (an empty mesh list flips it into the opaque splat
+     variant and triggers a multi-second shader recompile on first use); hidden actors are already parked at y=-80.
+   - Result: no props held = 3 `bufferSubData`/frame (depth order + 2 actor layers, ~1.3 MB) and 2 mesh draws instead
+     of 5 uploads (~1.75 MB) and 4 mesh draws; held props add their layer back only while on. `inkPose` + puppet:
+     1.25 -> 0.75 ms/frame at 1x (0.68 ms -> ~0.5 ms in `inkPose` itself), render submit 1.54 -> 1.38 ms/frame.
+4. **Startup shader links (`tavern-stage.js` shader hook).** `createSplatPipeline` eagerly links a featureless "full"
+   splat program the v2 worlds never bind; besides stubbing its fragment half, the hook now also swaps its 25.8 KB
+   splat vertex shader for a degenerate stub at `linkProgram` time (tracked via `shaderSource`/`attachShader`), so
+   that unused program links in ~4 ms instead of ~490 ms and the live owner/pattern variant still compiles the real VS.
+   On mobile the patterned resolve also drops the dead `u_sprOn` (edge sprites) and `u_paintOn` branches (v2 never
+   paints patterns): live POST_FS 21,553 -> 20,909 chars. Lab-open shader wait on headless ANGLE D3D11 (probe_shlink):
+   3.7 s -> 2.2 s (Lab ready ~6.2-7.4 s -> ~5.2-5.7 s; JS world build ~1.1 s unchanged). HUD DOM text is throttled to
+   1000 ms on phones (it is hidden in the portrait lab anyway).
+5. **Measured (headless Chrome ANGLE D3D11 GTX 970, iOS UA 390x844 DPR3, unless noted):**
+   - Phone mobile preset: `pageReady` ~0.4-1.2 s; Lab ready ~5.2-5.7 s; steady state 240/240 frames over 4 s, avg
+     16.67 ms, 60 fps, 0 long frames, **640x360**, 31,551 splats, `preset: mobile`, lightShape false, supportRadius
+     2.5; `debug().state.resolution` stays 640 after the adaptive window.
+   - Tick breakdown per frame (probe_throttle, desktop headless): 1x anim 1.25->0.75 ms, render 1.54->1.38 ms, overlay
+     0.14 ms, total 2.96->2.30 ms; 4x throttle total 10.62->8.0 ms; **6x throttle total 14.94->8.37 ms (58 -> ~60 fps
+     proxy)**. Props active (sweep + juggle): 4 mesh layers listed, idle returns to 2; no pipeline stall on toggle.
+   - Desktop UA: preset `quality`, 136,266 splats, 1280x720, full cast (29,071/26,543 verts), 240/240 frames 60 fps;
+     screenshot identical to pass 2 (patterned resolve hook is mobile-only; the stub program is unused on both).
+   - Unchanged truths: on sorted (non-opaque) splat rendering `minRadius`/`minAlpha`/`supportRadius` only affect the
+     sort-free opaque path, so further splat-fill gains would need opaque mode (blocked by mesh layers in the runtime)
+     or fewer/coarser splats (rejected visually). Scene-side work in this pass is therefore shader link/compile time,
+     HUD/DOM churn and keeping the resolution policy stable; the per-frame win is on the character pipeline.
+   - Verification: `node --test test/*.test.js` 46/46; `mobile_interact.mjs` 23/23 (touch orbit/pinch/actions,
+     isolated studio, game hotspot/tooltip/speech/journal/bag, no console errors); `mobile_shots.mjs` (390x844) and
+     `mobile_states.mjs` (game turn 1 + overlays) console errors none; `probe_verify.mjs` skinning equivalence.
+   - Temp probes added: `probe_time.mjs`, `probe_throttle.mjs`, `probe_props.mjs`, `probe_verify.mjs`, `probe_perf.mjs`,
+     `probe_spacing.mjs`, `probe_lod.mjs`, `probe_shlink.mjs`, `probe_loadprof.mjs`, `probe_glcalls.mjs`, `probe_gls.mjs`,
+     `probe_fill.mjs`, `probe_deskshot.mjs` (under `Temp/opencode`).
 
 ### Director VisualState / cue bridge (no rebake)
 `applyVisual(visual, cues)` maps declarative kernel state onto runtime-only effects:
