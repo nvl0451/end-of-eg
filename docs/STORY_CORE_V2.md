@@ -41,13 +41,15 @@
 | Пространство | Статус | Где лежит |
 |---|---|---|
 | **Таверна, интерьер** `tavern_in` | **готово, v2, живой сим** (60 fps, 4 актёра, огонь, Lab) | `examples/elderglen-v2/public/scene/tavern.js` (966 строк) + `tavern-stage.js` + `living.js` + `cast.js` |
-| **Площадь** `square` (предварительная; дублирует экстерьер таверны и конюшни) | **preliminary**, legacy-сцена | `examples/elderglen/square.js` (699 строк, `EGMakeSquare`, сцена `village_square`, 7 хотспотов: `goto_tavern`, `goto_stables`, `goto_herbalist`, `goto_castle`, `goto_forest`, `well`, `stalls`, до 10 актёров); превью `docs/previews/village-square.png`; референс `.claude/skills/ink-studio-pixel-3d/references/square.reference.js` |
+| **Площадь** `square` (предварительная; дублирует экстерьер таверны и конюшни) | **порт в v2 (S1)**: legacy-сцена с масштабируемой плотностью сплэтов (`opts.spacing`), 46k сплэтов, сборка ~2 с, 60 fps | `examples/elderglen-v2/public/scene/square.js` (порт `examples/elderglen/square.js`, `EGMakeSquare`, сцена `village_square`, 7 хотспотов: `goto_tavern`, `goto_stables`, `goto_herbalist`, `goto_castle`, `goto_forest`, `well`, `stalls`); превью `docs/previews/village-square.png`; референс `.claude/skills/ink-studio-pixel-3d/references/square.reference.js` |
 | **Экстерьер замка** `castle_ext` | **exists-branch** (чужой worktree, не в `main`) | `D:\eg\end-of-eg-castle\examples\elderglen\castle.js` + `keep-paint.js` (ветка `feat/castle-exterior` / `heartwood`), превью `castle-720p.png`, `castle-awake-720p.png` |
 | **Экстерьер хижины** `hut_ext` | **exists-branch** (чужой worktree, не в `main`) | `D:\eg\end-of-eg-castle\examples\elderglen\herbalist.js` + `hut-paint.js` (ветки `feat/heartwood-v19`, `feat/herbalist-mere-v7`), превью `herbalist-720p.png`, `herbalist-scene-app.png` |
-| **Конюшня** `stables_in` | prototype (надо смоделировать) | — |
-| **Хижина, интерьер** `hut_in` | prototype | — |
-| **Замок, интерьер** `castle_in` | prototype | — |
-| **Лес** `forest` | prototype | — |
+| **Конюшня** `stables_in` | **прототип S1** (`spaces.js`: стойла, лошадь, ясли, сено, фонари; 68k сплэтов desktop / 29k phone, 60 fps) | `examples/elderglen-v2/public/scene/spaces.js` |
+| **Хижина, интерьер** `hut_in` | **прототип S1** (`spaces.js`: очаг с котлом, полки со склянками, пучки трав, стол, свечи; 47k / 21k, 60 fps) | `spaces.js` |
+| **Замок, интерьер** `castle_in` | **прототип S1** (`spaces.js`: колонны, помост и трон, знамёна, длинный стол со свечами, жаровни, люстра; 63k / 27k, 60 fps) | `spaces.js` |
+| **Лес** `forest` | **прототип S1** (`spaces.js`: лунная тропа, сосны, Чёрный омут с бликами, рунный камень, светлячки; 85k / 38k, 60 fps) | `spaces.js` |
+
+**S1 — location stage в `tavern-stage.js`:** реестр `STAGE_LOCS` (6 ядровых локаций → 6 пространств), ленивая загрузка сцен (`/scene/square.js`, `/scene/spaces.js`), кэш миров `spaceCache`, `applyLocationWorld(loc)`, `syncGame(view)` переключает мир по `view.player.location`, камера из `world.cam`, `isTavernActive()` = активна любая показанная локация, таверна-сим и Lab остаются на `S.mainWorld`; отладочный `EGTavernStage.showLocation(loc)`; API `locations()`, `space()`. Игровые хотспоты-объекты (`getHotspots`) — из меты пространств.
 
 Старые иконки-локации (256×256) для UI/карты: `examples/elderglen/assets/locations/*.png` (forest, herbalist_shack, lord_castle, stables, tavern, village_square). Каст: `LOOKS` в `cast.js` уже содержит все 24 образа (6 ядровых + 18 экстра), но в живом сим-касте сейчас только `mira, bram, igan, elyra`; `ink_cast.js` даёт mesh-актёров для `mira, bram`, остальные скульптятся сплэтами.
 
@@ -310,7 +312,7 @@
 | Этап | Содержание | Критерий приёмки | Статус |
 |---|---|---|---|
 | **S0. Сюжетное ядро (прототип)** | `story-core.js` (созвездие, улики-паспорта, каст-листы, врата, магия, `checkCase`, `varietyReport`) + `test-story.cjs` + этот документ | 10/10 тестов; 300 seed → 0 ошибок, ≥280 уникальных комбинаций | **сделано** |
-| **S1. Локации-прототипы** | реестр пространств и `setLocation` в stage; площадь из legacy `square.js`; минимальные splat-сцены `stables_in`, `forest`, `hut_in`, `castle_in`; интеграция найденных `castle_ext`/`hut_ext` после их мержа в `main` | 8 пространств открываются, переключение <100 мс, 60 fps на desktop/phone, 0 ошибок консоли | запланировано |
+| **S1. Локации-прототипы** | реестр пространств и `setLocation` в stage; площадь из legacy `square.js`; минимальные splat-сцены `stables_in`, `forest`, `hut_in`, `castle_in`; интеграция найденных `castle_ext`/`hut_ext` после их мержа в `main` | 8 пространств открываются, переключение <100 мс, 60 fps на desktop/phone, 0 ошибок консоли | **сделано (S1)**: все 6 ядровых локаций открываются в v2 (`tavern_in`, `square`, `stables_in`, `forest`, `hut_in`, `castle_in`); сборка 0.2–2.5 с, 12k–145k сплэтов desktop / 21k–38k phone, 60 fps, 0 ошибок; `castle_ext`/`hut_ext` ждут мержа веток |
 | **S2. Каст деревни** | Лорд, Леди, стража (adder/viper/cobra/mamba), шпионы — в живом симе по `location`; приход/уход через двери/ворота; простые idle-планы | в таверне/площади/замке одновременно ≥6 персонажей, 60 fps, терминал/диалог с ними в live-режиме | запланировано |
 | **S3. Ядро: врата, улики-объекты, показания** | `state.case/gates/testimony`, `clue.physical/state`, проверка врат в `MOVE`, `testimony` из `perceiveSpeech`, уничтожение улик огнём, `Screen`-связка с `story-core` | seed 12345 проходится ≥2 путями; сожжённая улика уводит на показания; 46/46 + новые тесты | запланировано |
 | **S4. Магия** | `omen`-улика в `SEARCH` (Элира/дух), `old_pact` → `forest_bond`, духи-свидетели, змей-эпик | магические кейсы имеют отдельный канал правды | запланировано |

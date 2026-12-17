@@ -144,13 +144,13 @@ const DUST = Array.from({ length: 64 }, (_, i) => ({ x: (i * 197.3 + 31) % RENDE
 
 const S = {
   inited: false, rig: null, frameEl: null, glCanvas: null, fxCanvas: null, ctx: null, sceneFrameEl: null, noticeEl: null, loadingEl: null, gameMount: null, labEl: null, labMount: null,
-  renderer: null, world: null, mainWorld: null, studioWorld: null, isolated: false, studioBuilding: null, scene: null, worldCount: 0, building: null,
+  renderer: null, world: null, mainWorld: null, studioWorld: null, isolated: false, studioBuilding: null, scene: null, worldCount: 0, mainWorldCount: 0, spaceScene: null, spaceLoc: null, previewLoc: null, building: null,
   ready: false, running: false, raf: 0, lastTs: 0, t: 0, labClock: 0, fps: 0, fpsAcc: 0, fpsN: 0, fpsAt: 0, lastFilter: '', renderCam: null,
   cam: null, home: null, camAnim: null, focusReturnAt: 0, lastVisualFocus: 'wide', sway: 1, drag: null, lastGameSession: null,
   mobile: MOBILE, fxW: RENDER_W, fxH: RENDER_H, lastHud: 0, lastHudText: '', lowFps: 0, adaptStage: 0, readyAt: 0,
   sim: null, simFireSmoke: 0, lastFireSmoke: 0, fireVisuals: [], paintedOrig: null, paintedK: {}, lastSimHudAt: 0, paintAcc: 0, barkNext: 0, barks: [], bubbles: [], bubbleSeq: 0, burntOut: false, palMix: 0,
   lab: { active: false, actor: 'mira', mode: 'center', venue: 'tavern', current: { mira: 'idle', bram: 'idle' }, timers: { mira: 0, bram: 0 }, rage: { mira: false, bram: false } },
-  game: { active: false, tavern: false, view: null, actors: [] },
+  game: { active: false, tavern: false, shown: false, loc: null, view: null, actors: [] },
   fx: FX,
 };
 
@@ -317,11 +317,12 @@ function installLabButtons() {
 function cloneCam(c) { return c ? { target: [...c.target], dist: c.dist, yaw: c.yaw, pitch: c.pitch } : null; }
 function gameHomeCam() {
   const c = S.world && S.world.cam;
-  if (labPortraitLayout()) {
+  const isTavern = !S.mainWorld || S.world === S.mainWorld;
+  if (isTavern && labPortraitLayout()) {
     // Portrait phone: frame Mira & Bram at the bar in the middle band between the HUD and the command deck.
     return { target: [3.55, 1.25, -1.6], dist: 6.4, yaw: -0.1, pitch: 0.08 };
   }
-  if (gameLandscapeLayout()) {
+  if (isTavern && gameLandscapeLayout()) {
     // Landscape phone: keep the pair above the compact command deck.
     return { target: [3.55, 1.02, -1.6], dist: 6.5, yaw: -0.1, pitch: 0.08 };
   }
@@ -330,7 +331,7 @@ function gameHomeCam() {
 // In-game tavern guard rails: keep the eye in front of the open side, inside the walls and under the roof beams.
 const GAME_CAM_LIMITS = { yaw: [-0.62, 0.62], pitch: [-0.04, 0.55], eyeMinY: 0.75, eyeMaxY: 5.9, wallX: 4.9 };
 function clampGameCam(cam) {
-  if (!cam || S.lab.active) return cam;
+  if (!cam || S.lab.active || (S.mainWorld && S.world && S.world !== S.mainWorld)) return cam;
   const L = GAME_CAM_LIMITS, target = cam.target || [0, 0, 0], dist = Math.max(0.5, Number(cam.dist) || 1);
   let yMin = L.yaw[0], yMax = L.yaw[1], pMin = L.pitch[0], pMax = L.pitch[1];
   const cp = Math.max(0.2, Math.cos(Number(cam.pitch) || 0));
@@ -544,7 +545,9 @@ async function ensureWorld() {
       S.renderer = createRenderer(S.glCanvas, { toolkit: { KIT, makeBuilder, makeSculpt, PixelLook: renderLook } });
     }
     S.scene = scene; S.world = world; S.mainWorld = world; S.ready = false;
+    world.spaceId = 'tavern_in'; world.kernelLoc = 'tavern';
     S.worldCount = world.count || (world.data ? Math.round(world.data.length / 16) : 0);
+    S.mainWorldCount = S.worldCount; S.spaceLoc = null; S.spaceScene = null;
     if (S.lab.active) setupLabScene();
     else if (S.game.active && S.game.tavern) setupGameScene();
     else { world.direct(BUILD_ACTORS); setCameraHome(gameHomeCam()); }
@@ -558,6 +561,109 @@ async function ensureWorld() {
     if (S.loadingEl) S.loadingEl.querySelector('.eg-load-text').textContent = 'Could not build the tavern: ' + (e && e.message ? e.message : e);
     throw e;
   } finally { S.building = null; }
+}
+
+// ================================================================ village spaces (S1): location stage
+// Kernel location -> v2 space + builder. The tavern is the existing v2 diorama; the square is the preliminary legacy
+// scene (EGMakeSquare); the other four are minimal splat spaces from spaces.js (EGMakeSpace). Exteriors of the keep and
+// the herbalist hut live in the branch worktree and can be mapped here later without changing the registry shape.
+const STAGE_LOCS = {
+  tavern: { space: 'tavern_in', builder: 'tavern', label: 'The Gilded Ram' },
+  village_square: { space: 'square', builder: 'square', label: 'Village square', spacing: 4.4 },
+  stables: { space: 'stables_in', builder: 'stables', label: 'The stables' },
+  forest: { space: 'forest', builder: 'forest', label: 'The forest' },
+  herbalist_shack: { space: 'hut_in', builder: 'hut_in', label: 'The herbalist\'s hut' },
+  lord_castle: { space: 'castle_in', builder: 'castle_in', label: 'The keep' }
+};
+const spaceCache = {};      // kernel location -> { scene, world }
+const spaceScenes = {};     // builder name -> scene object
+function spaceScriptReady(name) {
+  if (name === 'square') return typeof window.EGMakeSquare === 'function';
+  return typeof window.EGMakeSpace === 'function' && !!(window.EGMakeSpace.META && window.EGMakeSpace.META[name]);
+}
+async function ensureSpaceScript(builder) {
+  if (spaceScriptReady(builder)) return;
+  if (builder === 'square') await loadClassicScript('/scene/square.js');
+  else await loadClassicScript('/scene/spaces.js');
+  if (!spaceScriptReady(builder)) throw new Error('Space script did not register ' + builder);
+}
+function makeSpaceWorld(loc) {
+  const def = STAGE_LOCS[loc]; if (!def) return null;
+  const SS = (typeof SpriteSurface !== 'undefined' ? SpriteSurface : window.SpriteSurface);
+  const kit = { KIT, makeBuilder, makeSculpt, PixelLook, ...(SS ? { SpriteSurface: SS } : {}) };
+  let scene = spaceScenes[def.builder];
+  if (!scene) {
+    scene = def.builder === 'square' ? window.EGMakeSquare(kit, window.EGCast) : window.EGMakeSpace(def.builder, kit, window.EGCast);
+    spaceScenes[def.builder] = scene;
+  }
+  const wopts = { actors: [] };
+  if (def.spacing != null) wopts.spacing = MOBILE ? def.spacing + 2.4 : def.spacing;      // square (legacy sphere scene)
+  else if (def.builder !== 'square' && MOBILE) wopts.spacing = 1.55;                        // spaces.js: coarser on phones
+  const world = scene.build(scene.seed || 7, wopts);
+  world.spaceId = def.space; world.kernelLoc = loc; world.spaceName = def.label;
+  return { scene, world };
+}
+async function ensureStageRenderer() {
+  if (S.renderer) return;
+  // The palette-lookup post shader is a huge optional variant (multi-second ANGLE/Metal compile). The regular
+  // palette resolve renders the same pixel art without it; skip it so first load is much faster.
+  const renderLook = Object.assign(Object.create(PixelLook), { paletteLookup: null });
+  const { createRenderer } = await ensureRendererModule();
+  S.renderer = createRenderer(S.glCanvas, { toolkit: { KIT, makeBuilder, makeSculpt, PixelLook: renderLook } });
+}
+async function ensureLocationWorld(loc) {
+  if (loc === 'tavern') return ensureWorld();
+  if (spaceCache[loc]) return spaceCache[loc].world;
+  const def = STAGE_LOCS[loc]; if (!def) return null;
+  if (S.spaceBuilding && S.spaceBuilding[loc]) return S.spaceBuilding[loc];
+  S.spaceBuilding = S.spaceBuilding || {};
+  S.spaceBuilding[loc] = (async () => {
+    showLoading('Unfolding ' + (def.label || 'the village') + '…');
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    await ensureSceneScripts();
+    await ensureStageRenderer();
+    await ensureSpaceScript(def.builder);
+    const built = makeSpaceWorld(loc);
+    spaceCache[loc] = built;
+    return built.world;
+  })();
+  try { return await S.spaceBuilding[loc]; } finally { delete S.spaceBuilding[loc]; }
+}
+function applyLocationWorld(loc) {
+  if (loc === 'tavern') {
+    if (!S.mainWorld) return false;
+    S.world = S.mainWorld; S.spaceScene = null; S.spaceLoc = null; S.worldCount = S.mainWorldCount || S.mainWorld.count || 0;
+    return true;
+  }
+  const c = spaceCache[loc]; if (!c) return false;
+  S.world = c.world; S.spaceScene = c.scene; S.spaceLoc = loc; S.worldCount = c.world.count || 0;
+  return true;
+}
+function setupSpaceGameScene(loc, resetCamera) {
+  const w = S.world; if (!w) return;
+  if (w.clearActorOverrides) w.clearActorOverrides();
+  if (w.direct) w.direct([]);
+  S.game.actors = [];
+  if (resetCamera) setCameraHome(gameHomeCam());
+}
+async function showLocationDebug(loc) {
+  if (S.lab.active) return false;
+  if (!S.inited) createDom();
+  const wrap0 = $('stage-wrap'); if (wrap0) wrap0.classList.add('tavern-live');
+  if (S.gameMount) { mountRig(S.gameMount); S.gameMount.classList.remove('hidden'); }
+  if (loc === 'tavern') {
+    if (!S.mainWorld) { try { await ensureWorld(); } catch (e) { sceneStartedError(e); return false; } }
+    S.previewLoc = 'tavern';
+    applyLocationWorld('tavern'); S.game.shown = false; S.game.tavern = false; S.game.loc = 'tavern';
+    S.ready = true; hideLoading(); revealCanvas();
+    setCameraHome(gameHomeCam()); ensureLoopIfNeeded(); return true;
+  }
+  if (!STAGE_LOCS[loc]) return false;
+  try { await ensureLocationWorld(loc); } catch (e) { sceneStartedError(e); return false; }
+  S.previewLoc = loc; S.game.shown = false; S.game.tavern = false; S.game.loc = loc;
+  applyLocationWorld(loc); S.ready = true; hideLoading(); revealCanvas();
+  setCameraHome(gameHomeCam()); ensureLoopIfNeeded();
+  return true;
 }
 
 function setupGameScene(resetCamera = true) {
@@ -1305,7 +1411,7 @@ function parkRig() {
   if (S.gameMount) S.gameMount.classList.add('hidden');
   const wrap = $('stage-wrap'); if (wrap) wrap.classList.remove('tavern-live');
 }
-function loopWanted() { return !!(S.world && (S.lab.active || (S.game.active && S.game.tavern))); }
+function loopWanted() { return !!(S.world && (S.lab.active || S.previewLoc || (S.game.active && S.game.shown))); }
 function startLoop() {
   if (S.running) return;
   S.running = true; S.lastTs = 0;
@@ -1324,39 +1430,53 @@ function ensureLoopIfNeeded() {
 function syncGame(view) {
   if (!S.inited) createDom();
   const prevTavern = S.game.tavern;
+  const prevShown = !!(S.game.active && S.game.shown);
+  const prevLoc = S.game.loc;
   S.game.view = view || null;
   const active = !!(view && view.player);
   const loc = active ? view.player.location : null;
+  const def = loc && STAGE_LOCS[loc] ? STAGE_LOCS[loc] : null;
   S.game.active = active;
+  S.game.loc = loc;
   S.game.tavern = loc === 'tavern';
+  S.game.shown = !!(active && def);
   if (S.lab.active) return;
   const wrap = $('stage-wrap');
-  if (!S.game.tavern) {
+  if (!S.game.shown) {
     parkRig(); stopLoop();
     if (wrap) { wrap.classList.remove('tavern-live'); wrap.style.filter = ''; wrap.classList.remove('grade-blood', 'grade-cold', 'grade-ash', 'grade-warm', 'shake'); }
     return;
   }
+  S.previewLoc = null;
   // New session: reset transient staging before applying the first view visual.
   const sid = view.sessionId || (view.meta && view.meta.sessionId) || null;
   const newSession = !!(sid && sid !== S.lastGameSession);
   if (newSession) { S.lastGameSession = sid; resetFx(true); closeSceneFrame(true); resetChandelierFx(true); if (S.world === S.mainWorld && S.sim) resetSceneState(true, 'tavern'); }
-  const entered = newSession || !prevTavern;
+  const entered = newSession || !prevShown || prevLoc !== loc;
   const gm = S.gameMount || (createDom(), S.gameMount);
   if (wrap) wrap.classList.add('tavern-live');
   if (gm) { mountRig(gm); gm.classList.remove('hidden'); }
-  if (S.world) {
-    setupGameScene(entered);
-    applyVisualState(view.visual);
+  const reveal = () => {
+    if (S.lab.active || !S.game.shown || S.game.loc !== loc) return;
+    if (loc === 'tavern') {
+      if (S.world !== S.mainWorld) applyLocationWorld('tavern');
+      setupGameScene(entered);
+    } else {
+      applyLocationWorld(loc);
+      setupSpaceGameScene(loc, entered);
+      hideLoading();
+    }
+    applyVisualState(S.game.view && S.game.view.visual);
     ensureLoopIfNeeded();
     if (S.ready) revealCanvas();
+  };
+  if (loc === 'tavern') {
+    if (S.mainWorld) reveal();
+    else ensureWorld().then(reveal).catch(sceneStartedError);
+  } else if (spaceCache[loc]) {
+    reveal();
   } else {
-    if (wrap) wrap.classList.add('tavern-live');
-    ensureWorld().then(() => {
-      if (S.lab.active || !S.game.tavern) return;
-      setupGameScene(true);
-      applyVisualState(S.game.view && S.game.view.visual);
-      ensureLoopIfNeeded();
-    }).catch(sceneStartedError);
+    ensureLocationWorld(loc).then(reveal).catch(sceneStartedError);
   }
 }
 
@@ -1364,6 +1484,8 @@ function openLab() {
   if (!S.inited) createDom();
   if (S.lab.active) return;
   S.lab.active = true;
+  S.previewLoc = null;
+  if (S.mainWorld && S.world !== S.mainWorld) { S.world = S.mainWorld; S.worldCount = S.mainWorldCount || S.mainWorld.count || 0; S.spaceLoc = null; }
   S.labEl.classList.remove('hidden');
   S.labEl.classList.add('building');
   const lm = S.labMount; mountRig(lm);
@@ -1401,14 +1523,11 @@ function closeLab() {
   if (S.isolated) { S.isolated = false; if (S.mainWorld) S.world = S.mainWorld; if (S.fxCanvas) S.fxCanvas.style.display = ''; }
   if (S.world && S.world === S.mainWorld && S.sim) resetSceneState(true, 'tavern');
   S.barks.length = 0; S.barkNext = 0;
-  if (S.game.active && S.game.tavern) {
+  if (S.game.active && (S.game.tavern || S.game.shown)) {
     const wrap = $('stage-wrap'); if (wrap) wrap.classList.add('tavern-live');
     const gm = S.gameMount; if (gm) { mountRig(gm); gm.classList.remove('hidden'); }
-    if (S.world) {
-      setupGameScene();
-      applyVisualState(S.game.view && S.game.view.visual);
-      ensureLoopIfNeeded();
-    }
+    if (S.mainWorld && S.world !== S.mainWorld) { S.world = S.mainWorld; S.worldCount = S.mainWorldCount || S.mainWorld.count || 0; }
+    syncGame(S.game.view);
   } else {
     parkRig(); stopLoop();
   }
@@ -1597,9 +1716,9 @@ function applyCue(c) {
 function applyVisual(v, cues) {
   if (!S.inited) createDom();
   if (S.lab.active) return;
-  if (!S.game.active || !S.game.tavern) return;
+  if (!S.game.active || !(S.game.tavern || S.game.shown)) return;
   applyVisualState(v);
-  if (S.sim && v) { if (v.timeOfDay) S.sim.setTimeOfDay(v.timeOfDay); if (v.weather && v.weather.type) S.sim.setWeather(v.weather.type, v.weather.intensity); }
+  if (S.sim && v && S.world === S.mainWorld) { if (v.timeOfDay) S.sim.setTimeOfDay(v.timeOfDay); if (v.weather && v.weather.type) S.sim.setWeather(v.weather.type, v.weather.intensity); }
   if (Array.isArray(cues)) for (const c of cues) applyCue(c);
 }
 
@@ -2041,7 +2160,7 @@ function tick(now) {
     adaptQuality(S.fps);
   }
   if (S.lab.active) updateLabTimers();
-  if (S.sim && !S.isolated) syncSimToStage(dt);
+  if (S.sim && !S.isolated && S.world === S.mainWorld) syncSimToStage(dt);
   if (S.lab.active && S.lab.mode === 'ambient' && S.t - S.lastSimHudAt > 0.25) { S.lastSimHudAt = S.t; updateSimHud(); }
   if (S.world && S.renderer) {
     try {
@@ -2214,10 +2333,14 @@ if (document.readyState === 'loading') document.addEventListener('DOMContentLoad
 
 window.EGTavernStage = {
   syncGame, applyVisual, openLab, closeLab,
-  isTavernActive: () => !S.lab.active && !!(S.game.active && S.game.tavern),
+  isTavernActive: () => !S.lab.active && !!(S.game.active && S.game.shown),
+  space: () => (S.world && S.world.spaceId) || null,
+  locations: () => Object.keys(STAGE_LOCS).map(k => ({ loc: k, space: STAGE_LOCS[k].space, builder: STAGE_LOCS[k].builder, label: STAGE_LOCS[k].label, cached: k === 'tavern' ? !!S.mainWorld : !!spaceCache[k] })),
+  showLocation: loc => showLocationDebug(loc),
   applyCue: c => applyCue(c),
   debug: () => ({
-    ready: S.ready, running: S.running, lab: { ...S.lab }, game: { active: S.game.active, tavern: S.game.tavern, actors: S.game.actors }, worldCount: S.worldCount,
+    ready: S.ready, running: S.running, lab: { ...S.lab }, game: { active: S.game.active, tavern: S.game.tavern, loc: S.game.loc, shown: S.game.shown, actors: S.game.actors }, worldCount: S.worldCount,
+    loc: S.game.loc, space: (S.world && S.world.spaceId) || null, preview: S.previewLoc, cachedSpaces: Object.keys(spaceCache),
     splats: S.world && S.world.count, fps: +S.fps.toFixed(1), t: +S.t.toFixed(2), fxTarget: { ...FX.T }, fxCur: { ...FX.C },
     chand: S.world && S.world.stageFx ? { ...S.world.stageFx.chand } : null, actions: Object.keys((window.EGCast && window.EGCast.DEFAULT_ACTIONS) || {}),
     camera: S.cam ? cloneCam(S.cam) : null, sceneFrame: FX.sceneFrame,
