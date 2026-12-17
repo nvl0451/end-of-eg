@@ -130,6 +130,7 @@
     const castIds = s.here.map(n => n.id).filter(id => GP.STAGE_CAST.includes(id));
     try { await T.showLocation(s.loc, castIds, s.space); } catch (e) { console.warn('[story] stage failed', e); }
     if (token !== U.stageToken) return;
+    T.world()?.setDomainState?.(s.sitePhase,true);
     hideLoading();
   }
 
@@ -168,6 +169,20 @@
     if (U.dialog.length) showNextDialog();
     else { U.dialogOpen = false; const el = $('st-dialog'); if (el) el.classList.add('hidden'); }
   }
+  function toll() {
+    try {
+      if (window.EGSfx && !window.EGSfx.isEnabled()) return;
+      const ctx=new AudioContext(), t=ctx.currentTime;
+      for(const frequency of [98,196,293,408,521,783]){
+        const osc=ctx.createOscillator(), gain=ctx.createGain();
+        osc.frequency.value=frequency;
+        gain.gain.setValueAtTime(.052,t);
+        gain.gain.exponentialRampToValueAtTime(.0001,t+5);
+        osc.connect(gain).connect(ctx.destination); osc.start(t); osc.stop(t+5);
+      }
+      setTimeout(()=>ctx.close(),5500);
+    } catch { sfx('door'); }
+  }
   function onClick(e) {
     const btn = e.target.closest && e.target.closest('[data-act]');
     if (!btn) {
@@ -180,6 +195,21 @@
     const id = btn.dataset.id, op = btn.dataset.op, arg = btn.dataset.arg;
     switch (a) {
       case 'travel': sfx('click'); { const r = act(() => U.S.travel(btn.dataset.loc)); if (r && r.ok) { U.npc = null; syncNpcModal(); } break; }
+      case 'inspect':
+        root.EGTavernStage?.labFocus(id);
+        if (arg) toast(arg,4200);
+        break;
+      case 'site': {
+        const r = act(() => U.S.intervene(id));
+        if (r?.ok) {
+          const s = U.S.snapshot();
+          root.EGTavernStage?.world()?.setDomainState?.(s.sitePhase);
+          root.EGTavernStage?.labFocus('wide');
+          if (s.space === 'forest' && s.sitePhase === 1) toll();
+          else sfx('door');
+        }
+        break;
+      }
       case 'search': sfx('click'); act(() => U.S.search()); break;
       case 'omen': sfx('click'); act(() => U.S.readOmen()); break;
       case 'enter': sfx('door'); act(() => U.S.enterInterior()); break;
@@ -284,6 +314,11 @@
 
     const acts = [];
     if (!s.ending) {
+      if(s.details.length){
+        acts.push('<button type="button" class="st-pill" data-act="inspect" data-id="wide">Wide view</button>');
+        for(const [id,label,detail] of s.details) acts.push('<button type="button" class="st-pill" data-act="inspect" data-id="'+esc(id)+'" data-arg="'+esc(detail)+'">'+esc(label)+'</button>');
+        for(const a of s.siteActions) acts.push('<button type="button" class="st-pill st-primary" data-act="site" data-id="'+esc(a.id)+'">'+esc(a.label)+' <span class="st-sub">'+esc(a.cost)+'</span></button>');
+      }
       const placeShort = s.inside ? (s.gate ? '' : (s.locName + ' — inside')) : s.locName;
       acts.push(`<button type="button" class="st-pill st-primary" data-act="search"${s.canSearch ? '' : ' disabled title="' + esc(s.searchHint) + '"'}>Search <span class="st-sub">1 turn</span></button>`);
       if (!s.canSearch && s.searchHint) acts.push(`<span class="st-muted">${esc(s.searchHint)}</span>`);

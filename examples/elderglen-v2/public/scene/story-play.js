@@ -178,6 +178,8 @@
   // ------------------------------------------------------------------ presence
   function npcsAt(G) {
     const cs = G.run.case, out = [];
+    // Elyra leads invited visitors inside. Stealth keeps her at the threshold.
+    if (G.space === 'hut_in' && ['invite','offering'].includes(G.run.gatesOpen.hut_in) && cs.cast.elyra) out.push('elyra');
     for (const id of Object.keys(cs.cast)) { const p = placeOf(cs, id); if (p && p.loc === G.loc && p.space === G.space) out.push(id); }
     for (const id of Object.keys(cs.extras)) { const p = placeOf(cs, id); if (p && p.loc === G.loc && p.space === G.space) out.push(id); }
     return out;
@@ -258,6 +260,56 @@
   }
 
   // ------------------------------------------------------------------ place actions
+  // Story state owns every permanent change. Each object has a single intervention
+  // and a one-time follow-up. Neither is required to obtain any base clue.
+  const SITES = {
+    hut_in: ['elyra','Break the rowan lattice','Unweave it with Elyra','Rebind the ward',
+      'The twigs crack. Condensation outlines old finger marks on the glass.',
+      'Elyra ties the knots backwards. The glass clears from the inside.'],
+    castle_in: ['lady_harmon','Pry off the seal','Ask Lady Harmon to unseal it','Replace the seal',
+      'Under the enamel you find a second impression. Someone used the royal signet twice.',
+      'Lady Harmon holds the wax to a brazier. Two different hands pressed it.'],
+    stables_in: ['igan','Break the yard brace','Have Igan lift the brace','Rig a new latch',
+      'Cold air crosses the stalls. Now you can read the muddy tracks against the light.',
+      'Igan steadies the mare and lifts the bar. She turns towards a second trail.'],
+    forest: ['spirit_influence','Haul the bell rope','Follow the whisper','Read the submerged register',
+      'A second bell answers below. Black water slides from the roof of a church.',
+      'A voice in the fog sings a low note. Stone rises through the reeds, dripping lakeweed.']
+  };
+  function siteOptions(G) {
+    const run=G.run, space=G.space, site=SITES[space];
+    if(!site || !requireAlive(G) || !RT.isAccessible(run,space,run.time)) return [];
+    const phase=run.sites?.[space]||0;
+    if(phase===2)return [];
+    if(phase===1)return [{id:'restore',label:site[3],cost:'1 turn · −1 heat'}];
+    if(space==='forest' && (!run.case.magic.active || !run.items.rowan_twig))return [];
+    const list=[{id:'force',label:site[1],cost:'1 turn · +1 heat · better search'}];
+    if(npcsAt(G).includes(site[0]))list.unshift({id:'help',label:site[2],cost:'1 turn · trust · better search'});
+    return list;
+  }
+  function intervene(G,id) {
+    if(!siteOptions(G).some(o=>o.id===id))return {ok:false,why:'unavailable',text:'That opportunity has passed.'};
+    const run=G.run,space=G.space,site=SITES[space],before=snap(run);
+    RT.changeSite(run,space,id,site[0]);
+    G.steps++;
+    const text=id==='restore'?(space==='forest'?
+      'Every name in the register belongs to a tree on the bank. The last line is still wet.':
+      'You leave a small green cross where the fastening used to be. The commotion dies away.'):
+      site[id==='help'?5:4]+' Searches here gain 20 percentage points.';
+    push(G,'prepare',text);
+    aftermath(G,before);
+    return {ok:true,phase:run.sites[space],turn:run.turn};
+  }
+
+  // Free observations for scene inspection. No clue IDs or hidden case truth.
+  const DETAILS={
+    hut_in:[['ward','Rowan window','The knots can be undone from this side.'],['hearth','Green still','The vapour falls towards the coals.'],['shelves','Drying press','Each poison has its antidote on the shelf below.'],['table','Herbarium','A pressed leaf has left the outline of a tiny hand.']],
+    stables_in:[['middle_stall','Yard door','Raking light would pick out a trail through the straw.'],['horse','Black mare','A coin is stitched inside her bridle. The date is tomorrow.'],['trough','Trough','The water trembles before the mare moves.']],
+    castle_in:[['throne','Royal seal','A fine seam circles the clasp.'],['banner_w','Standard','The serpent points towards the stairs.'],['solar','Solar','The steps are worn along one edge only.'],['table','Treaty table','One place has been set for someone left-handed.']],
+    forest:[['bell','Bell','An old parish rhyme says to carry rowan when the old magic stirs.'],['rune_stone','Parish stone','The sign is a bell rope seen through its reflection.'],['mere','Boat','The boatman holds the rope as though listening to a pulse.']]
+  };
+
+
   function search(G) {
     if (!requireAlive(G)) return { ok: false, why: 'ended' };
     const run = G.run, cs = run.case, def = LOC_BY_ID[G.loc];
@@ -566,6 +618,7 @@
       isInside: inside,
       canLeave: inside,
       omen: { active: !!cs.magic.active && !!omenClue, here: omenHere(G), found: run.omenFound, loreOk, placeLabel: omenClue ? omenClue.placeLabel : null },
+      details: DETAILS[G.space] || [], siteActions: siteOptions(G), sitePhase: run.sites?.[G.space] || 0,
       canSearch: !run.verdict && !noCluesLeftHere(G),
       searchHint: noCluesLeftHere(G) ? 'Nothing more to find here.' : '',
       searched: G.searches[G.loc + '|' + G.space] || 0,
@@ -582,7 +635,7 @@
   }
 
   // ------------------------------------------------------------------ bound session API (for UI + tests)
-  const ACTIONS = ['travel', 'enterInterior', 'leaveInterior', 'tryGate', 'search', 'readOmen', 'talk', 'present', 'socialize', 'doFavor', 'pay', 'threaten', 'accuse', 'errand'];
+  const ACTIONS = ['intervene', 'travel', 'enterInterior', 'leaveInterior', 'tryGate', 'search', 'readOmen', 'talk', 'present', 'socialize', 'doFavor', 'pay', 'threaten', 'accuse', 'errand'];
   function bind(G) {
     const S = { G };
     for (const a of ACTIONS) S[a] = (...args) => API[a](G, ...args);
@@ -605,7 +658,7 @@
 
   const API = {
     LOCS, LOC_BY_ID, LOC_ORDER, STAGE_CAST, FAVORS, ITEMS, ERRAND_LIST,
-    createGame, start, restore, serialize, bind, SAVE_KEY, TOPIC_LABELS, TOPIC_ORDER, snapshot, travel, enterInterior, leaveInterior, tryGate, gateHint, search, readOmen, omenHere,
+    createGame, start, restore, serialize, bind, SAVE_KEY, TOPIC_LABELS, TOPIC_ORDER, snapshot, intervene, travel, enterInterior, leaveInterior, tryGate, gateHint, search, readOmen, omenHere,
     talk, present, socialize, doFavor, pay, threaten, accuse, errand, npcsAt, npcsHere, buildEnding, evidenceOptions,
     npcView, placeOf, nameOf, stationOf, portraitOf, clone, needForAccuse, noCluesLeftHere, evidence: evidenceOptions
   };

@@ -337,6 +337,10 @@ function focusTargetFor(name) {
   const n = String(name || 'wide').toLowerCase();
   const base = S.lab.active ? labHomeCam() : gameHomeCam();
   if (n === 'wide' || n === 'player' || n === 'all' || n === 'room' || n === 'none') return base;
+  if (S.world?.setDomainState) {
+    const p = S.world.getHotspots().find(p => p.id === n);
+    if (p) return { target: [p.x,p.y,p.z], dist: n === 'bell' ? 8 : 5, yaw: 0, pitch: .12 };
+  }
   if (S.lab.active) {
     if (n === 'mira' || n === 'bram') {
       const h = S.world && S.world.getHotspots ? S.world.getHotspots().find(p => p.id === n) : null;
@@ -536,7 +540,7 @@ async function ensureWorld() {
 // Kernel location -> v2 space + builder. Tavern is the v2 diorama; the square is the preliminary legacy scene;
 // the keep (castle.js + keep-paint.js) and the herbalist hut (herbalist.js + hut-paint.js, Heartwood v20) are the
 // first-person vista exteriors ported from the art branches; their interiors (castle_in / hut_in) and the stables and
-// forest are minimal splat spaces from spaces.js. Locations with an exterior + interior carry a `subs` map; the game
+// forest are playable locations from domains.js. Locations with an exterior + interior carry a `subs` map; the game
 // enters the interior when the story/cue says SPACE (or EGStoryCore gate logic allows) — exterior is the default.
 const STAGE_LOCS = {
   tavern: { space: 'tavern_in', builder: 'tavern', label: 'The Gilded Ram' },
@@ -563,14 +567,14 @@ function spaceScriptReady(builder) {
   if (builder === 'square') return typeof window.EGMakeSquare === 'function';
   if (builder === 'castle') return typeof window.EGMakeCastle === 'function' && !!window.KeepPaint;
   if (builder === 'herbalist') return typeof window.EGMakeHerbalist === 'function' && !!window.HutPaint;
-  return typeof window.EGMakeSpace === 'function' && !!(window.EGMakeSpace.META && window.EGMakeSpace.META[builder]);
+  return typeof window.EGMakeDomain === 'function' && !!(window.EGMakeDomain.META && window.EGMakeDomain.META[builder]);
 }
 async function ensureSpaceScript(builder) {
   if (spaceScriptReady(builder)) return;
   if (builder === 'square') await loadClassicScript('/scene/square.js');
   else if (builder === 'castle') { if (!window.KeepPaint) await loadClassicScript('/scene/keep-paint.js'); if (typeof window.EGMakeCastle !== 'function') await loadClassicScript('/scene/castle.js'); }
   else if (builder === 'herbalist') { if (!window.HutPaint) await loadClassicScript('/scene/hut-paint.js'); if (typeof window.EGMakeHerbalist !== 'function') await loadClassicScript('/scene/herbalist.js'); }
-  else await loadClassicScript('/scene/spaces.js');
+  else await loadClassicScript('/scene/domains.js');
   if (!spaceScriptReady(builder)) throw new Error('Space script did not register ' + builder);
 }
 function makeSpaceWorld(loc, spaceId) {
@@ -583,13 +587,13 @@ function makeSpaceWorld(loc, spaceId) {
     if (def.builder === 'square') scene = window.EGMakeSquare(kit, window.EGCast);
     else if (def.builder === 'castle') scene = window.EGMakeCastle(kit, window.EGCast);
     else if (def.builder === 'herbalist') scene = window.EGMakeHerbalist(kit, window.EGCast);
-    else scene = window.EGMakeSpace(def.builder, kit, window.EGCast);
+    else scene = window.EGMakeDomain(def.builder, kit, window.EGCast);
     spaceScenes[key] = scene;
   }
   const wopts = {};
   if (def.cast && def.cast.length) wopts.actors = def.cast.map(id => ({ id, mood: 'calm' }));
   if (def.spacing != null) wopts.spacing = MOBILE ? def.spacing + 2.4 : def.spacing;      // square (legacy splat budget)
-  else if (def.builder !== 'square' && def.builder !== 'castle' && def.builder !== 'herbalist' && MOBILE) wopts.spacing = 1.55; // spaces.js: coarser on phones
+  else if (def.builder !== 'square' && def.builder !== 'castle' && def.builder !== 'herbalist' && MOBILE) wopts.spacing = 1.55; // domains.js: coarser on phones
   const world = scene.build(scene.seed || 7, wopts);
   world.spaceId = def.space; world.kernelLoc = loc; world.spaceName = def.label;
   // legacy vista scenes advertise their native art grid on the scene object (640x360): carry it onto the world so the

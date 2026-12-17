@@ -133,6 +133,16 @@
   }
 
   // ---------------------------------------------------------------- clues: searching, omen
+  function changeSite(run,space,id,npc) {
+    (run.sites ||= {})[space] = id === 'restore' ? 2 : 1;
+    if (id === 'help') {
+      run.trust[npc] = Math.min(1,(run.trust[npc] || 0)+.15);
+      checkBreaking(run,npc);
+    } else run.heat = Math.max(0,run.heat+(id === 'force' ? 1 : -1));
+    note(run,'site',{space,id,npc:id==='help'?npc:null});
+    spend(run,1);
+    if(run.heat >= run.rules.maxHeat) finish(run,'unsolved','exposed');
+  }
   function searchLocation(run, loc, opts) {
     if (run.verdict) return { found: [] };
     const cs = run.case, found = [];
@@ -142,7 +152,7 @@
     const eligible = cs.clues.filter(c => !run.cluesFound.includes(c.id) && c.location === loc && isAccessible(run, c.space, run.time) && (!spaceFilter || c.space === spaceFilter));
     if (!eligible.length) { spend(run, 1); return { found: [], empty: true }; }
     const roll = d100(rng(run, 'search', loc));
-    const success = roll <= Math.round(diffOf(run).search * 100);
+    const success = roll <= Math.round(diffOf(run).search * 100) + (run.sites?.[spaceFilter] ? 20 : 0);
     spend(run, TIME_COST.search);
     if (success) { for (const c of eligible.slice(0, 2)) { run.cluesFound.push(c.id); found.push(c.id); note(run, 'clue', { id: c.id, loc }); } }
     else note(run, 'search_fail', { loc, roll });
@@ -496,7 +506,7 @@
     };
   }
 
-  const api = { createRun, playRun, playMatrix, playtestReport, runSummary, STRATEGIES, DIFF, diffOf, isAccessible, gateMethodAvailable, tryGate, searchLocation, readOmen, ask, askTopic, ASK_TOPICS, present, accuse, socialize, doFavor, pay, threaten, acquire, reportToCaptain, setTime, suspect, checkBreaking, finish, baseFound, BASE_CLUES };
+  const api = { changeSite, createRun, playRun, playMatrix, playtestReport, runSummary, STRATEGIES, DIFF, diffOf, isAccessible, gateMethodAvailable, tryGate, searchLocation, readOmen, ask, askTopic, ASK_TOPICS, present, accuse, socialize, doFavor, pay, threaten, acquire, reportToCaptain, setTime, suspect, checkBreaking, finish, baseFound, BASE_CLUES };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.EGStoryRuntime = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
