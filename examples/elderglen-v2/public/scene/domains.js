@@ -162,6 +162,7 @@
       h.intervention(0,2,-4.89,2.7,2.85,'lattice');
     },
     castle_in(h){
+      const {variant}=h;
       const {box,ball,tube,limb,face,pane,haze,hs,L,atlas,stone,table}=h;
       const slate=mat(0,1,1,2,3,4), basalt=mat(0,0,1,2,3), rim=mat(1,2,3,4,5);
       // Soft transitions within one hue ramp keep the coloured glass free of stipple.
@@ -354,15 +355,54 @@
       pane(0,2.4,-20.3,12,16,324,432,(i,j)=>{
         const x=i-162,a=abs(x),y=j-180,r=hypot(x,y);
         if(j<a*.87+a*a*.003)return null;
+        if(variant===2){
+          const bay=Math.round(x/40),u=abs(x-40*bay),v=j-32-abs(bay)*41;
+          if(v<2*u||u>17)return shade(rock,1+sin(x*.6)*.8);
+          if(u>14||v<2*u+7||v%75<4||abs(v-46-u*2)<2)return 0x08060c;
+          const lead=(v+x)%29===0||(v-x)%29===0;
+          return shade([0x260610,0x630b19,0x9e1520,0xe64325,0xff9750],3.7-u*.07-.008*abs(j-193)+.38*sin(j*.093+bay)-(lead?1.6:0));
+        }
+        if(variant===3){
+          const vein=sin(j*.037)*8+cos(j*.104)*3;
+          const span=9+j*.21+16*sin(j*.055)+8*sin(j*.12);
+          const edge=abs(x-vein)-span;
+          if(edge>0)return shade(rock,.63+.55*cos(x*.17+j*.023)+Math.max(0,2-edge*.19));
+          return shade([0x072129,0x105045,0x209975,0x7ad59c,0xd7ffb9],1.3-edge*.043+.34*sin(j*.038)+.22*sin(x*.52));
+        }
         const sky=3.6-r*.018+.25*sin(j*.09+.49*sin(x*.05));
         if((a+26)%53<3||abs(j-28-a*.93)<3)return 0x080c12;
         if(r<106){
           const cloud=.4*sin(x*.017+j*.21)+.27*sin(x*.072+j*.13);
+          if(variant===1)return shade([0x242025,0x594841,0x917455,0xc9ac75,0xefd59d],3.7-r*.015-y*.006+cloud*.7);
           return shade(gilt,4.19-r*.018-y*.009+cloud*.57+.21*hs(floor(i/4),floor(j/3)));
         }
         if(r<122)return shade(rock,1.3+cos(r*.86)+.42*sin(x*.24));
         return shade(dusk,sky);
       });
+      if(variant===2){
+        for(const s of sides)for(let k=0;k<4;k++){
+          const x=s*(.76+k*1.48),height=16.95-k*1.5;
+          box(x,2,-19.85,.21,height-2,.67,stone,.48);
+          limb([[x,7,-19.34],[x,11-k*.72,-19.34],[x*.65,13.2-k*.61,-19.34],[0,14.6-k*.63,-19.34]],.15,.048,basalt);
+        }
+        haze([0,10,-18],6.8,.071,'#b02426');
+      }
+      if(variant===3){
+        // Fractured ribs on either side of the breach. Roots descend from the vault.
+        for(const s of sides){
+          for(let k=0;k<7;k++){
+            const x=s*(3.28+.47*k),z=-16.95+.43*k;
+            const y=5+hs(k,s)*5.5;
+            limb([[x,2,z],[x+s*.37,y*.68,z],[x-s*.61,y,z]],.53,.036,stone);
+            const base=[s*(6.55+k*.24),16,-12+k*.54];
+            const elbow=[s*(4.41+hs(k,s)*1.7),11.47+hs(k,1)*2,-12+k*.54];
+            const tip=[s*(1.14+hs(k,8)*3),8+hs(k,6)*4,-12+k*.54];
+            limb([base,elbow,tip,[tip[0]-.67*s,tip[1]-1,tip[2]]],.29,.018,basalt);
+            limb([elbow,[elbow[0]-.83*s,elbow[1]-1.74,elbow[2]], [elbow[0]-.56*s,elbow[1]-3.4,elbow[2]]],.12,.012,slate);
+          }
+        }
+        haze([0,9,-18],6.3,.092,'#198764');
+      }
       // Recesses of black iron, gold leaf worn away along the ribs.
       for(let i=-6;i<=6;i++){
         const a=abs(i),x=i*.34,y=11.54-a*.82+(a%2?.13:0),z=-17.42+a*.104;
@@ -441,12 +481,12 @@
       L([0,5,-14],5,1.29);L([0,11,-11],16,.94);L([0,3,1],10,1.34);
       for(const s of sides)L([s*4.8,5,-2],8,.86);
       // Cold light through the ironwork.
-      haze([0,5.3,-17.9],3.15,.117,'#12674f');
+      haze([0,5.3,-17.9],3.15,.117,variant===2?'#8f1722':variant===1?'#383948':'#12674f');
       for(const sign of sides){
         pane(sign*2.83,2.9,-18.48,1.9,6.8,43,156,(i,j)=>{
           const u=abs(i-21);
           if(j<3*u||u>18||i%11===0)return null;
-          return shade([0x060b16,0x0b282b,0x183e41,0x3c7778],2.95-u*.088-abs(j-94)*.028-.48*cos(i*.52));
+          return shade(variant===2?[0x120911,0x30101a,0x671325,0xbf4223]:variant===1?[0x080910,0x18202b,0x394550,0x82755c]:[0x060b16,0x0b282b,0x183e41,0x3c7778],2.95-u*.088-abs(j-94)*.028-.48*cos(i*.52));
         });
       }
       // Silver thread in the runner. Fixed geometry, only the pigment shifts.
@@ -717,6 +757,8 @@
     opts = opts || {};
     const kit = opts.kit, G = opts.G || root.EGCast;
     // Keep cast indices intact. Use the landscape slots for additional slate tones.
+    // Art review: ?hall=1, 2 or 3. No parameter keeps the released hall.
+    const variant=def.id==='castle_in' ? Number(opts.hall ?? new URLSearchParams(root.location?.search || '').get('hall')) : 0;
     const env = def.id === 'castle_in' ? [
       0x06080e,0x101621,0x202c3b,0x36495a,0x566d7c,0x829eaa,0xa2b4bf,0xe1e7de,
       0x100d12,0x22181b,0x392226,0x603329,0x874732,0xa76140,0xd18e56,
@@ -724,6 +766,17 @@
       0x2a2536,0x314358,0x394765,0xbd612e,0xe5994e,0xffcf82,0xffebc2,
       0x161f2b,0x2a394b,0x345065,0x51799c,0xb4dec5
     ] : ENV;
+    const schemes = {
+      1:[0x08090c,0x151619,0x2a2929,0x48433d,0x686153,0x968870,0xcac1aa,0xffefd0],
+      2:[0x070810,0x15131f,0x282437,0x41364b,0x68495b,0x97737c,0xc6abb0,0xffe6d3],
+      3:[0x030a0c,0x0b191c,0x132e32,0x204844,0x33675c,0x549485,0x99ccaf,0xe2ffda]
+    };
+    if(schemes[variant]){
+      env.splice(0,8,...schemes[variant]);
+      env.splice(29,4,...schemes[variant].slice(1,5));
+      if(variant===2)env.splice(18,4,0x300913,0x640c19,0xa52025,0xed5235);
+      if(variant===3)env.splice(18,4,0x0b1014,0x122127,0x1f4242,0x409b87);
+    }
     const PAL = G && G.padPalette ? G.padPalette(env) : env.slice();
     const KIT = kit.KIT, V = KIT.V;
     const B = kit.makeBuilder(seed || def.seed || 7, PAL), S = KIT.sculpt(kit.makeSculpt(B));
@@ -741,6 +794,7 @@
     const atlas = kit.SpriteSurface?.make(2048), fog = [];
     const h = { S, B, V, L, box, ball, tube, hs, atlas, fog, KIT };
     tools(h);
+    h.variant=variant;
     BUILD[def.id](h);
     // cast (optional, same pattern as tavern.js): Mira & Bram as imported ink meshes, the rest as splat puppets
     const ALL = (G && G.ALL_IDS) || [];
