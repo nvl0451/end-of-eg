@@ -174,12 +174,27 @@
       const pick=(r,v)=>r[Math.min(r.length-1,Math.max(0,floor(v)))];
       const rock=[0x050810,0x121a27,0x1c2938,0x283b50,0x3c5267,0x374963,0x536281];
       const glassBlue=[0x070b13,0x101a22,0x161b2c,0x282640,0x435064,0x788897,0xc6d3cc];
+      // Courses cut to the same grid on all pier faces. Chips cluster at mortar edges.
+      const slateTones=[0x05080e,0x0b121e,0x172334,0x26394b,0x405669,0x6a8490];
+      function facing(x,z,width,height,side){
+        const cols=Math.round(width*31), rows=Math.round(height*31);
+        pane(x,0,z,width,height,cols,rows,(i,j)=>{
+          const course=floor(j/12),u=i+11*(course%2),block=floor(u/25);
+          const edge=Math.min(u%25,24-u%25),v=j%12;
+          const chip=hs(floor(i/3),floor(j/2),5);
+          const distance=side>0?i/cols:1-i/cols;
+          const light=2.2*(1-distance)**2+.95*hs(block,course,2);
+          const streak=hs(floor(i/3),floor(j/61),3)*.28+.17*sin(i*.36+j*.046);
+          if(edge===0||v===11||chip>.91&&(edge<3||v<2))return 0x080d15;
+          return shade(slateTones,.52+light+streak+(v===0?.85:0)+(edge===1?.26:0));
+        });
+      }
       // The centre aisle has deep joints and broken reflections from the high glass.
       face([-19,.012,10],[38,0,0],[0,0,-36],768,720,(u,v)=>{
         const x=abs(u-384), a=floor(v/28), b=floor((x+28*(a%2))/56);
         if(x<33&&v>365){
           if(x===31||x===26||x>26&&abs(v%14-7)===x-26)return 0x784736;
-          return shade([0x100b12,0x210b14,0x340e18,0x541522],1.68+.21*sin(v*.045)+.22*cos(x*.33)+.1*cos(v*.31));
+          return shade([0x100b12,0x210b14,0x340e18,0x541522],1.68+.18*hs(floor(x/3),floor(v/6))+.21*sin(v*.045)+.22*cos(x*.33)+.1*cos(v*.31));
         }
         const bands=abs(x-57), joint=(x+28*(a%2))%56;
         if(bands<1||abs(bands-8)<1)return 0x464042;
@@ -188,7 +203,7 @@
         const edge=v%28===0||joint===0;
         const ref=beam*(.9+.3*cos(axis*.21)+.16*sin(v*.27));
         return shade([0x06090e,0x0e151e,0x192431,0x2d3944,0x495258,0x65584d],
-          .58+hs(a,b)*.34+ref*2.7+Math.exp(-((axis-106)**2)/440)*.96-(edge?.79:0));
+          .58+hs(a,b)*.34+ref*2.7+.23*sin(v*.43+x*.048)+.18*hs(floor(u/9),floor(v/3))+Math.exp(-((axis-106)**2)/440)*.96-(edge?.79:0));
       });
       // Recessed east end and the clerestory. Individual leaded lancets sit between structural ribs.
       pane(0,0,-24,40,30,4,4,()=>0x04070c);
@@ -201,7 +216,7 @@
           if(abs(hypot(a,j-42)-9)<1.6||abs(j-66-a*1.8)<2)return 0x161324;
           const lead=(j+i)%27===0||(j-i)%27===0;
           const q=.25*hs(floor((j+i)/27),floor((j-i)/27));
-          return shade(glassBlue,.85+q+3.06*sin(j*.013)-a*.047-(lead?.62:0));
+          return shade(glassBlue,.85+q+3.69*sin(j*.013)-a*.047-(lead?.62:0));
         });
       }
       for(let i=-6;i<=6;i++){
@@ -223,6 +238,14 @@
       for(const z of [-20,-12,-4,4]){
         for(const s of sides){
           const x=s*7.9;
+          facing(x,z+1.12,2.78,14,s);
+          facing(s*14,z-1.94,.76,12,s);
+          for(const [y,w] of [[.25,3.38],[.76,3.08],[6.62,2.66],[7.02,2.88]]){
+            pane(x,y,z+w*.5+.15,w,.23,88,9,(i,j)=>{
+              const line=abs(i%11-5)+abs(j-4);
+              return shade(slateTones,j===0?3.7:j===8?.28:line===3?3.1:1.04+.76*sin(i*.3));
+            });
+          }
           for(const [off,r,y] of [[0,1.04,18],[-.91,.27,14],[.92,.34,19]]){
             box(x+s*off,0,z,2*r,y,r*1.95,stone,.94);
           }
@@ -262,9 +285,9 @@
       // Hooded stone mourners carrying inverted swords at the crossing.
       for(const s of sides){
         const x=s*6.86,z=-2.41;
-        box(x,0,z,1.58,1.46,1.3,stone,.29);
+        box(x,0,z,1.58,1.46,1.3,stone,.29); facing(x,z+.79,1.58,1.46,s);
         box(x,1.43,z,1.79,.16,1.47,slate,.21);
-        const robes=mat(1,29,2,23,3,4,5);
+        const robes=mat(0,1,29,2,23,3,4);
         tube([x,1.72,z],[x,4.78,z],.81,.49,robes,.22);
         for(let i=-4;i<=4;i++){
           const a=i*.34;
@@ -280,6 +303,14 @@
         tube([x,4.35,z+1],[x,1.71,z+1],.094,.018,rim,.11);
         box(x,3.79,z+1,.92,.077,.11,gold,.11);
         ball(x,4.41,z+1,.119,.149,.12,gold,.1);
+        // Engraved borders follow the robe's folds, broken by the sword arm.
+        for(const t of sides){
+          face([x+t*.22,1.72,z+.78],[t*.127,0,-.045],[t*.22,2.1,-.38],7,100,(u,v)=>{
+            const stitch=abs(u-3)+abs(v%9-4);
+            return u===0||u===6?0x475357:stitch===3?0x705038:0x151e2c;
+          });
+          limb([[x+t*.44,5.08,z+.45],[x+t*.32,5.65,z+.59],[x,5.94,z+.46]],.035,.013,mat(2,3,4,5));
+        }
         // Cut facets catch cold light on the blade. Recesses stay black.
         pane(x,1.76,z+1.15,.22,2,11,94,(u,v)=>{
           if(v>82+2*Math.min(u,10-u))return null;
@@ -292,7 +323,7 @@
           }
           limb([[x+t*.035,3.98,z+1.07],[x+t*.44,3.8,z+1.07],[x+t*.58,3.93,z+1.07]],.044,.022,gold);
         }
-        L([x-s*1.7,5.86,z+1.23],4.6,1.12);
+        L([x-s*1.7,5.86,z+1.23],4.5,.94);
       }
       // Dais: each tread has a bevel and a separate riser.
       for(let j=0;j<14;j++){
@@ -327,7 +358,7 @@
         if((a+26)%53<3||abs(j-28-a*.93)<3)return 0x080c12;
         if(r<106){
           const cloud=.4*sin(x*.017+j*.21)+.27*sin(x*.072+j*.13);
-          return shade(gilt,3.68-r*.017-y*.007+cloud*.27+.15*hs(floor(i/4),floor(j/3)));
+          return shade(gilt,4.19-r*.018-y*.009+cloud*.57+.21*hs(floor(i/4),floor(j/3)));
         }
         if(r<122)return shade(rock,1.3+cos(r*.86)+.42*sin(x*.24));
         return shade(dusk,sky);
@@ -373,7 +404,7 @@
           ball(a,y-.13,z,.55,.24,.53,slate,.12);
           ball(a,y,z,.51,.069,.51,gold,.09);
           for(let i=-2;i<=2;i++)h.candle(a+i*.14,y,z+.09*cos(i),.11+.18*hs(i,z));
-          haze([a,y+.25,z],1.11,.075,'#c66429');
+
         }
         // Court records, lead seals, ink and rolled warrants.
         for(let i=0;i<4;i++){
@@ -403,7 +434,7 @@
           const a=s*x;
           box(a,y,z,.48,1.67,.51,stone,.24);
           for(let j=-2;j<=2;j++)h.candle(a+.1*j,y+1.66,z+.08*sin(j),.13+hs(j,x)*.3);
-          haze([a,y+2,z],.75,.135,'#cd7744');
+          if(z>0)haze([a,y+2,z],.75,.135,'#cd7744');
           L([a,y+2,z+.32],2.42,.84);
         }
       }
@@ -415,7 +446,7 @@
         pane(sign*2.83,2.9,-18.48,1.9,6.8,43,156,(i,j)=>{
           const u=abs(i-21);
           if(j<3*u||u>18||i%11===0)return null;
-          return shade([0x060b16,0x0b282b,0x155143,0x47a47d],3.8-u*.092-abs(j-94)*.034);
+          return shade([0x060b16,0x0b282b,0x183e41,0x3c7778],2.95-u*.088-abs(j-94)*.028-.48*cos(i*.52));
         });
       }
       // Silver thread in the runner. Fixed geometry, only the pigment shifts.
@@ -439,10 +470,24 @@
         };
       }
       haze([0,10,-19.7],5.9,.018,'#af8355');
-      haze([0,1,-8],6.1,.015,'#143939');
+      // Mist centres live under the paving. Only their feathered tops spill into the nave.
+      const banks=[];
+      for(let i=0;i<6;i++){
+        const side=i%2?1:-1,z=-7.6+i*2.08;
+        const mist=h.KIT.atmosphere.sphere({at:[side*2,-2.3,z],radius:3.74,density:.075,color:'#819cb2'});
+        banks.push({mist,z,side});
+        h.fog.push(mist);
+      }
+      h.drift=t=>{
+        for(let i=0;i<banks.length;i++){
+          const {mist,z,side}=banks[i],a=t*PI/6+2.31*i;
+          mist.at[0]=side*(2.55+1.83*cos(a));
+          mist.at[1]=-2.48+.21*sin(a);
+          mist.at[2]=z+.62*sin(a);
+          mist.density=.086+.021*sin(a+.7);
+        }
+      };
     },
-
-
 
     stables(h){
       const {wood,face,pane,haze,limb,candle,arch,floorboards,box,tube,ball,L,hs}=h;
@@ -605,7 +650,7 @@
     h.pane(x,y,z+.03,w,d,81,104,(i,j)=>kind==='gate'&&j>57?(j%19<3?0x885738:0x321f24):abs(i-40)<2&&j>32&&j<72||abs(j-48)<2&&abs(i-40)<12?0xafe68a:null,'mended');
   }
 
-  function effects(W, SS, shimmer){
+  function effects(W, SS, shimmer, drift){
     const sheet=W.spriteSurfaces;
     if(!sheet)return;
     const verts=sheet.vertices, charts=sheet.surfaceCharts.filter(c=>/^(church|bronze|rope|striker|sleeve|wake|steam|intact|mended)-/.test(c.id));
@@ -658,7 +703,7 @@
       elapsed+=Math.max(0,dt||0);
       if(!Number.isFinite(t)||floor(t*24)===last)return;
       last=floor(t*24);
-      if(shimmer){shimmer(sheet,SS,t);elapsed=0;return;}
+      if(shimmer){drift(t);shimmer(sheet,SS,t);elapsed=0;return;}
       if(state&&rise<1)rise=Math.min(1,rise+elapsed/5.6);
       else if(W.spaceId!=='hut_in')return;
       elapsed=0;
@@ -689,7 +734,7 @@
     const hs = (i, j, k) => { const v = Math.sin(i * 127.1 + j * 311.7 + (k || 0) * 74.7) * 43758.5453; return v - Math.floor(v); };
     // RS = authored splat density factor; opts.spacing coarsens everything for phone / low detail (1.55 → ~2.4x fewer splats).
     // RF is mutable: cast sculpting temporarily restores the authored density (DS) so people stay crisp.
-    const RS = def.id === 'castle_in' ? .69 : .64, SP = opts.spacing != null ? +opts.spacing : 1; let RF = RS * SP;
+    const RS = def.id === 'castle_in' ? .78 : .64, SP = opts.spacing != null ? +opts.spacing : 1; let RF = RS * SP;
     const box = (x, yBase, z, w, hgt, d, mat, res, tag) => S.box([x, yBase + hgt / 2, z], [w / 2, hgt / 2, d / 2], mat, { res: (res || 0.14) * RF, ...(tag ? { tag } : {}) });
     const ball = (x, y, z, rx, ry, rz, mat, res, tag) => S.ball([x, y, z], [rx, ry, rz], mat, { res: (res || 0.12) * RF, ...(tag ? { tag } : {}) });
     const tube = (a, b, r1, r2, mat, res, tag) => S.tube([a, b], r1, r2, mat, { res: (res || 0.12) * RF, ...(tag ? { tag } : {}) });
@@ -740,7 +785,7 @@
       const castOpts = Object.assign({}, opts, { actors: actorList });
       G.attachCast(W, KIT, tags, { playerSpot: W.playerSpot, choreo, objects, rigs: G.INK_RIGS, inkActors }, castOpts);
     }
-    effects(W, kit.SpriteSurface, h.shimmer);
+    effects(W, kit.SpriteSurface, h.shimmer, h.drift);
     W._tags = tags; W._space = true;
     return W;
   }
