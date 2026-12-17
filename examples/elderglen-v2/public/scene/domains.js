@@ -173,7 +173,7 @@
       }
       const pick=(r,v)=>r[Math.min(r.length-1,Math.max(0,floor(v)))];
       const rock=[0x050810,0x0b101e,0x11192b,0x18263b,0x253650,0x374963,0x536281];
-      const glassBlue=[0x070b13,0x101a22,0x182b36,0x304550,0x587481,0x8eabb3,0xc6d3cc];
+      const glassBlue=[0x070b13,0x101a22,0x161b2c,0x282640,0x435064,0x788897,0xc6d3cc];
       // The centre aisle has deep joints and broken reflections from the high glass.
       face([-19,.012,10],[38,0,0],[0,0,-36],768,720,(u,v)=>{
         const x=abs(u-384), a=floor(v/28), b=floor((x+28*(a%2))/56);
@@ -315,7 +315,7 @@
         if((a+26)%53<3||abs(j-28-a*.93)<3)return 0x080c12;
         if(r<106){
           const cloud=.4*sin(x*.017+j*.21)+.27*sin(x*.072+j*.13);
-          return shade(gilt,4.08-r*.016-y*.009+cloud*.27+.15*hs(floor(i/4),floor(j/3)));
+          return shade(gilt,3.68-r*.017-y*.007+cloud*.27+.15*hs(floor(i/4),floor(j/3)));
         }
         if(r<122)return shade(rock,1.3+cos(r*.86)+.42*sin(x*.24));
         return shade(dusk,sky);
@@ -397,8 +397,40 @@
       }
       L([0,5,-14],5,1.29);L([0,11,-11],16,.94);L([0,3,1],10,1.22);
       for(const s of sides)L([s*4.8,5,-2],8,.86);
-      haze([0,10,-19.7],5.9,.045,'#af8355');
-      haze([0,1,-8],6.1,.025,'#456370');
+      // A cold breach behind the ironwork and a travelling shadow across the moon.
+      haze([0,5.3,-17.9],3.15,.117,'#12674f');
+      for(const sign of sides){
+        pane(sign*2.83,2.9,-18.48,1.9,6.8,43,156,(i,j)=>{
+          const u=abs(i-21);
+          if(j<3*u||u>18||i%11===0)return null;
+          return shade([0x060b16,0x0b282b,0x155143,0x47a47d],3.8-u*.092-abs(j-94)*.034);
+        });
+      }
+      pane(0,7.69,-20.17,8,8,180,180,(i,j)=>{
+        const r=hypot(i-90,j-90);
+        return r<88?(r>85?0x301b20:0x070810):null;
+      },'umbra');
+      // Symmetric ribs converge on the prisoner's mark. The inlay is flush with the aisle.
+      for(let n=0;n<18;n++){
+        const z=-7+n*.71;
+        face([-1.16,.041,z],[2.32,0,0],[0,0,-.68],94,28,(i,j)=>{
+          const a=abs(i-47),v=j-3-a*.22;
+          if(n===16||n===17){
+            const y=j+(n-16)*28;
+            const r=hypot(a,y-28);
+            if(abs(r-25)<1.3||abs(r-21)<.8||abs(a-abs(y-28)*.48)<1.3&&r<21)return 0x61dca6;
+            return null;
+          }
+          if(a<1.6&&j<24||abs(v-6*sin(a*.105))<1.4&&a<42-abs(n-9)*2||a===12&&j<6)return 0x67deb3;
+          return null;
+        },'oath'+n+'-');
+      }
+      for(let n=0;n<46;n++){
+        const x=(hs(n,9)-.5)*10,z=-13+hs(n,7)*13;
+        pane(x,hs(n,4)*5,z,.042,.084,3,5,(i,j)=>i===1||j===2?(n%3?0x5cae93:0xd29146):null,'ash');
+      }
+      haze([0,10,-19.7],5.9,.018,'#af8355');
+      haze([0,1,-8],6.1,.036,'#143939');
     },
 
 
@@ -567,11 +599,14 @@
   function effects(W, SS){
     const sheet=W.spriteSurfaces;
     if(!sheet)return;
-    const verts=sheet.vertices, charts=sheet.surfaceCharts.filter(c=>/^(church|bronze|rope|striker|sleeve|wake|steam|intact|mended)-/.test(c.id));
+    const verts=sheet.vertices, charts=sheet.surfaceCharts.filter(c=>/^(umbra|oath\d+|ash|church|bronze|rope|striker|sleeve|wake|steam|intact|mended)-/.test(c.id));
     if(!charts.length)return;
     const rest=charts.map(c=>verts.slice(c.first*5,c.end*5));
     let state=0, rise=0, last=-1, elapsed=0;
+    const hall=W.spaceId==='castle_in';
     function move(t){
+      const phase=t*PI/6, eclipse=(1-cos(phase))*.5;
+
       const swing=.32*sin(25*rise)*Math.exp(-4*rise)*(1-rise);
       const pull=.37*sin(PI*Math.min(1,rise*5));
       charts.forEach((c,n)=>{
@@ -581,6 +616,23 @@
           const k=(j-c.first)*5;
           verts[j*5+1]=rest[n][k+1]+dy;
           const x=rest[n][k], y=rest[n][k+1];
+          if(hall){
+            if(c.id.startsWith('umbra')){
+              const scale=.002+.918*eclipse;
+              verts[j*5]=x*scale+1.24*sin(phase);
+              verts[j*5+1]=11.69+(y-11.69)*scale+.54*(1-eclipse);
+            }else if(c.id.startsWith('oath')){
+              const step=parseInt(c.id.slice(4),10), wave=cos(phase-2.2-step*.088);
+              const f=Math.max(0,Math.min(1,(wave-.52)*3.3));
+              verts[j*5]=x*f;
+              verts[j*5+1]=f>0?y:-1;
+            }else if(c.id.startsWith('ash')){
+              const f=(t/12+n*.618)%1;
+              verts[j*5]=x+.25*sin(phase+n);
+              verts[j*5+1]=y+2.6*f;
+              if(f<.08||f>.87)verts[j*5+1]=-1;
+            }
+          }
           if(/^(bronze|striker)/.test(c.id)){
             verts[j*5]=-2+(x+2)*cos(swing)-(y-4.45)*sin(swing);
             verts[j*5+1]=4.45+(x+2)*sin(swing)+(y-4.45)*cos(swing);
@@ -614,7 +666,7 @@
       if(!Number.isFinite(t)||floor(t*24)===last)return;
       last=floor(t*24);
       if(state&&rise<1)rise=Math.min(1,rise+elapsed/5.6);
-      else if(W.spaceId!=='hut_in')return;
+      else if(!hall&&W.spaceId!=='hut_in')return;
       elapsed=0;
       move(t);
     };
@@ -630,8 +682,8 @@
       0x05070c,0x0b1019,0x17212c,0x273848,0x415767,0x718997,0xa2b4bf,0xe1e7de,
       0x100d12,0x22181b,0x392226,0x603329,0x874732,0xa76140,0xd18e56,
       0x744533,0xbb7448,0xe7b370,0x210b14,0x400f1c,0x661e2a,0x8c3541,
-      0x121923,0x1d2834,0x354453,0xbd612e,0xe5994e,0xffcf82,0xffebc2,
-      0x0e141e,0x202f3c,0x485c68,0x597786,0xc0ad8e
+      0x121923,0x1d2834,0x313344,0xbd612e,0xe5994e,0xffcf82,0xffebc2,
+      0x0e141e,0x202f3c,0x275754,0x429980,0xb4dec5
     ] : ENV;
     const PAL = G && G.padPalette ? G.padPalette(env) : env.slice();
     const KIT = kit.KIT, V = KIT.V;
