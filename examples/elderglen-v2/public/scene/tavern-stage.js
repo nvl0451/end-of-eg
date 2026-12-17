@@ -2229,7 +2229,19 @@ function tick(now) {
       S.renderer.render(S.world, ropts);
       if (!S.ready) { S.ready = true; S.readyAt = now; hideLoading(); revealCanvas(); if (S.lab.active) { S.labEl.classList.remove('building'); updateLabUI(); } }
       if (S.isolated) { S.glCanvas.style.filter = 'none'; }
-      else { renderFxOverlay(dt, view); applyCanvasFilter(); }
+      else if (S.world === S.mainWorld) { renderFxOverlay(dt, view); applyCanvasFilter(); S.fxWasDrawn = true; }
+      else {
+        // Non-tavern spaces (square, stables, forest, interior prototypes and the legacy castle/hut vistas) are complete
+        // legacy scenes with their own baked lighting: the tavern's 2D overlay (hearth/chandelier/lamp glows projected in
+        // tavern world coordinates, weather, vignette, colour grade) does not belong here — it painted a huge orange
+        // hearth blotch over the keep and washed the hut.
+        if (S.fxWasDrawn) {
+          const fx = S.ctx, fc = S.fxCanvas;
+          if (fx && fc) { fx.setTransform(1, 0, 0, 1, 0, 0); fx.globalCompositeOperation = 'source-over'; fx.globalAlpha = 1; fx.clearRect(0, 0, fc.width, fc.height); }
+          S.fxWasDrawn = false;
+        }
+        if (S.lastFilter !== '') { S.lastFilter = ''; if (S.glCanvas && S.glCanvas.style.filter) S.glCanvas.style.filter = ''; }
+      }
       updateHud();
     } catch (e) { console.error('[tavern-stage] render failed', e); }
   }
