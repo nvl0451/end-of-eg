@@ -658,11 +658,14 @@ function publicView(state) {
       const c = state.characters[id];
       // the killer's true goal is a hidden truth: show a guarded facade until the case breaks
       const killerHidden = !!(state.truth && state.truth.killer_id === c.id) && state.meta.phase === 'playing' && c.status === 'alive' && !(state.story && state.story.verdict === 'solved');
-      const goalText = killerHidden ? 'Guarded — their true aim stays hidden until the case breaks.' : c.personalGoal.text;
+      const GOAL_FACADE = { lord_harmon: 'Keep the village under my thumb.', lady_harmon: 'Win a power of my own.', elyra: 'Be left in peace — or make them all pay for their suspicion.', igan: "Win Mira's hand and keep my stables out of my enemies' hands.", bram: 'Keep the Gilded Ram afloat.', mira: 'Buy my freedom from Elderglen and build a life of my own.' };
+      // the killer's real goal is masked with their plausible public facade (never a unique "guarded" marker that would give them away)
+      const goalText = killerHidden ? (GOAL_FACADE[c.id] || 'Mind my own business and keep my place in the village.') : c.personalGoal.text;
       return { id: c.id, name: c.name, role: c.role, archetype: c.archetype, station: c.station, level: c.level, faction: c.faction, portrait: c.portrait, location: c.location, status: c.status, mode: c.mode, strikes: c.strikes, affect: { ...c.affect }, hidden: c.hidden, inventory: c.inventory, orders: c.orders.duty === 'none' ? null : { ...c.orders }, searchState: { lastKnownPlayer: c.searchState.lastKnownPlayer, previousBelief: c.searchState.previousBelief || null, searched: c.searchState.searched, next: c.searchState.next }, beliefs: { playerLastKnown: c.beliefs.playerLastKnown, rumorsHeardCount: (c.beliefs.rumorsHeard || []).length, cluesKnown: c.beliefs.cluesKnown.slice(-4) }, personalGoal: { text: goalText, progress: killerHidden ? 0 : c.personalGoal.progress, achieved: killerHidden ? false : c.personalGoal.achieved }, plan: P.planSummary(c.plan), currentActivity: c.currentActivity || '', routine: c.routine, proud: !!c.proud };
     }),
     roster: state.roster.slice(),
-    cluesFound: state.clues.filter(c => c.found).map(c => ({ id: c.id, fragment: c.fragment, detail: c.detail, category: c.category, definitive: c.definitive, location: c.location, holder: c.holder, space: c.space, placeLabel: c.placeLabel, state: c.state })),
+    cluesFound: state.clues.filter(c => c.found).map(c => ({ id: c.id, fragment: c.fragment, detail: c.detail, category: c.category, definitive: c.definitive, location: c.location, holder: c.holder, space: c.space, placeLabel: c.placeLabel, state: c.state, verified: !!c.verified, raw: !!c.raw, lost: c.state === 'destroyed' || !!c.lost, falseLead: !!c.falseLead, planted: !!c.planted, plantedExposed: !!c.plantedExposed, epic: !!c.epic })),
+    casework: require('./counterplay.js').publicView(state),
     story: ST.publicStory(state),
     items: player.inventory.map(id => itemView(state, id)).filter(Boolean),
     hereItems: Object.values(state.items || {}).filter(it => it && it.location === player.location && !it.holder && !it.consumed).map(it => ({ id: it.id, name: it.name, category: it.category })),

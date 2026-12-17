@@ -144,12 +144,21 @@ test('accusation & endings: thresholds, false accusations (heat + unsolved), wro
   s.player.location = kch.location;
   s.clues.slice(0, 2).forEach(c => { c.found = true; });
   let r = act(s, 'ACCUSE', { target: killer, evidence: s.clues.slice(0, 2).map(c => c.id), reason: 'too early' });
-  assert.equal(r.ok, false); assert.match(r.rejected, /not enough solid evidence/);
+  assert.equal(r.ok, false); assert.match(r.rejected, /weak case/);
+  assert.ok(s.eventLog.some(e => e.type === 'TRIAL_FAILED'), 'a weak accusation collapses in open court');
+  // helper: build a verified trial chain (3 verified definitive clues + standing witness)
+  const arm = (st, n) => {
+    st.clues.slice(0, 4).forEach(c => { c.found = true; c.verified = false; c.raw = true; });
+    st.clues.filter(c => ['c1', 'c2', 'c3'].includes(c.id)).forEach(c => { c.verified = true; c.raw = false; });
+    st.story.witnessBroken[st.case.witness.who] = true;
+    return st.clues.slice(0, 4).map(c => c.id);
+  };
   // four clues but the wrong person → false accusation, heat rises, not arrested
   const innocent = Object.keys(s.characters).find(id => id !== killer && s.characters[id].role === 'core');
   const ich = s.characters[innocent]; s.player.location = ich.location;
-  s.clues.slice(0, 4).forEach(c => { c.found = true; });
-  r = act(s, 'ACCUSE', { target: innocent, evidence: s.clues.slice(0, 4).map(c => c.id), reason: 'wrong' });
+  const ev = arm(s);
+  s.player.heat = 0;
+  r = act(s, 'ACCUSE', { target: innocent, evidence: ev, reason: 'wrong' });
   assert.equal(r.ok, true); assert.equal(r.result.arrested, false);
   assert.equal(s.characters[innocent].status, 'alive');
   assert.equal(s.story.falseAccusations, 1); assert.equal(s.story.heat, 1);
@@ -157,16 +166,17 @@ test('accusation & endings: thresholds, false accusations (heat + unsolved), wro
   // second false accusation → unsolved:false_accusations pending ending
   const innocent2 = Object.keys(s.characters).find(id => id !== killer && id !== innocent && s.characters[id].role === 'core');
   s.player.location = s.characters[innocent2].location;
-  r = act(s, 'ACCUSE', { target: innocent2, evidence: s.clues.slice(0, 4).map(c => c.id), reason: 'wrong again' });
+  r = act(s, 'ACCUSE', { target: innocent2, evidence: ev, reason: 'wrong again' });
   assert.equal(r.result.arrested, false);
   assert.equal(s.story.verdict, 'unsolved'); assert.equal(s.story.reason, 'false_accusations');
   assert.ok(s.pendingEnding && s.pendingEnding.reason === 'false_accusations', 'pending ending set');
-  // solved path: fresh world, four clues, accuse the killer
+  // solved path: fresh world, verified chain + witness, accuse the killer
   const s2 = mk(41001), cs2 = SC.generateCase(41001), k2 = cs2.truth.killer;
   s2.player.location = s2.characters[k2].location;
-  s2.clues.slice(0, 4).forEach(c => { c.found = true; });
-  r = act(s2, 'ACCUSE', { target: k2, evidence: s2.clues.slice(0, 4).map(c => c.id), reason: 'caught' });
+  const ev2 = arm(s2);
+  r = act(s2, 'ACCUSE', { target: k2, evidence: ev2, reason: 'caught' });
   assert.equal(r.ok, true); assert.equal(r.result.arrested, true);
+  assert.ok(s2.eventLog.some(e => e.type === 'TRIAL_DEFENSE'), 'trial defense clash recorded');
   assert.equal(s2.characters[k2].status, 'arrested');
   assert.equal(s2.story.verdict, 'solved');
   assert.equal(s2.progress.murderSolved, true);

@@ -107,11 +107,16 @@ test('search is deterministic via pre-rolled observation; location gates clues; 
   const fail = executeTool(s, 'player', 'SEARCH', { target: 'the area' }, { rollPacket: rp, used: {} });
   assert.equal(fail.result.success, false);
   assert.deepEqual(fail.result.found, []);
+  // cat-and-mouse: a blind search is noisy and yields at most one clue; a lead makes it focused (up to two)
+  assert.equal(fail.result.blind, true);
   const rp2 = packet(s, { player: { observation: 1 } });
+  require('../engine/counterplay.js').addLead(s, loc, 'test lead', 'test');
   const ok = executeTool(s, 'player', 'SEARCH', { target: 'the area' }, { rollPacket: rp2, used: {} });
   assert.equal(ok.result.success, true);
+  assert.equal(ok.result.lead, true);
   assert.deepEqual(ok.result.found, here.map(c => c.id).slice(0, 2));
   assert.equal(s.clues.filter(c => c.found).length, here.length);
+  assert.ok(s.clues.filter(c => c.found).every(c => c.raw === true && !c.verified), 'fresh clues are raw until verified');
   assert.equal(R.updateProgress(s), undefined);
 });
 
@@ -129,6 +134,9 @@ test('tavern progress is deterministic through social/business OFFER checks; vil
   const four = s.clues.slice(0, 4);
   const ev = s.clues.find(c => c.id === four[3].id);
   s.clues.slice(0, 4).forEach(c => { c.found = true; });
+  // cat-and-mouse trial chain: three verified definitive clues + a standing witness
+  s.clues.filter(c => ['c1', 'c2', 'c3'].includes(c.id)).forEach(c => { c.found = true; c.verified = true; c.raw = false; });
+  s.story.witnessBroken[s.case.witness.who] = true;
   s.player.location = s.characters[killer].location;
   const accUse = executeTool(s, 'player', 'ACCUSE', { target: killer, evidence: four.map(c => c.id), reason: 'You killed them.' }, { rollPacket: rp, used: {} });
   assert.equal(accUse.ok, true);

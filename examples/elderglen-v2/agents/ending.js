@@ -13,8 +13,10 @@ Return ONLY JSON: {"commands":[{"tool":"...","args":{}}]}`;
 };
 
 function endingFacts(state) {
+  const cwv = (() => { try { return require('../engine/counterplay.js').publicView(state); } catch { return null; } })();
   return {
     reason: state.endingReason, turn: state.meta.turn, progress: state.progress, flags: state.flags,
+    casework: cwv ? { failedAccusations: cwv.failedAccusations, verified: cwv.verifiedCount, lost: cwv.lostCount, witnesses: cwv.witnesses, fled: cwv.fled, powerUsed: cwv.powerUsed } : null,
     player: { identity: state.player.identity, location: state.player.location, hp: state.player.hp, skills: state.player.skills, inventory: state.player.inventory, wantedLevel: state.player.wantedLevel },
     truth: { killer_id: state.truth.killer_id, killerName: state.characters[state.truth.killer_id].name, motive: state.truth.motive, method: state.truth.method, frame: state.truth.frame, victim: state.truth.mask },
     cluesFound: state.clues.filter(c => c.found).map(c => ({ id: c.id, fragment: c.fragment })),
@@ -28,6 +30,7 @@ function endingFacts(state) {
 
 function defaultVerdict(state) {
   const reason = (state.endingReason && state.endingReason.reason) || 'other';
+  if (reason === 'killer_fled') return 'unsolved';
   if (reason === 'insta_kill') return 'retaliated';
   if (reason === 'deathmatch') return 'slain';
   if (state.story && state.story.verdict === 'solved') return 'solved';
@@ -66,7 +69,7 @@ function fallbackEnding(state) {
   const verdict = defaultVerdict(state);
   const killer = state.characters[state.truth.killer_id];
   const title = verdict === 'solved' ? 'The Case Is Closed' : verdict === 'retaliated' ? 'The Last Warning' : verdict === 'slain' ? 'Fallen in the Duel' : 'The End of the Tale';
-  let epilogue = `${reason.text || 'The story ends here.'} ${state.progress.murderSolved ? `${killer.name} has answered for the murder of ${state.truth.mask.alias}.` : `The murder of ${state.truth.mask.alias} remains ${killer.status === 'fled' ? 'unresolved after ' + killer.name + ' slipped away' : 'unsolved'}.`} The village of Elderglen keeps its secrets a little longer.`;
+  let epilogue = `${reason.text || 'The story ends here.'} ${state.flags && state.flags.killerFled ? 'The culprit slipped out of Elderglen before the case could be closed; the village remembers the stranger who let them go.' : state.progress.murderSolved ? `${killer.name} has answered for the murder of ${state.truth.mask.alias}.` : `The murder of ${state.truth.mask.alias} remains ${killer.status === 'fled' ? 'unresolved after ' + killer.name + ' slipped away' : 'unsolved'}.`} The village of Elderglen keeps its secrets a little longer.`;
   for (const e of ((state.epics && state.epics.completed) || []).slice(-4)) if (e.outcomeText) epilogue += ' ' + e.outcomeText;
   for (const e of ((state.epics && state.epics.active) || [])) if (e.title) epilogue += ' Yet ' + e.title.toLowerCase() + ' is not finished.';
   const fates = state.roster.map(id => ({ id, fate: fallbackFate(state.characters[id], state, verdict) }));

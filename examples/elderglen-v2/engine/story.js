@@ -6,6 +6,7 @@
 const path = require('node:path');
 const SC = require(path.join(__dirname, '..', 'public', 'scene', 'story-core.js'));
 const RT = require(path.join(__dirname, '..', 'public', 'scene', 'story-runtime.js'));
+const CP = require('./counterplay.js');
 
 const CORE_IDS = ['lord_harmon', 'lady_harmon', 'elyra', 'igan', 'bram', 'mira'];
 const FAVOR_WHAT = { elyra: 'return_charm', lord_harmon: 'service', guard_viper: 'report', rebel_rogue: 'pledge', guard_cobra: 'report' };
@@ -309,6 +310,7 @@ function storySocial(state, targetId, act, args = {}) {
   if (act === 'ask' || act === 'question') { const a = RT.ask(run, targetId, args.topic ? String(args.topic) : undefined); return { ok: true, act, text: a.text, knows: a.knows }; }
   if (act === 'present') {
     const clueId = String(args.clueId || args.clue || ''); if (!clueId) return { ok: false, why: 'no_evidence' };
+    const lc = (state.clues || []).find(c => c.id === clueId); if (lc && (lc.state === 'destroyed' || lc.lost)) return { ok: false, why: 'lost', text: 'That evidence was destroyed before it could be secured.' };
     const res = RT.present(run, targetId, clueId);
     if (!res.ok) return { ok: false, why: res.why, text: 'You do not have that to show.' };
     return { ok: true, act, presented: res.presented };
@@ -403,23 +405,32 @@ function publicStory(state) {
     omen: oc ? { active: !!cs.magic.active, found: !!run.omenFound, placeLabel: oc.placeLabel, location: oc.location, loreOk } : { active: false, found: false },
     case: { victim: cs.truth.victim.alias, occupation: cs.truth.victim.occupation, site: cs.murder.placeLabel, magic: !!cs.magic.active, witnessHint: `${cs.witness.name} saw something — and is afraid to speak.` },
     confession: !!run.confession, truthTold: !!run.truthTold, witnessesBroken: Object.keys(run.witnessBroken), cleared: Object.keys(run.cleared).filter(k => run.cleared[k]),
-    clues: cs.clues.map(c => ({ id: c.id, category: c.category, definitive: !!c.definitive, found: run.cluesFound.includes(c.id), location: c.location, space: c.space, placeLabel: c.placeLabel }))
-      .concat((state.clues || []).filter(c => c.epic && !cs.clues.some(x => x.id === c.id)).map(c => ({ id: c.id, category: c.category, definitive: !!c.definitive, found: !!c.found, location: c.location, space: c.space || null, placeLabel: c.placeLabel || '', fragment: c.fragment, detail: c.detail, epic: true, state: c.state })))
+    clues: cs.clues.map(c => { const sc = (state.clues || []).find(x => x.id === c.id) || {}; return { id: c.id, category: c.category, definitive: !!c.definitive, found: run.cluesFound.includes(c.id), location: c.location, space: c.space, placeLabel: c.placeLabel, verified: !!sc.verified, raw: !!sc.raw, lost: sc.state === 'destroyed' || !!sc.lost, falseLead: !!sc.falseLead, state: sc.state }; })
+      .concat((state.clues || []).filter(c => c.epic && !cs.clues.some(x => x.id === c.id)).map(c => ({ id: c.id, category: c.category, definitive: !!c.definitive, found: !!c.found, location: c.location, space: c.space || null, placeLabel: c.placeLabel || '', fragment: c.fragment, detail: c.detail, epic: true, state: c.state, verified: !!c.verified, raw: !!c.raw, lost: c.state === 'destroyed' || !!c.lost })))
   };
 }
 
 // NPC belief brief for LLM character observations (what this villager knows about the investigation).
 function observationForNpc(state, ch) {
   const cs = caseOf(state), run = story(state);
-  const knowsPlayer = (ch.beliefs && ch.beliefs.cluesKnown || []).filter(id => id.startsWith('c') || id === 'o1').map(id => { const c = cs.clues.find(x => x.id === id); return c ? c.text.fragment : id; });
+  // cat-and-mouse #1: no omniscient global clue counter. A character only knows what they saw, heard or were told (CP awareness).
   const out = {
     caseBrief: `${cs.truth.victim.alias} (${cs.truth.victim.occupation}) was found dead at ${cs.murder.placeLabel}. The stranger is asking questions.`,
     gatesOpen: Object.keys(run.gatesOpen),
-    witnessesSpoken: Object.keys(run.witnessBroken).map(id => ({ id, name: narratorName(cs, id) })),
-    cluesTheStrangerHasFound: run.cluesFound.length,
+    witnessesSpoken: Object.keys(run.witnessBroken).filter(id => run.witnessBroken[id]).map(id => ({ id, name: narratorName(cs, id) })),
     trustTowardPlayer: run.trust[ch.id] || 0,
     favourDone: !!run.favor[ch.id + ':' + (FAVOR_WHAT[ch.id] || 'help')]
   };
+  try {
+    const cw = CP.ensure(state);
+    const know = CP.npcKnowledge(state, ch.id);
+    if (know.length) out.whatYouKnow = know.slice(-6);
+    const pw = CP.powerFor(ch.id);
+    if (pw) out.yourLeverage = pw.name + ' — ' + pw.desc;
+    // only the people who actually heard/witnessed it know who has spoken (plus the killer through their awareness)
+    const ownWitness = Object.keys(run.witnessBroken).filter(id => run.witnessBroken[id] && (state.characters[id] && state.characters[id].location === ch.location));
+    out.witnessesHere = ownWitness.map(id => narratorName(cs, id));
+  } catch { /* observation must stay safe */ }
   if (ch.id === cs.truth.killer) out.youKnow = 'You killed them. Never confess without proof and a witness against you.';
   else if (ch.id === cs.truth.frame) out.youKnow = 'A false lead points at you. You are innocent.';
   if (ch.id === cs.witness.who || (cs.witness2 && ch.id === cs.witness2.who)) {

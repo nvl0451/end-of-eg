@@ -5,7 +5,7 @@ const { catalogFor } = require('../engine/registry.js');
 const C = require('../engine/item-catalog.js');
 const E = require('../engine/epics.js');
 
-const PLAYER_TOOLS = catalogFor('character').filter(t => ['GATE', 'STORY_ERRAND', 'STORY_SOCIAL', 'READ_OMEN', 'MOVE', 'LOOK', 'SEARCH', 'SAY', 'INTERACT', 'USE_ITEM', 'TAKE_ITEM', 'GIVE_CLUE', 'SHARE_RUMOR', 'LIE', 'DROP_PROP', 'FOLLOW', 'HIDE', 'REPORT', 'DETAIN', 'ATTACK', 'DEFEND', 'CHALLENGE_DUEL', 'FLEE', 'STEAL', 'OFFER', 'SEDUCE', 'HELP', 'THREATEN', 'ACCUSE', 'CONFESS', 'WAIT', 'EPIC_ACT'].includes(t.name)).map(t => t.name);
+const PLAYER_TOOLS = catalogFor('character').filter(t => ['GATE', 'STORY_ERRAND', 'STORY_SOCIAL', 'READ_OMEN', 'MOVE', 'LOOK', 'SEARCH', 'SAY', 'INTERACT', 'USE_ITEM', 'TAKE_ITEM', 'GIVE_CLUE', 'SHARE_RUMOR', 'LIE', 'DROP_PROP', 'FOLLOW', 'HIDE', 'REPORT', 'DETAIN', 'ATTACK', 'DEFEND', 'CHALLENGE_DUEL', 'FLEE', 'STEAL', 'OFFER', 'SEDUCE', 'HELP', 'THREATEN', 'ACCUSE', 'CONFESS', 'WAIT', 'EPIC_ACT', 'VERIFY_CLUE', 'SECURE_WITNESS', 'WATCH_SCENE'].includes(t.name)).map(t => t.name);
 
 const NAME_TITLES = new Set(['lord', 'lady', 'red', 'old', 'young', 'the', 'sir', 'madam', 'miss', 'master', 'captain']);
 const MOVE_VERB_SRC = 'go|walk|head|travel|move|run|leave|return|ride|come|flee|escape|slip|sneak|cross|approach|stride|stroll|wander|hurry|rush|proceed|set off|make (?:my|our|your|his|her|their) way|make for|march|climb|descend';
@@ -91,6 +91,8 @@ function findDestination(text) {
     if (!(new RegExp('\\b(?:' + MOVE_VERB_SRC + ')\\b', 'i')).test(before)) continue;
     const segStart = m.index + m[0].length;
     const seg = raw.slice(segStart, segStart + 80);
+    // "to enter / to search / to ask ..." is a purpose clause, not a destination
+    if (/^(?:enter|get|go|try|search|look|ask|find|see|take|open|pass|speak|talk|check|verify|protect|watch|meet|question|confront)\b/i.test(seg.trim())) continue;
     const locs = findLocations(seg);
     // later destination clauses win: "walk out into the square and make my way to the herbalist's shack"
     if (locs.length) chosen = { ...locs.sort((a, b) => a.index - b.index)[0], index: segStart + locs[0].index };
@@ -155,6 +157,30 @@ function parseRules(text, state) {
   const target = findCharacter(rest, state);
   const quoted = extractQuoted(rest);
   const push = (tool, args) => { if (intents.length < 4) intents.push({ tool, args }); };
+
+  // ----- cat-and-mouse casework actions (verify evidence, secure a witness, watch a scene) -----
+  if (/\b(verify|authenticate|confirm|certify|corroborate|validate)\b|\b(double[- ]?check|prove)\b.{0,20}\b(evidence|clue|letter|strap|prints|token)\b/i.test(lowerRest)) {
+    const cm = /\b(?:clue\s*(?:id\s*)?)?([cemfp]\d{1,2})\b/i.exec(lowerRest);
+    const clueId = cm ? cm[1].toLowerCase() : null;
+    const withM = /\bwith\s+([^,.;]+)$/i.exec(rest) || /\b(?:ask|get|have)\s+([^,.;]+?)\s+to\s+(?:verify|confirm|authenticate|corroborate)/i.exec(rest);
+    push('VERIFY_CLUE', { ...(clueId ? { clueId } : {}), ...(target ? { with: target } : {}) });
+    return intents;
+  }
+  const rosterWitnesses = [state.case && state.case.witness && state.case.witness.who, state.case && state.case.witness2 && state.case.witness2.who].filter(x => x && state.characters && state.characters[x]);
+  if (target && rosterWitnesses.includes(target) && !/\b(accuse|accusing|charged?|denounce|arrest(?:ing)?)\b/i.test(lowerRest) && (
+    (/\b(protect|secure|shelter|escort|safehouse|safe[- ]house|guard|hide|swear|sworn|deposition)\b/i.test(lowerRest) && /\b(witness|testimony|statement|deposition|protect|protection|secure|shelter|escort|safehouse|swear|sworn)\b/i.test(lowerRest)) ||
+    /\b(take|bring|escort|get)\b.{0,30}\b(sworn|official|formal)?\s*(statement|testimony|deposition)\b/i.test(lowerRest) ||
+    (/\b(hide|shelter|protect|secure|escort)\b/i.test(lowerRest) && /\b(mira|elyra|igan|bram|lady|spy|stablehand|witness|her|him|them)\b/i.test(lowerRest))
+  ) && !/\bverify|authenticate|corroborate\b/i.test(lowerRest)) {
+    push('SECURE_WITNESS', { target });
+    return intents;
+  }
+  if (/\b(stake\s?out|stakeout|set (?:a |up a )?watch|keep watch|keep an eye|watch over|stand watch|lie in wait|ambush|guard the|watch the (?:place|room|area|scene|door|hall|bar|shack|stables|keep|square))\b/i.test(lowerRest)) {
+    const watchText = rest.replace(/\bkeep (?:a |an )?(?:watch|eye)\b/gi, ' ').replace(/\bwatch over\b/gi, ' ');
+    const lm = findLocation(watchText) || dest;
+    push('WATCH_SCENE', lm ? { location: lm.loc } : {});
+    return intents;
+  }
 
   // ----- inventory: use a carried item / take an item lying here -----
   const carried = Array.isArray(state.player.inventory) ? state.player.inventory : [];
@@ -289,7 +315,7 @@ function parseRules(text, state) {
 }
 
 const SYSTEM_INTENT = `You are an intent classifier for Elderglen, a deterministic RPG engine. Convert the player's freeform action into 1-3 typed tool calls. Allowed tools with required args:
-MOVE{to:locationId}; LOOK{target}; SEARCH{target,detail?}; SAY{text,target?,volume?}; INTERACT{target,verb}; USE_ITEM{itemId,use?,target?}; TAKE_ITEM{itemId}; GIVE_CLUE{to,clueId}; SHARE_RUMOR{text}; LIE{text}; DROP_PROP{prop,mode?}; FOLLOW{target}; HIDE{spot}; REPORT{to,subject,info?}; DETAIN{target}; ATTACK{target}; DEFEND{stance}; CHALLENGE_DUEL{target,stakes?}; FLEE{to?}; STEAL{target,itemId}; OFFER{target,terms}; SEDUCE{target}; HELP{target}; THREATEN{target,demand?}; ACCUSE{target,evidence[]}; CONFESS{crime?}; WAIT{reason?}; EPIC_ACT{approach,epicId?} only during an active epic boss confrontation (approach: fight|bind|parley|ring|plunder|flee).
+MOVE{to:locationId}; LOOK{target}; SEARCH{target,detail?}; SAY{text,target?,volume?}; INTERACT{target,verb}; USE_ITEM{itemId,use?,target?}; TAKE_ITEM{itemId}; GIVE_CLUE{to,clueId}; SHARE_RUMOR{text}; LIE{text}; DROP_PROP{prop,mode?}; FOLLOW{target}; HIDE{spot}; REPORT{to,subject,info?}; DETAIN{target}; ATTACK{target}; DEFEND{stance}; CHALLENGE_DUEL{target,stakes?}; FLEE{to?}; STEAL{target,itemId}; OFFER{target,terms}; SEDUCE{target}; HELP{target}; THREATEN{target,demand?}; ACCUSE{target,evidence[]}; CONFESS{crime?}; WAIT{reason?}; EPIC_ACT{approach,epicId?} only during an active epic boss confrontation (approach: fight|bind|parley|ring|plunder|flee). VERIFY_CLUE{clueId?,with?} authenticates a raw clue; SECURE_WITNESS{target} protects a spoken witness; WATCH_SCENE{location?} guards a place from tampering.
 Location ids: tavern, stables, herbalist_shack, lord_castle, village_square, forest. Character ids are given in context.
 USE_ITEM: itemId must be one of the player's carried item ids; use is an optional use id u1..u10 (choose the one matching the action); target is required only if the use says (target). TAKE_ITEM: itemId must be one of the items at the player's location.
 Use SHARE_RUMOR or LIE ONLY when the player explicitly spreads a rumour or tells a lie. Wondering, thinking, guessing, musing or speculating is NEVER a rumour: use WAIT{reason} or LOOK{target}. Use MOVE only when the player changes location. Do not invent targets that are not in the list.

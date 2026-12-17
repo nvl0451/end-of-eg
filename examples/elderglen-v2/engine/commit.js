@@ -10,12 +10,14 @@ const ITEMS = require('./items.js');
 const ST = require('./story.js');
 const E = require('./epics.js');
 const T = require('./trial.js');
+const CP = require('./counterplay.js');
 const { str, num, round2 } = R;
 
 const PRIORITY = { MOVE: 10, HIDE: 11, FLEE: 12, ADAPT_PLAN: 15, LOOK: 20, SEARCH: 21, INTERACT: 22, TAKE_ITEM: 23, USE_ITEM: 24, DROP_PROP: 25, WORK: 26, SAY: 30, SHARE_RUMOR: 31, LIE: 31, OFFER: 32, SEDUCE: 33, HELP: 34, THREATEN: 35, GIVE_CLUE: 36, REPORT: 40, DETAIN: 41, ATTACK: 50, DEFEND: 51, CHALLENGE_DUEL: 52, STEAL: 53, ACCUSE: 60, CONFESS: 61, FOLLOW: 62, WAIT: 99 };
 
 function okResult(actorId, tool, extra = {}) { return { ok: true, actor: actorId, tool, events: [], visualCues: [], result: {}, ...extra }; }
 function rejectResult(actorId, tool, reason) { return { ok: false, actor: actorId, tool, events: [], visualCues: [], result: null, rejected: reason }; }
+function titleNameSafe(state, id) { const c = state.characters && state.characters[id]; return c ? c.name : id; }
 function pushEvent(state, res, evt) {
   const e = appendEvent(state, evt);
   res.events.push(e.id);
@@ -138,7 +140,10 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
     case 'SEARCH': {
       const isNpc = actorId !== 'player';
       const npcAllowed = !isNpc || R.canNpcFindClue(state, actor);
-      const check = resolveCheck(state, rollPacket, actorId, 'observation', isNpc ? 'hard' : (args.difficulty || 'standard'));
+      // cat-and-mouse #3/#4: a lead makes the search focused; blind rummaging is harder, noisier and finds at most one thing
+      const plan = isNpc ? null : CP.searchPlan(state, loc, args);
+      const checkDiff = isNpc ? 'hard' : (plan.blind ? 'hard' : (args.difficulty || 'standard'));
+      const check = resolveCheck(state, rollPacket, actorId, 'observation', checkDiff);
       const target = str(args.target || args.detail || 'the area', 100);
       const found = [];
       if (check.success && npcAllowed) {
@@ -149,18 +154,25 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
           } else if ((c.knownBy || []).includes(actorId)) return false;
           const holderHere = c.holder && state.characters[c.holder] && state.characters[c.holder].location === loc && state.characters[c.holder].status === 'alive';
           return c.location === loc || holderHere;
-        }).slice(0, isNpc ? 1 : 2);
+        }).slice(0, isNpc ? 1 : (plan ? plan.maxFind : 2));
         for (const c of cand) {
           if (R.discoverClueFor(state, actorId, c, 'search')) {
             found.push(c.id);
             if (isNpc) { actor.searchCooldownUntil = state.meta.turn + 5; state.meta.lastNpcClueTurn = state.meta.turn; }
           }
         }
-        if (actorId === 'player' && found.length) ST.afterSearch(state);
+        if (actorId === 'player') {
+          const cpEvs = CP.afterPlayerSearch(state, { loc, target, success: check.success, found, plan });
+          for (const evt of cpEvs) pushEvent(state, res, evt);
+          if (found.length) ST.afterSearch(state);
+        }
+      } else if (actorId === 'player') {
+        const cpEvs = CP.afterPlayerSearch(state, { loc, target, success: check.success, found, plan });
+        for (const evt of cpEvs) pushEvent(state, res, evt);
       }
-      res.result = { skill: 'observation', roll: check.roll, chance: check.chance, success: check.success, found, target, ...(isNpc && !npcAllowed ? { clueSearch: false } : {}) };
+      res.result = { skill: 'observation', roll: check.roll, chance: check.chance, success: check.success, found, target, lead: plan ? !!plan.lead : null, blind: plan ? !!plan.blind : null, ...(isNpc && !npcAllowed ? { clueSearch: false } : {}) };
       res.visualCues.push({ type: 'SEARCH', actor: actorId, location: loc, success: check.success });
-      pushEvent(state, res, { type: 'SEARCH', actor: actorId, location: loc, payload: { target, success: check.success, found }, roll: check, visualCue: { type: 'SEARCH', actor: actorId, location: loc } });
+      pushEvent(state, res, { type: 'SEARCH', actor: actorId, location: loc, payload: { target, success: check.success, found, lead: plan ? !!plan.lead : null, blind: plan ? !!plan.blind : null }, roll: check, visualCue: { type: 'SEARCH', actor: actorId, location: loc } });
       break;
     }
     case 'SAY': {
@@ -170,6 +182,7 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
       const speakerName = actorId === 'player' ? 'You' : (actor.name || 'Someone');
       const e = pushEvent(state, res, { type: 'SAY', actor: actorId, targets: targetId ? [targetId] : [], location: loc, payload: { text, target: targetId, volume, name: speakerName }, visualCue: { type: 'SPEECH', actor: actorId, name: speakerName, text, target: targetId, volume } });
       res.result = { text, eventId: e.id, target: targetId, volume };
+      if (actorId === 'player' && targetId && targetId !== 'player') CP.onPlayerSpeech(state, targetId, text);
       break;
     }
     case 'INTERACT': {
@@ -223,6 +236,11 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
       if (!target || target.location !== loc) return rejectResult(actorId, name, 'target not present');
       const knows = actorId === 'player' ? clue.found : ((clue.knownBy || []).includes(actorId) || clue.holder === actorId);
       if (!knows) return rejectResult(actorId, name, 'you do not know that clue');
+      if (actorId === 'player' && (clue.state === 'destroyed' || clue.lost)) return rejectResult(actorId, name, 'that evidence is lost — it was destroyed before it could be secured');
+      if (actorId === 'player') {
+        const we = CP.witnessEntry(state, targetId);
+        if (we && we.retracted && (state.meta.turn || 0) < (we.lockUntil || 0)) return rejectResult(actorId, name, titleNameSafe(state, targetId) + ' is too frightened to look at evidence right now — protect and re-secure them first');
+      }
       if (targetId === 'player') R.discoverClueFor(state, 'player', clue, 'given');
       else {
         target.beliefs.cluesKnown = target.beliefs.cluesKnown || [];
@@ -235,6 +253,7 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
       if (actorId === 'player' && targetId !== 'player') {
         const pres = ST.storySocial(state, targetId, 'present', { clueId: clue.id });
         res.result = { to: targetId, clueId: clue.id, storyPresented: !!pres.ok, presented: pres.presented || null };
+        CP.onGiveClue(state, targetId, clue);
       } else res.result = { to: targetId, clueId: clue.id };
       break;
     }
@@ -505,6 +524,25 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
       const evidence = Array.isArray(args.evidence) ? args.evidence.filter(id => state.clues.some(c => c.id === id)) : [];
       const validEvidence = evidence.filter(id => { const c = state.clues.find(x => x.id === id); return actorId === 'player' ? c.found : ((c.knownBy || []).includes(actorId) || c.holder === actorId); });
       if (!validEvidence.length) return rejectResult(actorId, name, 'no valid evidence presented');
+      // cat-and-mouse #10: the accusation is a trial clash — it needs a verified chain and a standing witness
+      let assessment = null;
+      if (actorId === 'player') {
+        assessment = CP.assessAccusation(state, targetId, validEvidence);
+        if (!assessment.ok) {
+          const cw = CP.ensure(state); cw.failedAccusations = (cw.failedAccusations || 0) + 1;
+          state.player.heat = clamp((state.player.heat || 0) + 1, 0, 5);
+          const defText = CP.defenseText(state, targetId, assessment, true);
+          pushEvent(state, res, { type: 'ACCUSE', actor: actorId, targets: [targetId], location: loc, payload: { evidence: validEvidence, text: str(args.reason || '', 160), failed: true }, visualCue: { type: 'POINT', actor: actorId, target: targetId } });
+          pushEvent(state, res, { type: 'TRIAL_FAILED', actor: 'system', targets: [targetId], location: loc, payload: { defense: defText, reasons: assessment.reasons, chain: assessment.chainPoints, need: assessment.chainNeed, text: 'The accusation collapses. ' + defText + ' (' + assessment.reasons.join('; ') + ')' } });
+          if (Array.isArray(state.journal)) state.journal.push('The accusation against ' + target.name + ' collapses under its own gaps (' + assessment.reasons.join('; ') + ').');
+          const kid2 = state.truth.killer_id; const k2 = state.characters[kid2];
+          if (k2 && k2.status === 'alive') CP.notify(state, kid2, 'accused', 'The stranger tried to accuse ' + target.name + ' in public' + (targetId === kid2 ? ' — the case collapsed, but they are hunting you.' : '.'), { target: targetId });
+          CP.recomputePressure(state);
+          res.ok = false; res.rejected = 'weak case — ' + assessment.reasons.join('; ');
+          res.result = { target: targetId, arrested: false, failed: true, defense: defText, chain: assessment.chainPoints, chainNeed: assessment.chainNeed, reasons: assessment.reasons };
+          break;
+        }
+      }
       pushEvent(state, res, { type: 'ACCUSE', actor: actorId, targets: [targetId], location: loc, payload: { evidence: validEvidence, text: str(args.reason || '', 160) }, visualCue: { type: 'POINT', actor: actorId, target: targetId } });
       let arrested = false;
       if (actorId === 'player') {
@@ -513,6 +551,7 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
         if (st.res.ok && st.res.arrested) {
           target.status = 'arrested'; target.mode = 'calm'; target.hidden = false;
           arrested = true;
+          if (assessment) pushEvent(state, res, { type: 'TRIAL_DEFENSE', actor: 'system', targets: [targetId], location: loc, payload: { text: 'Trial clash — ' + CP.defenseText(state, targetId, assessment, false), chain: assessment.chainPoints, secured: assessment.secured.length, verified: assessment.verifiedDef }, visualCue: null });
           pushEvent(state, res, { type: 'ARREST', actor: 'system', targets: [targetId], location: loc, payload: { target: targetId, reason: 'accused with evidence' }, visualCue: { type: 'ARREST', target: targetId } });
           state.journal.push(target.name + ' is arrested for the murder.');
           ST.markSolved(state);
@@ -532,6 +571,7 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
         } else R.addAffect(state, targetId, { anger: 0.2, suspicion: 0.1 });
       }
       res.result = { target: targetId, evidence: validEvidence, arrested };
+      if (assessment) res.result.chain = assessment.chainPoints;
       if (typeof trialScene !== 'undefined' && trialScene) res.result.trial = trialScene;
       break;
     }
@@ -599,6 +639,12 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
       const targetId = args.target && state.characters[args.target] ? args.target : null;
       const target = targetId ? state.characters[targetId] : null;
       if (!target || target.location !== loc) return rejectResult(actorId, name, 'target not present');
+      if (String(args.act || '').toLowerCase() === 'present') {
+        const c0 = state.clues.find(c => c.id === (args.clueId || args.clue));
+        if (c0 && (c0.state === 'destroyed' || c0.lost)) return rejectResult(actorId, name, 'that evidence is lost — it was destroyed before it could be secured');
+        const we = CP.witnessEntry(state, targetId);
+        if (we && we.retracted && (state.meta.turn || 0) < (we.lockUntil || 0)) return rejectResult(actorId, name, titleNameSafe(state, targetId) + ' is too frightened to answer right now — protect and re-secure them first');
+      }
       const out = ST.storySocial(state, targetId, args.act, args);
       if (!out.ok) return rejectResult(actorId, name, out.text || out.why || 'action failed');
       const act = String(args.act || '').toLowerCase();
@@ -606,6 +652,40 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
       if (act === 'threaten') R.addAffect(state, targetId, { fear: 0.2, anger: 0.1 });
       pushEvent(state, res, { type: 'STORY_SOCIAL', actor: 'player', targets: [targetId], location: loc, payload: Object.assign({ act, text: out.text || '' }, out), visualCue: { type: 'STORY_SOCIAL', target: targetId, act } });
       res.result = out;
+      break;
+    }
+    case 'VERIFY_CLUE': {
+      if (actorId !== 'player') return rejectResult(actorId, name, 'only the player verifies evidence');
+      let clueId = str(args.clueId || args.clue || '', 20);
+      if (!clueId) { const raw = (state.clues || []).find(c => c.found && c.raw && !c.verified && !c.plantedExposed && c.state !== 'destroyed' && !c.lost); if (raw) clueId = raw.id; }
+      const withId = args.with && state.characters[args.with] ? args.with : null;
+      const out = CP.verifyClue(state, { clueId, withId, rollPacket, turn });
+      if (!out.ok) return rejectResult(actorId, name, out.why || 'cannot verify that');
+      for (const evt of (out.events || [])) pushEvent(state, res, evt);
+      res.result = out.result || { clueId, verified: !!out.success, success: !!out.success };
+      break;
+    }
+    case 'SECURE_WITNESS': {
+      if (actorId !== 'player') return rejectResult(actorId, name, 'only the player protects witnesses');
+      let targetId = args.target && state.characters[args.target] ? args.target : null;
+      if (!targetId) {
+        const here = CP.witnessIds(state).find(id => state.characters[id] && state.characters[id].location === loc && CP.witnessEntry(state, id).spoken && !CP.witnessEntry(state, id).secured);
+        targetId = here || null;
+      }
+      if (!targetId) return rejectResult(actorId, name, 'no witness here to secure');
+      const out = CP.secureWitness(state, { targetId, rollPacket, turn });
+      if (!out.ok) return rejectResult(actorId, name, out.why || 'cannot secure that witness');
+      for (const evt of (out.events || [])) pushEvent(state, res, evt);
+      res.result = out.result || { witnessId: targetId, secured: !!out.success, success: !!out.success };
+      break;
+    }
+    case 'WATCH_SCENE': {
+      if (actorId !== 'player') return rejectResult(actorId, name, 'only the player watches scenes');
+      const wanted = args.location ? normalizeLocation(args.location) : null;
+      const out = CP.watchScene(state, { location: wanted || loc, turn });
+      if (!out.ok) return rejectResult(actorId, name, out.why || 'cannot watch that place');
+      for (const evt of (out.events || [])) pushEvent(state, res, evt);
+      res.result = out.result || { location: wanted || loc };
       break;
     }
     case 'READ_OMEN': {

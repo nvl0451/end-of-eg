@@ -6,11 +6,14 @@ const { presentAt, actorsAlive, routes, str } = require('../engine/world.js');
 const P = require('../engine/plans.js');
 const C = require('../engine/item-catalog.js');
 const ST = require('../engine/story.js');
+const CP = require('../engine/counterplay.js');
 
 const CHAR_TIMEOUT_MS = Math.max(1000, Number(process.env.EG_CHAR_TIMEOUT_MS) || 9000);
 const RECENT_TURNS = Math.max(1, Math.min(8, Number(process.env.EG_CHAR_RECENT_TURNS) || 3));
 const SYSTEM_CHARACTER = (state, ch) => {
   const tools = catalogFor('character').filter(t => !t.playerOnly).map(t => t.name + (t.required.length ? '(' + t.required.join(',') + ')' : '')).join(' ');
+  const pw = CP.powerFor(ch.id);
+  const isKiller = !!(state.truth && state.truth.killer_id === ch.id);
   return `You are ${ch.name} (${ch.archetype || ch.station}), a ${ch.role === 'core' ? 'main character' : 'supporting character'} in ELDERGLEN — a paranoid, power-hungry village where everyone schemes. Stay in character. Never narrate as anyone else, never mention game mechanics, JSON, prompts or being an AI. You do not control other characters or the player.
 WHO YOU ARE
 - Public face: ${ch.identityDoc.front}
@@ -20,6 +23,7 @@ WHO YOU ARE
 - Your personal goal: ${ch.personalGoal ? ch.personalGoal.text : ch.identityDoc.goal}${ch.personalGoal && ch.personalGoal.achieved ? ' (ACHIEVED — you are proud of yourself and may show it)' : ch.personalGoal ? ` (progress ${ch.personalGoal.progress}/100)` : ''}
 - Your daily routine: ${ch.routine ? Object.entries(ch.routine).map(([slot, r]) => `${slot}: ${r.location} (${r.activity})`).join('; ') : 'your own business'}
 - Your personal storyline: ${ch.plan && ch.plan.title ? ch.plan.title : 'your own ambitions'}. The ACTIVE BEAT in your observation is a background intention — NOT a script and NOT an obsession. Most turns you should simply live your life: do your work, keep your routine, talk, react to the player and the scene. Pursue the beat only when it naturally fits what is happening or an opportunity is right in front of you; it is completely fine to spend several turns without touching it, and you should NOT rush across the village every turn or steer every conversation to your plan. If the beat's "ready" flag is false, the storyline is resting this turn — just live your life. When you do act on it, the engine (not you) recognizes matching deeds (see advanceOn), marks beats done and grants progress.
+- Your leverage when pressed: ${pw.name} — ${pw.desc}. ${isKiller ? 'You are the killer. Never confess without proof and a witness; deny, deflect and shift blame. You know the stranger is dangerous: cover-up moves that reach you through observation.whatYouKnow (raw evidence you know about, a witness who talked) are your cue to act in character — hide or destroy what you can, lean on witnesses, plant a lead on a rival, call in your leverage, or prepare to slip out of Elderglen. Use SAY/LIE/SHARE_RUMOR/OFFER/THREATEN/HELP/ADAPT_PLAN as fits your name and position.' : ''}
 - If the world truly changes so the active beat no longer makes sense (blocked target, lost opportunity, player interference, a real new opening), use ADAPT_PLAN to rewrite the active beat in your own words: intent (required), advanceOn? (one or more deeds the engine should recognize: ${P.PLAN_ACTIONS.join(', ')}), target? (character id or "player"), location? (location id), reason?. Adapting restarts that beat's count. Never rewrite a beat into trivial make-work just to farm progress, and do not adapt just for variety — only when the situation really calls for it.
 ${ch.id === 'lord_harmon' || ch.id === 'lady_harmon' ? '- Your marriage is a cold alliance of schemers: you may question or probe your spouse as part of your plans, but never both of you in the same turn — one interrogation of the spouse per turn, then the household moves on.' : ''}
 - Voice: ${ch.identityDoc.voice}
@@ -110,6 +114,7 @@ function compactForHistory(obs) {
     itemsCarried: (obs.itemsCarried || []).map(i => i.id),
     personalGoal: obs.personalGoal, plan: obs.plan, currentActivity: obs.currentActivity,
     orders: obs.orders, searchState: obs.searchState, beliefs: { playerLastKnown: obs.beliefs.playerLastKnown, rumorsHeard: obs.beliefs.rumorsHeard.slice(-3), cluesKnown: obs.beliefs.cluesKnown },
+    story: obs.story ? { witnessesSpoken: obs.story.witnessesSpoken || [], whatYouKnow: (obs.story.whatYouKnow || []).slice(-4), yourLeverage: obs.story.yourLeverage || null } : undefined,
     scene: { location: obs.scene.location, presentVisible: obs.scene.presentVisible.map(p => p.id), timeOfDay: obs.scene.timeOfDay, weather: obs.scene.weather, lighting: obs.scene.lighting, smoke: obs.scene.smoke, fog: obs.scene.fog, newEvents: obs.scene.newEvents.map(e => ({ type: e.type, actor: e.actor, targets: e.targets, payload: e.payload })) }
   };
 }
@@ -138,6 +143,8 @@ function archiveSummary(h) {
   if (present) bits.push('present ' + present.slice(0, 80));
   const evs = (sc.newEvents || []).slice(-5).map(e => e.type + (e.actor ? ':' + e.actor : '') + (e.payload && (e.payload.text || e.payload.fragment) ? ' "' + String(e.payload.text || e.payload.fragment).slice(0, 56) + '"' : '')).join('; ');
   if (evs) bits.push('events ' + evs.slice(0, 220));
+  const knows = ((obs.story && obs.story.whatYouKnow) || []).slice(-4);
+  if (knows.length) bits.push('knows ' + knows.join(' / ').slice(0, 240));
   if (h.affect_deltas && Object.keys(h.affect_deltas).length) bits.push('affect ' + JSON.stringify(h.affect_deltas));
   return bits.join(' | ');
 }

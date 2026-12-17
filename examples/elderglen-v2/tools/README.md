@@ -60,6 +60,18 @@ Played turn by turn from the text state only (no UI, no oracle):
 - `agents/start.js`: `SELECT_EXTRAS` normaliser also accepts a top-level `extras`/`picks`/`extra` array next to `tool`, any array-valued arg key, a single object, string ids, or a `name` field instead of `tool`.
 - Tests: `node --test test/*.test.js` → 79/79 (new: intent destination/gerund, day-clock wrap).
 
+## Cat-and-mouse casework (M6.3)
+
+Natural-language commands: `I search …` (focused with a lead, blind otherwise), `I verify the evidence c1 [with Igan]`, `I protect Mira's testimony` / `I take Mira's sworn statement`, `I keep watch here` / `I stake out the Gilded Ram`, `I accuse Bram …`. `view.casework` (printed in `/state` and `/brief`) shows leads, RAW/VERIFIED/LOST/FALSE LEAD tags, witness protection, watch, exposure, village tells and the flight warning.
+
+### Real cat-and-mouse playtest (seed 74431, cast 6, standard, 17 turns, solved)
+- T1-6: asked Mira → help + favour + socialise broke her as witness ("someone washed their hands in the rain barrel after leaving the cellar hatch behind the bar"); `SECURE_WITNESS Mira` → SECURED; killer's first anonymous tell: decoy lead planted in the square; denial rumour spun.
+- T7-8: focused tavern search found pedlar boot print (raw c6); `VERIFY_CLUE c6` revealed a FALSE LEAD.
+- T9-12: stables with lead found c2+c8 (raw); verified both in the stables before the killer knew; verified c3 later at the keep; forest/keep pass opened via REPORT; killer spent leverage once (`The Ram's Hospitality`, anonymous `POWER_TELL`/`POWER_MOVE`).
+- T13-16: keep lead → great hall search found c3 + c9 (raw); `VERIFY_CLUE c3`; a mistaken turn triggered `SECURE_WITNESS` instead of `ACCUSE` (parser fixed: roster witness required + accuse verbs excluded), then Bram slipped from forest to tavern.
+- T17: `ACCUSE Bram` at the tavern with c2/c3/c8 verified + c6 false lead exposed + Mira secured → `TRIAL_DEFENSE` clash recorded → arrest → solved. 0 clues lost, 0 witnesses silenced, 0 failed accusations.
+- Cat-and-mouse rating after the run: **7/10** (full breakdown in `../docs/POLISH_M6.md` M6.3).
+
 ## Other tools
 
 - `playtest-all.cjs` — headless deterministic suite (unit tests, story-core, story gameplay, body/mind, living offline, story playtest matrix) → `docs/playtest-headless-report.json`.

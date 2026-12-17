@@ -15,6 +15,7 @@ const { patchVisual } = require('./visual.js');
 const P = require('./plans.js');
 const E = require('./epics.js');
 const ST = require('./story.js');
+const CP = require('./counterplay.js');
 
 function eventText(e) {
   const p = e.payload || {};
@@ -260,6 +261,15 @@ function partialResponse(state, pending, stage, failedIds, error) {
 
 async function finalizeTurnWithDirector(state, pending, client) {
   if (state.story) ST.afterTurn(state, pending.turn);
+  // Cat-and-mouse casework: witnesses settle, pressure rises, the killer may act (tamper/witness/plant/power/flight)
+  if (state.story && state.case) {
+    const cpOut = CP.afterTurn(state, pending.turn);
+    for (const evt of (cpOut.events || [])) {
+      const ev = appendEvent(state, evt);
+      if (ev && ev.visualCue) pending.cues.push(ev.visualCue);
+    }
+    if (cpOut.ending && !state.pendingEnding) state.pendingEnding = cpOut.ending;
+  }
   // Epic events are evaluated by the kernel after this turn's consequences are committed (before the report/Director/ending see them).
   const epicFx = E.evaluateEpics(state, { turn: pending.turn });
   for (const evt of (epicFx.events || [])) {

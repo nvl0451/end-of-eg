@@ -148,7 +148,9 @@ test('systemic playtest fixes: killer goal masked in public view, site matches s
   const killer = s.truth.killer_id;
   s.characters[killer].personalGoal.text = 'Keep the village silent and bury the truth of what I sold her.';
   let view = publicView(s);
-  assert.equal(view.characters.find(c => c.id === killer).personalGoal.text, 'Guarded — their true aim stays hidden until the case breaks.');
+  const kg = view.characters.find(c => c.id === killer).personalGoal.text;
+  assert.ok(kg.length > 5 && !/bury the truth/i.test(kg), 'killer goal masked');
+  assert.ok(!/Guarded/i.test(kg), 'no unique guarded marker that would single out the killer');
   assert.ok(!view.characters.some(c => /bury the truth of what I sold her/i.test(c.personalGoal.text)), 'killer goal never leaks');
   assert.equal(view.characters.find(c => c.id !== killer).personalGoal.text, s.characters[s.roster.find(id => id !== killer)].personalGoal.text, 'other goals untouched');
   // still intact internally for plans/spoiler-free engine

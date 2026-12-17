@@ -47,7 +47,9 @@ test('#24 trial mini-scene: a successful tavern accusation with 4+ participants 
   const s = mk(55123);
   const killer = s.truth.killer_id;
   for (const c of Object.values(s.characters)) c.location = 'tavern';
-  for (const id of ['c1', 'c2', 'c3', 'c7']) { const c = s.clues.find(x => x.id === id); c.found = true; }
+  for (const id of ['c1', 'c2', 'c3', 'c7']) { const c = s.clues.find(x => x.id === id); c.found = true; c.raw = true; }
+  for (const id of ['c1', 'c2', 'c3']) { const c = s.clues.find(x => x.id === id); c.verified = true; c.raw = false; }
+  for (const w of [s.case.witness, s.case.witness2]) if (w && s.characters[w.who]) s.story.witnessBroken[w.who] = true;
   const rp = buildRollPacket(s.meta.seed, 1, ['player', ...s.roster]);
   const r = executeTool(s, 'player', 'ACCUSE', { target: killer, evidence: ['c1', 'c2', 'c3', 'c7'], reason: 'the evidence is plain' }, { rollPacket: rp, used: {} });
   assert.equal(r.ok, true, 'accusation accepted: ' + JSON.stringify(r.rejected || r.result));
@@ -65,6 +67,8 @@ test('#24 trial mini-scene: a successful tavern accusation with 4+ participants 
   for (const c of Object.values(s2.characters)) c.location = 'forest';
   s2.characters[k2].location = 'tavern';
   for (const id of ['c1', 'c2', 'c3', 'c7']) s2.clues.find(x => x.id === id).found = true;
+  for (const id of ['c1', 'c2', 'c3']) { const c = s2.clues.find(x => x.id === id); c.verified = true; c.raw = false; }
+  for (const w of [s2.case.witness, s2.case.witness2]) if (w && s2.characters[w.who]) s2.story.witnessBroken[w.who] = true;
   const r2 = executeTool(s2, 'player', 'ACCUSE', { target: k2, evidence: ['c1', 'c2', 'c3', 'c7'], reason: 'alone' }, { rollPacket: buildRollPacket(s2.meta.seed, 1, ['player', ...s2.roster]), used: {} });
   assert.equal(r2.ok, true); assert.equal(r2.result.trial, undefined, 'no trial scene with fewer than 4 participants');
   assert.equal(s2.scene.activeScene, null);

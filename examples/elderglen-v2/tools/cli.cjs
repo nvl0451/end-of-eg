@@ -95,7 +95,8 @@ function formatStory(view) {
   const extraFoundCount = found.length - baseFoundCount;
   L.push(`Clues in hand: ${baseFoundCount}/9 (accuse needs 4, or 2 after a confession)${extraFoundCount ? ` + ${extraFoundCount} epic/anomaly clue(s)` : ''}`);
   for (const c of found) {
-    L.push(`  [${c.id}] ${safe(c.category)}${c.definitive ? ' (DEFINITIVE)' : ''}${c.state && c.state !== 'intact' ? ' [' + c.state + ']' : ''} - "${safe(c.fragment, 140)}"`);
+    const tags = [c.raw && !c.verified ? 'RAW' : null, c.verified ? (c.falseLead ? 'FALSE LEAD' : 'VERIFIED') : null, c.lost ? 'LOST' : null, c.plantedExposed ? 'PLANTED-EXPOSED' : (c.planted && !c.plantedExposed ? 'SUSPICIOUS' : null)].filter(Boolean).join(',');
+    L.push(`  [${c.id}] ${safe(c.category)}${c.definitive ? ' (DEFINITIVE)' : ''}${tags ? ' [' + tags + ']' : ''}${c.state && c.state === 'destroyed' ? ' [destroyed]' : ''} - "${safe(c.fragment, 140)}"`);
     if (c.detail) L.push(`       detail: ${safe(c.detail, 220)}`);
     if (c.placeLabel) L.push(`       found at: ${safe(c.placeLabel)}${c.location ? ' (' + LOC_NAME[c.location] + ')' : ''}`);
   }
@@ -119,6 +120,16 @@ function formatStory(view) {
   }
   L.push('Witnesses who spoke: ' + ((st.witnessSaid || []).length ? st.witnessSaid.map(w => `${safe(w.name || w.id)}: "${safe(w.text, 120)}"`).join(' || ') : 'none yet'));
   if ((st.cleared || []).length) L.push('Cleared of the planted lead: ' + st.cleared.join(', '));
+  const cw = view.casework || {};
+  if (cw.leads && cw.leads.length) {
+    L.push('Leads (search with a lead for a focused search, up to 2 clues):');
+    for (const l of cw.leads) L.push(`  -> ${LOC_NAME[l.location] || l.label}: ${safe((l.reasons && l.reasons[l.reasons.length - 1]) || '', 150)}`);
+  }
+  if (cw.witnesses && cw.witnesses.length) L.push('Witness protection: ' + cw.witnesses.map(w => `${safe(w.name)} [${w.retracted ? 'FRIGHTENED/QUEIET' : w.secured ? 'SECURED' : 'unsecured'}]`).join(' | '));
+  if (cw.watch) L.push(`Watch: ${LOC_NAME[cw.watch.location] || cw.watch.label || cw.watch.location} (until turn ${cw.watch.untilTurn})`);
+  if (cw.exposure) L.push(`Exposure: ${cw.exposure} | raw: ${(cw.raw || []).join(',') || 'none'} | verified: ${(cw.verified || []).join(',') || 'none'} | lost: ${(cw.lost || []).join(',') || 'none'}`);
+  if (cw.powerUsed && cw.powerTell) L.push('Village tell: ' + safe(cw.powerTell, 170));
+  if (cw.flightWarned) L.push('WARNING: ' + (cw.fled ? 'the killer has fled the village.' : 'the killer is preparing to flee — close the case now!'));
   return L;
 }
 function formatPeople(view, presentOnly = false) {
@@ -170,9 +181,10 @@ function formatView(view, opts = {}) {
   return L.join('\n');
 }
 function formatBrief(view) {
-  const st = view.story || {}; const p = view.player || {};
+  const st = view.story || {}; const p = view.player || {}; const cw = view.casework || {};
   const gates = Object.entries(st.gates || {}).map(([k, g]) => `${k}:${g.open ? 'OPEN' : 'sealed'}`).join(' ');
-  return `[turn ${view.turn}/${view.maxTurns} | ${view.phase}${view.pending ? ' PENDING:' + view.pending.stage : ''} | ${LOC_NAME[p.location] || p.location} | ${st.time || '?'} | HP ${p.hp}/${p.maxHp} | coins ${st.coins == null ? 0 : st.coins} | heat ${st.heat == null ? 0 : st.heat} | standing ${st.standing == null ? 0 : st.standing}] clues: ${(view.cluesFound || []).map(c => c.id).join(',') || 'none'} | gates: ${gates} | witnesses: ${(st.witnessesBroken || []).join(',') || 'none'}${st.truthTold ? ' | CONFESSION' : ''}`;
+  const ev = (view.cluesFound || []).map(c => c.id + (c.lost ? '(lost)' : c.verified ? '(ver)' : c.raw ? '(raw)' : '')).join(',') || 'none';
+  return `[turn ${view.turn}/${view.maxTurns} | ${view.phase}${view.pending ? ' PENDING:' + view.pending.stage : ''} | ${LOC_NAME[p.location] || p.location} | ${st.time || '?'} | HP ${p.hp}/${p.maxHp} | coins ${st.coins == null ? 0 : st.coins} | heat ${st.heat == null ? 0 : st.heat} | standing ${st.standing == null ? 0 : st.standing}] clues: ${ev} | gates: ${gates} | witnesses: ${(st.witnessesBroken || []).join(',') || 'none'} | leads: ${(cw.leads || []).map(l => l.location).join(',') || 'none'}${cw.witnesses && cw.witnesses.some(w => w.retracted) ? ' | WITNESS SILENCED' : ''}${cw.flightWarned ? ' | KILLER PLANS TO FLEE' : ''}${st.truthTold ? ' | CONFESSION' : ''}`;
 }
 function formatTurn(res, prevView, nextView) {
   const L = [];
