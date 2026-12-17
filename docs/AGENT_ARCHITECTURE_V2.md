@@ -1483,3 +1483,15 @@ mind.getState();            // для инспектора
 
 *Конец документа. Версия 2.0 — проектная; по мере реализации этапов M0–M6 фиксировать отклонения/измерения в `.claude/skills/ink-studio-pixel-3d/references/character-animation.md` и обновлять этот файл.*
 
+---
+
+## 25. Статус реализации (обновление)
+
+- **M0 (тело/директивы)** — сделано: `brainMode offline|mock|llm`, `perform/stop/observeForMind/digest/checkpoint`, перцепты, рефлексы, idle/gaze, 17 тестов (`tools/test-mind.cjs`), offline побайтово сохранён.
+- **M1 (mock + планировщик + инспектор)** — сделано: `public/scene/mind.js` (scheduler P0–P5, wakeups по перцептам, debounce/coalescing, бюджеты, stale-guard, pause/wake/reset), `public/scene/mock-mind.js` + `tools/fixtures/mind/*.json`, Mind console в Lab (Offline / Mock / LLM · DeepSeek, индикаторы, инспектор, Think now), `test/mind.test.js` + `test/director.test.js`.
+- **M2 (мост Turn Mind → тело)** — сделано: `public/scene/living-adapter.js` (view → присутствие/настроение, cues → стимулы/оверлеи/огонь/сцены, digest, checkpoint, live commit), хуки в `tavern-stage.js`/`app.js`.
+- **M3 (серверный Live Mind)** — сделано: `POST /api/mind/think` (LiveObservationPacket → LiveTurn/motorPlan, requestSeq-кэш, транскрипт, meta), `GET /api/mind/state`; реальные DeepSeek-вызовы проверены (≈2.4–3.6 с).
+- **M4 (Live Commit + checkpoint)** — сделано: `POST /api/live/commit` (whitelist, мьютекс/409 live_paused, beatId-идемпотентность, live EventLog, live-события в следующем TurnReport/Director), `POST /api/live/checkpoint` + `/api/resume`, `/api/turn` принимает `digest`; `SceneDigest` в контексте Director.
+- **M5 / S5 (Director V2 + сцены)** — сделано: `SET_VENUE`, `SET_GATE`, `OPEN_SCENE` v2, `DIRECT_BEAT`, `CLOSE_SCENE`, катализаторы (`fire_starts` → `CLUE_DESTROYED`, `blackout`, `chandelier_falls`, `brawl_starts`, `music_starts`, `roof_collapse`, `bell_tolls`), `SceneDigest` (ядро+тело), сценические скрипты в адаптере; `test/director.test.js` 9 тестов.
+- **Story core S0–S6** — S0 генератор (10 тестов, 300 seed → 299 комбинаций), S1 локации (8 пространств), S2 каст, S3/S4 семантика в `engine/story.js` + `story-runtime.js` + клиентский Story Mode (`story-play.js`/`story-ui.js`, 13 тестов) + kernel API, S5 Director V2 (выше), S6 плейтесты: headless-матрица (`tools/playtest-story.cjs`, 40 seed × 3 стиля), `tools/playtest-llm.cjs` (реальные LLM-прогоны), отчёт `docs/PLAYTEST_V2.md`.
+- **M6 / хвосты** — не входит в обязательное ядро: расширение ростера дальше 8 (LOD-замеры на телефоне), player-аватар, записанные LLM-фикстуры для CI, контент эпиков (механика готова, контент намеренно отключён), оптимизация стоимости LLM, стресс-тест 8 акторов + пожар на телефоне. Всё это — кандидаты после первых широких плей-тестов.

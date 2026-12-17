@@ -313,7 +313,7 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
       if (target.location !== loc) return rejectResult(actorId, name, 'target is not here');
       if (state.duel && state.duel.active) {
         if ((actorId === 'player' && state.duel.opponent === targetId) || (actorId === state.duel.opponent && targetId === 'player')) {
-          res.result = duelRound(state, actorId, targetId, ['strike', 'guard', 'feint', 'dodge'].includes(args.style) ? args.style : 'strike', rollPacket, res);
+          { const dr = duelRound(state, actorId, targetId, ['strike', 'guard', 'feint', 'dodge'].includes(args.style) ? args.style : 'strike', rollPacket, res); if (dr && dr !== res) res.result = dr; }
           break;
         }
         return rejectResult(actorId, name, 'a deathmatch is already active');
@@ -342,7 +342,7 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
     }
     case 'DEFEND': {
       const stance = ['guard', 'dodge', 'parry'].includes(args.stance) ? args.stance : 'guard';
-      if (state.duel && state.duel.active) { res.result = duelRound(state, actorId, state.duel.opponent, stance === 'dodge' ? 'dodge' : 'guard', rollPacket, res); break; }
+      if (state.duel && state.duel.active) { const dr = duelRound(state, actorId, state.duel.opponent, stance === 'dodge' ? 'dodge' : 'guard', rollPacket, res); if (dr && dr !== res) res.result = dr; break; }
       actor.conditions = [...new Set([...(actor.conditions || []), 'defending'])];
       pushEvent(state, res, { type: 'DEFEND', actor: actorId, location: loc, payload: { stance }, visualCue: { type: 'GUARD', actor: actorId } });
       res.result = { stance };

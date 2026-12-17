@@ -290,6 +290,7 @@ async function finalizeTurnWithDirector(state, pending, client) {
   if (state.live && Array.isArray(state.live.liveLog)) for (const ev of (pending.liveEvents || [])) { const src = state.live.liveLog.find(x => (x.id && x.id === ev.id) || (x.beatId && x.beatId === ev.beatId && x.seq === ev.seq)); if (src) src.consumedByTurn = pending.turn; }
   const timing = { turn: pending.turn, ...(pending.timing || {}), totalMs: Date.now() - pending.startedAt };
   state.meta.lastTiming = timing;
+  state.meta.pendingTurn = null;                 // clear BEFORE publicView so a completed turn never advertises pending
   const response = {
     ok: true, partial: false, pending: false, retryable: false, turn: pending.turn, durationMs: timing.totalMs, timing,
     intent: { parser: pending.intentParser, intents: pending.intents },
@@ -300,7 +301,6 @@ async function finalizeTurnWithDirector(state, pending, client) {
     liveEvents: liveEventViews, sceneDigest: state.sceneDigest || null,
     report: { events: report.events.filter(e => playerVisibleEvent(state, e)), dialogue: report.dialogue, progress: report.progress, flags: report.flags, liveEvents: liveEventViews }
   };
-  state.meta.pendingTurn = null;
   return response;
 }
 

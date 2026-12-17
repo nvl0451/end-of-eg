@@ -1,0 +1,186 @@
+{
+  "startedAt": "2026-12-17T19:48:37.091Z",
+  "node": "v26.15.0",
+  "platform": "win32",
+  "suites": [
+    {
+      "name": "node:test suites",
+      "ok": true,
+      "status": 0,
+      "ms": 923,
+      "metrics": {
+        "tests": 68,
+        "pass": 68,
+        "fail": 0
+      },
+      "tail": [
+        "ℹ pass 68",
+        "ℹ fail 0",
+        "ℹ cancelled 0",
+        "ℹ skipped 0",
+        "ℹ todo 0",
+        "ℹ duration_ms 876.6566"
+      ]
+    },
+    {
+      "name": "story-core tests",
+      "ok": true,
+      "status": 0,
+      "ms": 212,
+      "metrics": {
+        "line": "10/10 story-core tests passed"
+      },
+      "tail": [
+        "ok  access gates: locked ward/guards/night forest with per-seed methods; every lock is openable",
+        "ok  cast sheets: killer lies, frame is truthful but framed, source holder & witness know something",
+        "ok  magic layer: active cases carry an omen clue that only lore-aware actors can read",
+        "ok  checkCase catches tampering",
+        "ok  example case seed 12345: Mira killed Willa Ash, Bram is framed — coherent chain",
+        "10/10 story-core tests passed"
+      ]
+    },
+    {
+      "name": "story gameplay tests",
+      "ok": true,
+      "status": 0,
+      "ms": 119,
+      "metrics": null,
+      "tail": [
+        "ok  full playthroughs through the UI action API: 20 seeds all solvable, ending reveals truth",
+        "ok  snapshot exposes everything the UI needs (travel, here, gate, omen, clues, witnesses, errands, ending)",
+        "ok  interrogation topics: six questions; killer points at the frame; witness denies then testifies; source holder hints",
+        "ok  save / restore: serialized session resumes identically and keeps solving deterministically",
+        "ok  difficulty presets (forgiving / standard / hardboiled) and Director-lite pressure beats",
+        "13/13 story gameplay tests passed"
+      ]
+    },
+    {
+      "name": "body mind tests",
+      "ok": true,
+      "status": 0,
+      "ms": 276,
+      "metrics": {
+        "line": "17/17 mind/body tests passed"
+      },
+      "tail": [
+        "ok  reflex chandelier: nearby actor dodges with a priority-10 reflex plan that lower priorities cannot override",
+        "ok  reflex fire (llm mode): notice percept + startle overlay, no template barks, evacuation reflex, all escape; P10 directive can override",
+        "ok  verbs: emote overlay, hide, attack, defend, flee/leave via nearest safe exit",
+        "ok  body: setBodyMood + motionStyle modulate locomotion speed; idle/gaze layer gives overlays and glance yaw",
+        "ok  digest + checkpoint/resume: body state, burning scene, soot and running directive plans survive a reload",
+        "17/17 mind/body tests passed"
+      ]
+    },
+    {
+      "name": "living offline tests",
+      "ok": true,
+      "status": 0,
+      "ms": 210,
+      "metrics": {
+        "line": "8/8 living tests passed"
+      },
+      "tail": [
+        "ok  reset: restores objects, painted burn progress, fire and actor positions",
+        "ok  fight club venue: furniture moves, roles change, match cycles call->round->down->over->idle",
+        "ok  fight club + fire: match aborts and everyone evacuates; switching back restores the tavern",
+        "ok  steering + observation API (LLM/owner contract): steer, say, preempt, release",
+        "ok  hazard reflexes: chandelier drop makes a nearby actor dodge; retain calm after fire is out",
+        "8/8 living tests passed"
+      ]
+    },
+    {
+      "name": "story playtest matrix",
+      "ok": true,
+      "status": 0,
+      "ms": 117,
+      "metrics": {
+        "line": "8/8 story playtests passed",
+        "sample": [
+          " \"seedsWithVariedGateRoutes\": 40,",
+          " \"seedsWithVariedClueSets\": 39",
+          "ok  playtest matrix: 40 seeds x 3 player styles — every case is solvable and every gate route is used",
+          "ok  gates: locked spaces stay closed until opened; requirements are enforced; stealth failure raises heat",
+          "ok  seed 12345: three styles reach the same culprit by different gates and different endings"
+        ]
+      },
+      "tail": [
+        "ok  clues: searching finds at most two per success, interior clues need the gate, all three traces point at the killer",
+        "ok  breaking points: witnesses talk only by their own trigger; the killer confesses only with all traces presented + a witness",
+        "ok  accusation: evidence threshold, confession shortcut, false accusations and heat",
+        "ok  old magic: omen clue needs lore and a magic-active case; a spirit witness breaks through the omen",
+        "ok  seed 12345: three styles reach the same culprit by different gates and different endings",
+        "8/8 story playtests passed"
+      ]
+    }
+  ],
+  "llmReport": {
+    "file": "docs\\playtest-llm-report.json",
+    "summary": {
+      "runs": 4,
+      "solved": 4,
+      "finished": 4,
+      "verdicts": {
+        "solved": 4
+      },
+      "endings": [
+        {
+          "seed": 12345,
+          "style": "lawman",
+          "verdict": "solved",
+          "title": "The Case Is Closed"
+        },
+        {
+          "seed": 12345,
+          "style": "whisperer",
+          "verdict": "solved",
+          "title": "The Case Is Closed"
+        },
+        {
+          "seed": 41001,
+          "style": "lawman",
+          "verdict": "solved",
+          "title": "The Case Is Closed"
+        },
+        {
+          "seed": 41001,
+          "style": "whisperer",
+          "verdict": "solved",
+          "title": "The Case Is Closed"
+        }
+      ],
+      "turns": 25,
+      "turnMs": {
+        "avg": 9308,
+        "p50": 8306,
+        "p95": 15126,
+        "max": 17218
+      },
+      "startMs": {
+        "avg": 11769
+      },
+      "partialTurns": 0,
+      "retriedTurns": 0,
+      "failedTurns": 0,
+      "dialogueLines": 36,
+      "liveEvents": 0,
+      "director": {
+        "applied": 49,
+        "rejected": 1,
+        "rejectedList": [
+          "DISPATCH_PATROL:no living guards"
+        ]
+      },
+      "gatesOpened": {
+        "forest": 3,
+        "castle_in": 1
+      },
+      "witnessesBroken": {
+        "elyra": 1,
+        "mira": 1
+      },
+      "errors": []
+    }
+  },
+  "ok": true,
+  "finishedAt": "2026-12-17T19:48:38.952Z"
+}

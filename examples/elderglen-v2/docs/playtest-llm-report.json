@@ -1,0 +1,1416 @@
+{
+  "startedAt": "2026-12-17T19:42:28.482Z",
+  "base": "http://127.0.0.1:8790",
+  "model": "deepseek-v4.1-flash",
+  "hasLLM": true,
+  "config": {
+    "seeds": [
+      12345,
+      41001
+    ],
+    "styles": [
+      "lawman",
+      "whisperer"
+    ],
+    "maxTurns": 14,
+    "maxChars": 6
+  },
+  "runs": [
+    {
+      "seed": 12345,
+      "style": "lawman",
+      "startedAt": "2026-12-17T19:42:28.483Z",
+      "turns": [
+        {
+          "turn": 1,
+          "action": "I go to the tavern and search the area for clues.",
+          "why": "search accessible clue",
+          "tag": "search",
+          "ms": 7611,
+          "status": 200,
+          "retries": 0,
+          "partial": false,
+          "error": null,
+          "narration": "Morning light slants through the Gilded Ram's windows as the taproom stirs to life, though the warmth of Bram's welcome stops well short of his eyes. Mira's smile is easy and her g",
+          "dialogue": 2,
+          "liveEvents": 0,
+          "intents": "MOVE+SEARCH",
+          "player": "MOVE SEARCH:found=",
+          "charsOk": 9,
+          "charsBad": 0,
+          "directorApplied": "SET_PRESSURE,SET_ATMOSPHERE",
+          "directorRejected": [],
+          "story": {
+            "clues": [],
+            "gates": {
+              "hut_in": false,
+              "castle_in": false,
+              "forest": true
+            },
+            "witnesses": [],
+            "truthTold": false,
+            "verdict": null,
+            "reason": null,
+            "heat": 0,
+            "coins": 6,
+            "scenes": null,
+            "sceneDigest": true,
+            "ending": null
+          }
+        },
+        {
+          "turn": 2,
+          "action": "I go to the tavern and search the area for clues.",
+          "why": "search accessible clue",
+          "tag": "search",
+          "ms": 8908,
+          "status": 200,
+          "retries": 0,
+          "partial": false,
+          "error": null,
+          "narration": "The taproom's morning hush breaks as Bram's voice cuts across the bar, hard as a slammed shutter, while Mira glides between taps with a smile that never quite reaches her eyes. Beh",
+          "dialogue": 2,
+          "liveEvents": 0,
+          "intents": "MOVE+SEARCH",
+          "player": "MOVE SEARCH:found=c1,c7",
+          "charsOk": 9,
+          "charsBad": 0,
+          "directorApplied": "SET_ATMOSPHERE,SET_PRESSURE",
+          "directorRejected": [],
+          "story": {
+            "clues": [
+              "c1",
+              "c7"
+            ],
+            "gates": {
+              "hut_in": false,
+              "castle_in": false,
+              "forest": true
+            },
+            "witnesses": [],
+            "truthTold": false,
+            "verdict": null,
+            "reason": null,
+            "heat": 0,
+            "coins": 6,
+            "scenes": null,
+            "sceneDigest": true,
+            "ending": null
+          }
+        },
+        {
+          "turn": 3,
+          "action": "I go to the village square and search the area for clues.",
+          "why": "search accessible clue",
+          "tag": "search",
+          "ms": 12798,
+          "status": 200,
+          "retries": 0,
+          "partial": false,
+          "error": null,
+          "narration": "Noon settles over the square in a thin, stubborn fog, and the cobbles around the well have been scuffed by more than weather — a ribbon of ink-stained cloth lies half under a bootp",
+          "dialogue": 0,
+          "liveEvents": 0,
+          "intents": "MOVE+SEARCH",
+          "player": "MOVE SEARCH:found=c2,c8",
+          "charsOk": 9,
+          "charsBad": 0,
+          "directorApplied": "SET_PRESSURE,ADVANCE_CLOCK",
+          "directorRejected": [],
+          "story": {
+            "clues": [
+              "c1",
+              "c2",
+              "c7",
+              "c8"
+            ],
+            "gates": {
+              "hut_in": false,
+              "castle_in": false,
+              "forest": true
+            },
+            "witnesses": [],
+            "truthTold": false,
+            "verdict": null,
+            "reason": null,
+            "heat": 0,
+            "coins": 6,
+            "scenes": null,
+            "sceneDigest": true,
+            "ending": null
+          }
+        },
+        {
+          "turn": 4,
+          "action": "I go to the Gilded Tavern and accuse Mira of the murder.",
+          "why": "accuse killer",
+          "tag": "accuse",
+          "ms": 17218,
+          "status": 200,
+          "retries": 0,
+          "partial": false,
+          "error": null,
+          "narration": "The Gilded Ram goes quiet as the accusation lands — Bram's voice still ringing off the rafters, his knuckles white on the bar, the cups he was counting untouched. Mira is led out p",
+          "dialogue": 1,
+          "liveEvents": 0,
+          "intents": "MOVE+ACCUSE",
+          "player": "MOVE ACCUSE",
+          "charsOk": 7,
+          "charsBad": 0,
+          "directorApplied": "SET_PRESSURE,SET_ATMOSPHERE",
+          "directorRejected": [],
+          "story": {
+            "clues": [
+              "c1",
+              "c2",
+              "c7",
+              "c8"
+            ],
+            "gates": {
+              "hut_in": false,
+              "castle_in": false,
+              "forest": true
+            },
+            "witnesses": [],
+            "truthTold": false,
+            "verdict": "solved",
+            "reason": "evidence",
+            "heat": 0,
+            "coins": 6,
+            "scenes": null,
+            "sceneDigest": true,
+            "ending": {
+              "verdict": "solved",
+              "title": "The Case Is Closed"
+            }
+          },
+          "endingTitle": "The Case Is Closed",
+          "endingVerdict": "solved"
+        }
+      ],
+      "errors": [],
+      "ok": true,
+      "verdict": "over",
+      "reason": null,
+      "startMs": 12014,
+      "totalMs": 58559,
+      "solved": true,
+      "ending": {
+        "verdict": "solved",
+        "title": "The Case Is Closed",
+        "epilogue": "Mira is taken for the murder of Willa Ash. Mira has answered for the murder of Willa Ash. The village of Elderglen keeps its secrets a little longer.",
+        "fates": 6
+      },
+      "startStatus": 200,
+      "sessionId": "eg2-2caa37f2ad",
+      "start": {
+        "killer": "mira",
+        "victim": "Willa Ash",
+        "gates": [
+          "hut_in",
+          "castle_in",
+          "forest"
+        ],
+        "roster": 6,
+        "opening": "You wake on a bench in the Gilded Ram, head thick with last night's ale and a city badge you no longer carry. Through the shutters, word spr",
+        "bootMs": 12002,
+        "startApplied": 9,
+        "startRejected": [
+          "SELECT_EXTRAS:tool SELECT_EXTRAS missing required arg: extras"
+        ]
+      },
+      "story": {
+        "verdict": "solved",
+        "reason": "evidence",
+        "clues": [
+          "c1",
+          "c2",
+          "c7",
+          "c8"
+        ],
+        "gates": {
+          "hut_in": false,
+          "castle_in": false,
+          "forest": true
+        },
+        "witnesses": [],
+        "truthTold": false,
+        "heat": 0
+      }
+    },
+    {
+      "seed": 12345,
+      "style": "whisperer",
+      "startedAt": "2026-12-17T19:43:27.045Z",
+      "turns": [
+        {
+          "turn": 1,
+          "action": "I go to the herbalist's shack and do a favour for Elyra.",
+          "why": "witness favor",
+          "tag": "witness",
+          "ms": 11592,
+          "status": 200,
+          "retries": 0,
+          "partial": false,
+          "error": null,
+          "narration": "Morning light slants through the herbalist's doorway, catching the dust of crushed leaves and the sharp green smell of the mortar. Elyra's words hang in the air like a closed door:",
+          "dialogue": 1,
+          "liveEvents": 0,
+          "intents": "MOVE+STORY_SOCIAL",
+          "player": "MOVE STORY_SOCIAL",
+          "charsOk": 10,
+          "charsBad": 0,
+          "directorApplied": "SET_PRESSURE,SET_ATMOSPHERE",
+          "directorRejected": [],
+          "story": {
+            "clues": [],
+            "gates": {
+              "hut_in": false,
+              "castle_in": false,
+              "forest": true
+            },
+            "witnesses": [
+              "elyra"
+            ],
+            "truthTold": false,
+            "verdict": null,
+            "reason": null,
+            "heat": 0,
+            "coins": 6,
+            "scenes": null,
+            "sceneDigest": true,
+            "ending": null
+          }
+        },
+        {
+          "turn": 2,
+          "action": "I go to the tavern and search the area for clues.",
+          "why": "find trace c1",
+          "tag": "search",
+          "ms": 9203,
+          "status": 200,
+          "retries": 0,
+          "partial": false,
+          "error": null,
+          "narration": "The Gilded Ram's morning quiet breaks around you like thin ice — Bram's eyes track every inch of the taproom you've touched, while Mira's smile sits too easily on her face, her gaz",
+          "dialogue": 2,
+          "liveEvents": 0,
+          "intents": "MOVE+SEARCH",
+          "player": "MOVE SEARCH:found=c1,c7",
+          "charsOk": 11,
+          "charsBad": 0,
+          "directorApplied": "SET_PRESSURE,SET_ATMOSPHERE",
+          "directorRejected": [],
+          "story": {
+            "clues": [
+              "c1",
+              "c7"
+            ],
+            "gates": {
+              "hut_in": false,
+              "castle_in": false,
+              "forest": true
+            },
+            "witnesses": [
+              "elyra"
+            ],
+            "truthTold": false,
+            "verdict": null,
+            "reason": null,
+            "heat": 0,
+            "coins": 6,
+            "scenes": null,
+            "sceneDigest": true,
+            "ending": null
+          }
+        },
+        {
+          "turn": 3,
+          "action": "I go to the village square and search the area for clues.",
+          "why": "find trace c2",
+          "tag": "search",
+          "ms": 7336,
+          "status": 200,
+          "retries": 0,
+          "partial": false,
+          "error": null,
+          "narration": "Noon hangs over the square like a held breath — the fog thins to a pale haze, and in the churned mud near the well you turn up a small apothecary phial, wiped clean but for a red c",
+          "dialogue": 0,
+          "liveEvents": 0,
+          "intents": "MOVE+SEARCH",
+          "player": "MOVE SEARCH:found=c2,c8",
+          "charsOk": 10,
+          "charsBad": 0,
+          "directorApplied": "SET_PRESSURE,SET_ATMOSPHERE",
+          "directorRejected": [],
+          "story": {
+            "clues": [
+              "c1",
+              "c2",
+              "c7",
+              "c8"
+            ],
+            "gates": {
+              "hut_in": false,
+              "castle_in": false,
+              "forest": true
+            },
+            "witnesses": [
+              "elyra"
+            ],
+            "truthTold": false,
+            "verdict": null,
+            "reason": null,
+            "heat": 0,
+            "coins": 6,
+            "scenes": null,
+            "sceneDigest": true,
+            "ending": null
+          }
+        },
+        {
+          "turn": 4,
+          "action": "I go to the stables and search the area for clues.",
+          "why": "find trace c3",
+          "tag": "search",
+          "ms": 8575,
+          "status": 200,
+          "retries": 0,
+          "partial": false,
+          "error": null,
+          "narration": "The stableyard smells of hay and old leather, and Igan's challenge lands flat and hard across the noon quiet — his eyes flick from your boots to the stalls and back, weighing what ",
+          "dialogue": 1,
+          "liveEvents": 0,
+          "intents": "MOVE+SEARCH",
+          "player": "MOVE SEARCH:found=c3,c9",
+          "charsOk": 12,
+          "charsBad": 0,
+          "directorApplied": "SET_ATMOSPHERE,SET_PRESSURE",
+          "directorRejected": [],
+          "story": {
+            "clues": [
+              "c1",
+              "c2",
+              "c3",
+              "c7",
+              "c8",
+              "c9"
+            ],
+            "gates": {
+              "hut_in": false,
+              "castle_in": false,
+              "forest": true
+            },
+            "witnesses": [
+              "elyra"
+            ],
+            "truthTold": false,
+            "verdict": null,
+            "reason": null,
+            "heat": 0,
+            "coins": 6,
+            "scenes": null,
+            "sceneDigest": true,
+            "ending": null
+          }
+        },
+        {
+          "turn": 5,
+          "action": "I go to the Gilded Tavern and show Mira the evidence c1.",
+          "why": "present c1 to killer",
+          "tag": "present",
+          "ms": 7076,
+          "status": 200,
+          "retries": 0,
+          "partial": false,
+          "error": null,
+          "narration": "The Gilded Ram holds its breath as Bram plants himself between the bar and his girl, one hand flat on the oak and the other offering a cup he plainly expects you to earn. Mira's qu",
+          "dialogue": 2,
+          "liveEvents": 0,
+          "intents": "MOVE+GIVE_CLUE",
+          "player": "MOVE GIVE_CLUE",
+          "charsOk": 12,
+          "charsBad": 0,
+          "directorApplied": "SET_ATMOSPHERE,SET_PRESSURE",
+          "directorRejected": [],
+          "story": {
+            "clues": [
+              "c1",
+              "c2",
+              "c3",
+              "c7",
+              "c8",
+              "c9"
+            ],
+            "gates": {
+              "hut_in": false,
+              "castle_in": false,
+              "forest": true
+            },
+            "witnesses": [
+              "elyra"
+            ],
+            "truthTold": false,
+            "verdict": null,
+            "reason": null,
+            "heat": 0,
+            "coins": 6,
+            "scenes": null,
+            "sceneDigest": true,
+            "ending": null
+          }
+        },
+        {
+          "turn": 6,
+          "action": "I go to the Gilded Tavern and show Mira the evidence c2.",
+          "why": "present c2 to killer",
+          "tag": "present",
+          "ms": 8146,
+          "status": 200,
+          "retries": 0,
+          "partial": false,
+          "error": null,
+          "narration": "The phial changes hands beneath the low smoke of the Ram, and Mira's smile does not quite reach her eyes as she turns the red-corded glass in her fingers. Bram keeps his rag moving",
+          "dialogue": 2,
+          "liveEvents": 0,
+          "intents": "MOVE+GIVE_CLUE",
+          "player": "MOVE GIVE_CLUE",
+          "charsOk": 11,
+          "charsBad": 0,
+          "directorApplied": "SET_ATMOSPHERE,SET_PRESSURE",
+          "directorRejected": [],
+          "story": {
+            "clues": [
+              "c1",
+              "c2",
+              "c3",
+              "c7",
+              "c8",
+              "c9"
+            ],
+            "gates": {
+              "hut_in": false,
+              "castle_in": false,
+              "forest": true
+            },
+            "witnesses": [
+              "elyra"
+            ],
+            "truthTold": false,
+            "verdict": null,
+            "reason": null,
+            "heat": 0,
+            "coins": 6,
+            "scenes": null,
+            "sceneDigest": true,
+            "ending": null
+          }
+        },
+        {
+          "turn": 7,
+          "action": "I go to the Gilded Tavern and show Mira the evidence c3.",
+          "why": "present c3 to killer",
+          "tag": "present",
+          "ms": 7780,
+          "status": 200,
+          "retries": 0,
+          "partial": false,
+          "error": null,
+          "narration": "The taproom goes quiet enough to hear the fire settle, Bram's hands still on Mira's shoulders as if steadying a cart on a hill. She has said it aloud now — the bottle, the nightsha",
+          "dialogue": 2,
+          "liveEvents": 0,
+          "intents": "MOVE+GIVE_CLUE",
+          "player": "MOVE GIVE_CLUE",
+          "charsOk": 11,
+          "charsBad": 0,
+          "directorApplied": "SET_PRESSURE,PLAY_SOUND_CUE",
+          "directorRejected": [],
+          "story": {
+            "clues": [
+              "c1",
+              "c2",
+              "c3",
+              "c7",
+              "c8",
+              "c9"
+            ],
+            "gates": {
+              "hut_in": false,
+              "castle_in": false,
+              "forest": true
+            },
+            "witnesses": [
+              "elyra"
+            ],
+            "truthTold": true,
+            "verdict": null,
+            "reason": null,
+            "heat": 0,
+            "coins": 6,
+            "scenes": null,
+            "sceneDigest": true,
+            "ending": null
+          }
+        },
+        {
+          "turn": 8,
+          "action": "I go to the Gilded Tavern and accuse Mira of the murder.",
+          "why": "accuse killer",
+          "tag": "accuse",
+          "ms": 15073,
+          "status": 200,
+          "retries": 0,
+          "partial": false,
+          "error": null,
+          "narration": "The word lands like a dropped glass: Mira is taken, her hands still smelling of the Ram's best, and the taproom's warmth drains away to a cold hush. Bram stands rooted to the floor",
+          "dialogue": 1,
+          "liveEvents": 0,
+          "intents": "MOVE+ACCUSE",
+          "player": "MOVE ACCUSE",
+          "charsOk": 9,
+          "charsBad": 0,
+          "directorApplied": "TRIGGER_EVENT,SET_ATMOSPHERE",
+          "directorRejected": [],
+          "story": {
+            "clues": [
+              "c1",
+              "c2",
+              "c3",
+              "c7",
+              "c8",
+              "c9"
+            ],
+            "gates": {
+              "hut_in": false,
+              "castle_in": false,
+              "forest": true
+            },
+            "witnesses": [
+              "elyra"
+            ],
+            "truthTold": true,
+            "verdict": "solved",
+            "reason": "confession_and_evidence",
+            "heat": 0,
+            "coins": 6,
+            "scenes": null,
+            "sceneDigest": true,
+            "ending": {
+              "verdict": "solved",
+              "title": "The Case Is Closed"
+            }
+          },
+          "endingTitle": "The Case Is Closed",
+          "endingVerdict": "solved"
+        }
+      ],
+      "errors": [],
+      "ok": true,
+      "verdict": "over",
+      "reason": null,
+      "startMs": 10363,
+      "totalMs": 85163,
+      "solved": true,
+      "ending": {
+        "verdict": "solved",
+        "title": "The Case Is Closed",
+        "epilogue": "Mira confessed before the whole village — the evidence sealed it. Mira has answered for the murder of Willa Ash. The village of Elderglen keeps its secrets a little longer.",
+        "fates": 6
+      },
+      "startStatus": 200,
+      "sessionId": "eg2-7dc380919f",
+      "start": {
+        "killer": "mira",
+        "victim": "Willa Ash",
+        "gates": [
+          "hut_in",
+          "castle_in",
+          "forest"
+        ],
+        "roster": 6,
+        "opening": "You wake at the Gilded Ram with a dry mouth and a copper taste of old failure. Outside, Elderglen's square is already whispering over a scri",
+        "bootMs": 10359,
+        "startApplied": 6,
+        "startRejected": [
+          "SELECT_EXTRAS:tool SELECT_EXTRAS missing required arg: extras"
+        ]
+      },
+      "story": {
+        "verdict": "solved",
+        "reason": "confession_and_evidence",
+        "clues": [
+          "c1",
+          "c2",
+          "c3",
+          "c7",
+          "c8",
+          "c9"
+        ],
+        "gates": {
+          "hut_in": false,
+          "castle_in": false,
+          "forest": true
+        },
+        "witnesses": [
+          "elyra"
+        ],
+        "truthTold": true,
+        "heat": 0
+      }
+    },
+    {
+      "seed": 41001,
+      "style": "lawman",
+      "startedAt": "2026-12-17T19:44:52.212Z",
+      "turns": [
+        {
+          "turn": 1,
+          "action": "I go to the village square and search the area for clues.",
+          "why": "search accessible clue",
+          "tag": "search",
+          "ms": 7436,
+          "status": 200,
+          "retries": 0,
+          "partial": false,
+          "error": null,
+          "narration": "Morning light spills thin and pale across the village square, where the body of Corvin Ash still lies under a hastily thrown blanket. In the churned mud near the well, your eye cat",
+          "dialogue": 0,
+          "liveEvents": 0,
+          "intents": "MOVE+SEARCH",
+          "player": "MOVE SEARCH:found=c1,c7",
+          "charsOk": 10,
+          "charsBad": 0,
+          "directorApplied": "SET_PRESSURE,SPREAD_RUMOR",
+          "directorRejected": [],
+          "story": {
+            "clues": [
+              "c1",
+              "c7"
+            ],
+            "gates": {
+              "hut_in": false,
+              "castle_in": false,
+              "forest": true
+            },
+            "witnesses": [],
+            "truthTold": false,
+            "verdict": null,
+            "reason": null,
+            "heat": 0,
+            "coins": 6,
+            "scenes": null,
+            "sceneDigest": true,
+            "ending": null
+          }
+        },
+        {
+          "turn": 2,
+          "action": "I go to the stables and search the area for clues.",
+          "why": "search accessible clue",
+          "tag": "search",
+          "ms": 8782,
+          "status": 200,
+          "retries": 0,
+          "partial": false,
+          "error": null,
+          "narration": "Straw dust hangs in the stable's morning light as Igan leans on his pitchfork, his sidelong stare never quite leaving you. Among the chaff you've turned up a stone step chipped fre",
+          "dialogue": 1,
+          "liveEvents": 0,
+          "intents": "MOVE+SEARCH",
+          "player": "MOVE SEARCH:found=c2,c8",
+          "charsOk": 12,
+          "charsBad": 0,
+          "directorApplied": "SET_PRESSURE,ADVANCE_CLOCK",
+          "directorRejected": [],
+          "story": {
+            "clues": [
+              "c1",
+              "c2",
+              "c7",
+              "c8"
+            ],
+            "gates": {
+              "hut_in": false,
+              "castle_in": false,
+              "forest": true
+            },
+            "witnesses": [],
+            "truthTold": false,
+            "verdict": null,
+            "reason": null,
+            "heat": 0,
+            "coins": 6,
+            "scenes": null,
+            "sceneDigest": true,
+            "ending": null
+          }
+        },
+        {
+          "turn": 3,
+          "action": "I go to the Gilded Tavern and accuse Bram of the murder.",
+          "why": "accuse killer",
+          "tag": "accuse",
+          "ms": 12672,
+          "status": 200,
+          "retries": 0,
+          "partial": false,
+          "error": null,
+          "narration": "The Ram's taproom has gone still and cold as a held breath — the cellar hatch stands open behind the bar, and Bram is led out between two men who will not meet his eye. Mira's ques",
+          "dialogue": 1,
+          "liveEvents": 0,
+          "intents": "MOVE+ACCUSE",
+          "player": "MOVE ACCUSE",
+          "charsOk": 9,
+          "charsBad": 0,
+          "directorApplied": "SET_PRESSURE,SET_ATMOSPHERE",
+          "directorRejected": [],
+          "story": {
+            "clues": [
+              "c1",
+              "c2",
+              "c7",
+              "c8"
+            ],
+            "gates": {
+              "hut_in": false,
+              "castle_in": false,
+              "forest": true
+            },
+            "witnesses": [],
+            "truthTold": false,
+            "verdict": "solved",
+            "reason": "evidence",
+            "heat": 0,
+            "coins": 6,
+            "scenes": null,
+            "sceneDigest": true,
+            "ending": {
+              "verdict": "solved",
+              "title": "The Case Is Closed"
+            }
+          },
+          "endingTitle": "The Case Is Closed",
+          "endingVerdict": "solved"
+        }
+      ],
+      "errors": [],
+      "ok": true,
+      "verdict": "over",
+      "reason": null,
+      "startMs": 9172,
+      "totalMs": 38069,
+      "solved": true,
+      "ending": {
+        "verdict": "solved",
+        "title": "The Case Is Closed",
+        "epilogue": "Bram is taken for the murder of Corvin Ash. Bram has answered for the murder of Corvin Ash. The village of Elderglen keeps its secrets a little longer.",
+        "fates": 6
+      },
+      "startStatus": 200,
+      "sessionId": "eg2-1a9990f3a0",
+      "start": {
+        "killer": "bram",
+        "victim": "Corvin Ash",
+        "gates": [
+          "hut_in",
+          "castle_in",
+          "forest"
+        ],
+        "roster": 6,
+        "opening": "You wake to sour ale and a tolling bell in the Gilded Ram. The village square is already crowded around Corvin Ash's body, and everyone swea",
+        "bootMs": 9168,
+        "startApplied": 7,
+        "startRejected": [
+          "SELECT_EXTRAS:tool SELECT_EXTRAS missing required arg: extras"
+        ]
+      },
+      "story": {
+        "verdict": "solved",
+        "reason": "evidence",
+        "clues": [
+          "c1",
+          "c2",
+          "c7",
+          "c8"
+        ],
+        "gates": {
+          "hut_in": false,
+          "castle_in": false,
+          "forest": true
+        },
+        "witnesses": [],
+        "truthTold": false,
+        "heat": 0
+      }
+    },
+    {
+      "seed": 41001,
+      "style": "whisperer",
+      "startedAt": "2026-12-17T19:45:30.283Z",
+      "turns": [
+        {
+          "turn": 1,
+          "action": "I go to the Gilded Tavern and try to earn Mira's trust.",
+          "why": "witness trust",
+          "tag": "witness",
+          "ms": 5886,
+          "status": 200,
+          "retries": 0,
+          "partial": false,
+          "error": null,
+          "narration": "Morning light slants through the tavern's warped shutters, catching dust and the pale ring where a cup was set down too hard. A body lies out in the square, and the village's quiet",
+          "dialogue": 2,
+          "liveEvents": 0,
+          "intents": "MOVE+STORY_SOCIAL",
+          "player": "MOVE STORY_SOCIAL",
+          "charsOk": 9,
+          "charsBad": 0,
+          "directorApplied": "SET_PRESSURE,SET_ATMOSPHERE",
+          "directorRejected": [],
+          "story": {
+            "clues": [],
+            "gates": {
+              "hut_in": false,
+              "castle_in": false,
+              "forest": true
+            },
+            "witnesses": [],
+            "truthTold": false,
+            "verdict": null,
+            "reason": null,
+            "heat": 0,
+            "coins": 6,
+            "scenes": null,
+            "sceneDigest": true,
+            "ending": null
+          }
+        },
+        {
+          "turn": 2,
+          "action": "I go to the Gilded Tavern and try to earn Mira's trust.",
+          "why": "witness trust",
+          "tag": "witness",
+          "ms": 6090,
+          "status": 200,
+          "retries": 0,
+          "partial": false,
+          "error": null,
+          "narration": "The tavern's morning settles into an uneasy rhythm — a warm loaf set down between you and the bar, and two sets of eyes measuring the stranger who asks more than he drinks. Somewhe",
+          "dialogue": 2,
+          "liveEvents": 0,
+          "intents": "MOVE+STORY_SOCIAL",
+          "player": "MOVE STORY_SOCIAL",
+          "charsOk": 10,
+          "charsBad": 0,
+          "directorApplied": "SET_ATMOSPHERE",
+          "directorRejected": [
+            "DISPATCH_PATROL:no living guards"
+          ],
+          "story": {
+            "clues": [],
+            "gates": {
+              "hut_in": false,
+              "castle_in": false,
+              "forest": true
+            },
+            "witnesses": [
+              "mira"
+            ],
+            "truthTold": false,
+            "verdict": null,
+            "reason": null,
+            "heat": 0,
+            "coins": 6,
+            "scenes": null,
+            "sceneDigest": true,
+            "ending": null
+          }
+        },
+        {
+          "turn": 3,
+          "action": "I go to the village square and search the area for clues.",
+          "why": "find trace c1",
+          "tag": "search",
+          "ms": 6489,
+          "status": 200,
+          "retries": 0,
+          "partial": false,
+          "error": null,
+          "narration": "Noon fog hangs thin and grey over the square, softening the edges of the crowd that has gathered around the place where Corvin Ash fell. In the churned mud you find a splinter of d",
+          "dialogue": 0,
+          "liveEvents": 0,
+          "intents": "MOVE+SEARCH",
+          "player": "MOVE SEARCH:found=c1,c7",
+          "charsOk": 11,
+          "charsBad": 0,
+          "directorApplied": "TRIGGER_EVENT,SET_PRESSURE",
+          "directorRejected": [],
+          "story": {
+            "clues": [
+              "c1",
+              "c7"
+            ],
+            "gates": {
+              "hut_in": false,
+              "castle_in": false,
+              "forest": true
+            },
+            "witnesses": [
+              "mira"
+            ],
+            "truthTold": false,
+            "verdict": null,
+            "reason": null,
+            "heat": 0,
+            "coins": 6,
+            "scenes": null,
+            "sceneDigest": true,
+            "ending": null
+          }
+        },
+        {
+          "turn": 4,
+          "action": "I go to the stables and search the area for clues.",
+          "why": "find trace c2",
+          "tag": "search",
+          "ms": 7781,
+          "status": 200,
+          "retries": 0,
+          "partial": false,
+          "error": null,
+          "narration": "The stables smell of hay, leather, and old iron, and the noon fog drifts through the open doors like a slow grey visitor. Your eye catches what a hurried hand missed: a stone step ",
+          "dialogue": 0,
+          "liveEvents": 0,
+          "intents": "MOVE+SEARCH",
+          "player": "MOVE SEARCH:found=c2,c8",
+          "charsOk": 11,
+          "charsBad": 0,
+          "directorApplied": "SET_PRESSURE,SET_ATMOSPHERE",
+          "directorRejected": [],
+          "story": {
+            "clues": [
+              "c1",
+              "c2",
+              "c7",
+              "c8"
+            ],
+            "gates": {
+              "hut_in": false,
+              "castle_in": false,
+              "forest": true
+            },
+            "witnesses": [
+              "mira"
+            ],
+            "truthTold": false,
+            "verdict": null,
+            "reason": null,
+            "heat": 0,
+            "coins": 6,
+            "scenes": null,
+            "sceneDigest": true,
+            "ending": null
+          }
+        },
+        {
+          "turn": 5,
+          "action": "I go to the keep and try to get into the keep great hall past the guards.",
+          "why": "gate keep for c3",
+          "tag": "gate",
+          "ms": 7657,
+          "status": 200,
+          "retries": 0,
+          "partial": false,
+          "error": null,
+          "narration": "The keep's great hall smells of cold stone and candle smoke, and the noon fog presses pale against the high windows as the captain's pass buys you a hearing you were never meant to",
+          "dialogue": 2,
+          "liveEvents": 0,
+          "intents": "MOVE+GATE",
+          "player": "MOVE GATE:gate=true",
+          "charsOk": 8,
+          "charsBad": 0,
+          "directorApplied": "OPEN_SCENE,SET_PRESSURE",
+          "directorRejected": [],
+          "story": {
+            "clues": [
+              "c1",
+              "c2",
+              "c7",
+              "c8"
+            ],
+            "gates": {
+              "hut_in": false,
+              "castle_in": true,
+              "forest": true
+            },
+            "witnesses": [
+              "mira"
+            ],
+            "truthTold": false,
+            "verdict": null,
+            "reason": null,
+            "heat": 0,
+            "coins": 6,
+            "scenes": "harmon_hearing",
+            "sceneDigest": true,
+            "ending": null
+          }
+        },
+        {
+          "turn": 6,
+          "action": "I go to the castle keep and search inside the great hall for clues.",
+          "why": "find trace c3",
+          "tag": "search",
+          "ms": 9141,
+          "status": 200,
+          "retries": 0,
+          "partial": false,
+          "error": null,
+          "narration": "Dusk settles over the keep, the fog thinning to a pale haze beyond the high windows as candlelight takes over the great hall. Your fingers have found what a hurried steward left be",
+          "dialogue": 2,
+          "liveEvents": 0,
+          "intents": "MOVE+SEARCH",
+          "player": "MOVE SEARCH:found=c3,c9",
+          "charsOk": 10,
+          "charsBad": 0,
+          "directorApplied": "SET_PRESSURE,SET_LIGHT",
+          "directorRejected": [],
+          "story": {
+            "clues": [
+              "c1",
+              "c2",
+              "c3",
+              "c7",
+              "c8",
+              "c9"
+            ],
+            "gates": {
+              "hut_in": false,
+              "castle_in": true,
+              "forest": true
+            },
+            "witnesses": [
+              "mira"
+            ],
+            "truthTold": false,
+            "verdict": null,
+            "reason": null,
+            "heat": 0,
+            "coins": 6,
+            "scenes": "harmon_hearing",
+            "sceneDigest": true,
+            "ending": null
+          }
+        },
+        {
+          "turn": 7,
+          "action": "I go to the Gilded Tavern and show Bram the evidence c1.",
+          "why": "present c1 to killer",
+          "tag": "present",
+          "ms": 8901,
+          "status": 200,
+          "retries": 0,
+          "partial": false,
+          "error": null,
+          "narration": "Dusk has drained the colour from the taproom, and the fog outside the windows has thickened to a grey wool that swallows the street. Bram's cloth moves in slow circles over the bar",
+          "dialogue": 2,
+          "liveEvents": 0,
+          "intents": "MOVE+GIVE_CLUE",
+          "player": "MOVE GIVE_CLUE",
+          "charsOk": 10,
+          "charsBad": 0,
+          "directorApplied": "SET_ATMOSPHERE,SET_PRESSURE",
+          "directorRejected": [],
+          "story": {
+            "clues": [
+              "c1",
+              "c2",
+              "c3",
+              "c7",
+              "c8",
+              "c9"
+            ],
+            "gates": {
+              "hut_in": false,
+              "castle_in": true,
+              "forest": true
+            },
+            "witnesses": [
+              "mira"
+            ],
+            "truthTold": false,
+            "verdict": null,
+            "reason": null,
+            "heat": 0,
+            "coins": 6,
+            "scenes": "harmon_hearing",
+            "sceneDigest": true,
+            "ending": null
+          }
+        },
+        {
+          "turn": 8,
+          "action": "I go to the Gilded Tavern and show Bram the evidence c2.",
+          "why": "present c2 to killer",
+          "tag": "present",
+          "ms": 7127,
+          "status": 200,
+          "retries": 0,
+          "partial": false,
+          "error": null,
+          "narration": "The taproom has gone quiet enough to hear the fog press against the panes. Bram's cloth has stopped entirely on the bar, his knuckles pale around it, and Mira's eyes flick between ",
+          "dialogue": 3,
+          "liveEvents": 0,
+          "intents": "MOVE+GIVE_CLUE",
+          "player": "MOVE GIVE_CLUE",
+          "charsOk": 11,
+          "charsBad": 0,
+          "directorApplied": "SET_PRESSURE,SET_ATMOSPHERE",
+          "directorRejected": [],
+          "story": {
+            "clues": [
+              "c1",
+              "c2",
+              "c3",
+              "c7",
+              "c8",
+              "c9"
+            ],
+            "gates": {
+              "hut_in": false,
+              "castle_in": true,
+              "forest": true
+            },
+            "witnesses": [
+              "mira"
+            ],
+            "truthTold": false,
+            "verdict": null,
+            "reason": null,
+            "heat": 0,
+            "coins": 6,
+            "scenes": "harmon_hearing",
+            "sceneDigest": true,
+            "ending": null
+          }
+        },
+        {
+          "turn": 9,
+          "action": "I go to the Gilded Tavern and show Bram the evidence c3.",
+          "why": "present c3 to killer",
+          "tag": "present",
+          "ms": 8306,
+          "status": 200,
+          "retries": 0,
+          "partial": false,
+          "error": null,
+          "narration": "The taproom has gone still as a held breath, the fire banked low and the door barred against the fog. Bram stands with his cloth forgotten on the bar, his words hanging in the air ",
+          "dialogue": 3,
+          "liveEvents": 0,
+          "intents": "MOVE+GIVE_CLUE",
+          "player": "MOVE GIVE_CLUE",
+          "charsOk": 10,
+          "charsBad": 0,
+          "directorApplied": "SET_PRESSURE,SET_ATMOSPHERE",
+          "directorRejected": [],
+          "story": {
+            "clues": [
+              "c1",
+              "c2",
+              "c3",
+              "c7",
+              "c8",
+              "c9"
+            ],
+            "gates": {
+              "hut_in": false,
+              "castle_in": true,
+              "forest": false
+            },
+            "witnesses": [
+              "mira"
+            ],
+            "truthTold": true,
+            "verdict": null,
+            "reason": null,
+            "heat": 0,
+            "coins": 6,
+            "scenes": "harmon_hearing",
+            "sceneDigest": true,
+            "ending": null
+          }
+        },
+        {
+          "turn": 10,
+          "action": "I go to the Gilded Tavern and accuse Bram of the murder.",
+          "why": "accuse killer",
+          "tag": "accuse",
+          "ms": 15126,
+          "status": 200,
+          "retries": 0,
+          "partial": false,
+          "error": null,
+          "narration": "The last of the night's business settles over the Ram like dust after a cart: the cellar hatch is barred, the evidence is spoken, and the man who kept the keys is gone in the watch",
+          "dialogue": 2,
+          "liveEvents": 0,
+          "intents": "MOVE+ACCUSE",
+          "player": "MOVE ACCUSE",
+          "charsOk": 8,
+          "charsBad": 0,
+          "directorApplied": "CLOSE_SCENE,SET_PRESSURE",
+          "directorRejected": [],
+          "story": {
+            "clues": [
+              "c1",
+              "c2",
+              "c3",
+              "c7",
+              "c8",
+              "c9"
+            ],
+            "gates": {
+              "hut_in": false,
+              "castle_in": true,
+              "forest": false
+            },
+            "witnesses": [
+              "mira"
+            ],
+            "truthTold": true,
+            "verdict": "solved",
+            "reason": "confession_and_evidence",
+            "heat": 0,
+            "coins": 6,
+            "scenes": null,
+            "sceneDigest": true,
+            "ending": {
+              "verdict": "solved",
+              "title": "The Case Is Closed"
+            }
+          },
+          "endingTitle": "The Case Is Closed",
+          "endingVerdict": "solved"
+        }
+      ],
+      "errors": [],
+      "ok": true,
+      "verdict": "over",
+      "reason": null,
+      "startMs": 15526,
+      "totalMs": 98056,
+      "solved": true,
+      "ending": {
+        "verdict": "solved",
+        "title": "The Case Is Closed",
+        "epilogue": "Bram confessed before the whole village — the evidence sealed it. Bram has answered for the murder of Corvin Ash. The village of Elderglen keeps its secrets a little longer.",
+        "fates": 6
+      },
+      "startStatus": 200,
+      "sessionId": "eg2-573eead7ff",
+      "start": {
+        "killer": "bram",
+        "victim": "Corvin Ash",
+        "gates": [
+          "hut_in",
+          "castle_in",
+          "forest"
+        ],
+        "roster": 6,
+        "opening": "You wake at the Gilded Ram with a sour taste and the smell of last night's fire. Through the shutters, the village square is already crowded",
+        "bootMs": 15523,
+        "startApplied": 6,
+        "startRejected": [
+          "SELECT_EXTRAS:tool SELECT_EXTRAS missing required arg: extras"
+        ]
+      },
+      "story": {
+        "verdict": "solved",
+        "reason": "confession_and_evidence",
+        "clues": [
+          "c1",
+          "c2",
+          "c3",
+          "c7",
+          "c8",
+          "c9"
+        ],
+        "gates": {
+          "hut_in": false,
+          "castle_in": true,
+          "forest": false
+        },
+        "witnesses": [
+          "mira"
+        ],
+        "truthTold": true,
+        "heat": 0
+      }
+    }
+  ],
+  "summary": {
+    "runs": 4,
+    "solved": 4,
+    "finished": 4,
+    "verdicts": {
+      "solved": 4
+    },
+    "endings": [
+      {
+        "seed": 12345,
+        "style": "lawman",
+        "verdict": "solved",
+        "title": "The Case Is Closed"
+      },
+      {
+        "seed": 12345,
+        "style": "whisperer",
+        "verdict": "solved",
+        "title": "The Case Is Closed"
+      },
+      {
+        "seed": 41001,
+        "style": "lawman",
+        "verdict": "solved",
+        "title": "The Case Is Closed"
+      },
+      {
+        "seed": 41001,
+        "style": "whisperer",
+        "verdict": "solved",
+        "title": "The Case Is Closed"
+      }
+    ],
+    "turns": 25,
+    "turnMs": {
+      "avg": 9308,
+      "p50": 8306,
+      "p95": 15126,
+      "max": 17218
+    },
+    "startMs": {
+      "avg": 11769
+    },
+    "partialTurns": 0,
+    "retriedTurns": 0,
+    "failedTurns": 0,
+    "dialogueLines": 36,
+    "liveEvents": 0,
+    "director": {
+      "applied": 49,
+      "rejected": 1,
+      "rejectedList": [
+        "DISPATCH_PATROL:no living guards"
+      ]
+    },
+    "gatesOpened": {
+      "forest": 3,
+      "castle_in": 1
+    },
+    "witnessesBroken": {
+      "elyra": 1,
+      "mira": 1
+    },
+    "errors": []
+  },
+  "finishedAt": "2026-12-17T19:47:08.343Z"
+}

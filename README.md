@@ -109,3 +109,33 @@ depth-packed owner map + point sprites). See `notes/OPTIMIZATION.md`; the patch 
 - **Ink Studio** engine by siliconjungle — vendored under its license (`LICENSE`).
 - Character model generated with Tripo (source GLB included).
 - Game, scenes, cast, pixel-art skill and GLB→character pipeline: this project.
+
+## V2.1 — Story core (S3/S4/S5), Director V2, M1–M5 minds, playtests
+
+The kernel now runs the generated case constellation from `public/scene/story-core.js` and the `story-runtime.js` referee through `engine/story.js`:
+
+- **Case in the kernel**: `state.case` (constellation: truth/frame/witness/layers/gates/omen + 9 clue passports) and `state.story` (run: gates, trust/favour/pay/threat, clues/omen, witnesses, heat, confession, verdict). `SEARCH` is space-scoped (hut/keep interiors behind gates), `GATE` opens wards/keep/forest (with prep), `STORY_ERRAND` (herbs, rowan twig, spy cloak, coin shift, report, wait), `STORY_SOCIAL` (socialize/favor/pay/threaten/present/ask), `READ_OMEN`; `GIVE_CLUE` presents evidence; `ACCUSE` uses thresholds/false accusations/heat; witnesses break, the killer confesses with three traces + a witness. `publicView.story` exposes the public investigation state (never the killer/frame/hidden details).
+- **Director V2**: `SET_VENUE` (tavern | fight_club, ownership-gated), `SET_GATE`, `OPEN_SCENE` v2 (roles/positions/rules/roleHints/durationTurns), `DIRECT_BEAT`, `CLOSE_SCENE`, catalysts (`fire_starts` destroys burnable clues, `blackout`, `chandelier_falls`, `brawl_starts`, `music_starts`, `roof_collapse`, `bell_tolls`, …). `engine/digest.js` builds the `SceneDigest` (kernel + body) that goes into the Director context and TurnReport.
+- **M1 minds + console**: `public/scene/mind.js` (scheduler P0–P5, debounce/coalescing, budgets, stale guard, pause/wake/reset), `mock-mind.js` + `tools/fixtures/mind/*.json`; Mind console in the Lab (Offline / Mock mind / LLM · DeepSeek, indicators, inspector, Think now).
+- **M2 adapter**: `public/scene/living-adapter.js` translates kernel cues/scenes into body stimuli, overlays and scene scripts; collects digest; saves/restores `sceneCheckpoint`; can live-commit speech.
+- **M3/M4 live endpoints**: `POST /api/mind/think` (idempotent `requestSeq`, session transcript), `POST /api/live/commit` (whitelist, turn mutex `409 live_paused`, `beatId` idempotency, live EventLog), `POST /api/live/checkpoint` (+ `/api/resume`), `GET /api/mind/state`; live events are folded into the next `TurnReport`/Director context. `/api/turn` accepts client `digest`.
+- **Real LLM notes**: Node fetch ignores the Windows system proxy; `server.js autoProxyBoot` re-execs with `NODE_USE_ENV_PROXY` + the registry proxy so real DeepSeek calls work out of the box (disable with `EG_NO_PROXY_AUTODETECT=1`). Timeouts: `EG_START_TIMEOUT_MS` (15 s), `EG_CHAR_TIMEOUT_MS` (14 s recommended), `EG_DIRECTOR_TIMEOUT_MS` (12 s), `EG_MIND_TIMEOUT_MS` (18 s).
+
+### Scripts
+
+```sh
+npm test                      # 68 node tests (engine, story, director, mind, flow, items, HTTP API)
+npm run test:story            # story-core 10 + story gameplay controller 13
+npm run test:body             # M0 body/mind 17 + living offline 8
+npm run playtest:headless     # all deterministic suites -> docs/playtest-headless-report.json
+npm run playtest:llm          # real-LLM playtests via HTTP API -> docs/playtest-llm-report.json
+npm run playtest:report       # docs/PLAYTEST_V2.md
+npm run smoke:llm             # quick real-LLM smoke (start + 2 turns + /api/mind)
+npm run probe:story           # Story Mode UI end-to-end in headless Chrome
+npm run probe:mind            # M1 mock/LLM minds in the Lab
+npm run probe:ui-llm          # title -> real Start Agent -> turn -> live LLM mind in browser
+npm run probe:mobile          # phone UI regression (23 assertions)
+npm run probe:deskperf        # desktop 60 fps frame timing
+```
+
+Browser harnesses live in `tools/browser/` (headless Chrome with `--mute-audio`; set `CHROME_PATH` if Chrome is not in the default location, `MOBILE=1` for the phone Story Mode probe). Reports: `docs/PLAYTEST_V2.md`, `docs/playtest-headless-report.json`, `docs/playtest-llm-report.json`.

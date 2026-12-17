@@ -1,0 +1,52 @@
+// Resume probe: play a couple of turns in Story Mode (?story=777), reload the app, Continue from the saved case.
+import { spawn } from 'node:child_process'; import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os';
+const CHROME = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe'; const PORT = 9463;
+const outDir = path.join(os.tmpdir(), 'opencode', 'shots', 'story'); fs.mkdirSync(outDir, { recursive: true });
+const prof = path.join(os.tmpdir(), 'eg-resume-' + Date.now()); fs.mkdirSync(prof, { recursive: true });
+const chrome = spawn(CHROME, ['--headless=new', '--mute-audio', `--remote-debugging-port=${PORT}`, `--user-data-dir=${prof}`, '--no-first-run', '--window-size=1280,800', '--use-gl=angle', '--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--disable-software-rasterizer', '--enable-webgl', 'about:blank'], { stdio: 'ignore' });
+const sleep = ms => new Promise(r => setTimeout(r, ms)); let ws, send, ev, id = 0; const pend = new Map(); const logs = [];
+for (let i = 0; i < 80; i++) { try { await (await fetch(`http://127.0.0.1:${PORT}/json/version`)).json(); break; } catch { await sleep(200); } }
+const t = (await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json()).find(x => x.type === 'page');
+ws = new WebSocket(t.webSocketDebuggerUrl); await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
+ws.onmessage = e => { const m = JSON.parse(e.data); if (m.id && pend.has(m.id)) { const { res, rej } = pend.get(m.id); pend.delete(m.id); m.error ? rej(new Error(JSON.stringify(m.error))) : res(m.result); } else if (m.method === 'Runtime.exceptionThrown') logs.push('EXC ' + (m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text).slice(0, 400)); else if (m.method === 'Runtime.consoleAPICalled' && /error/i.test(m.params.type)) logs.push('ERR ' + m.params.args.map(a => a.value ?? a.description).join(' ').slice(0, 400)); };
+send = (method, params = {}) => new Promise((res, rej) => { const i = ++id; pend.set(i, { res, rej }); ws.send(JSON.stringify({ id: i, method, params })); });
+ev = async x => { const r = await send('Runtime.evaluate', { expression: x, returnByValue: true, awaitPromise: true, timeout: 600000 }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text); return r.result?.value; };
+const shot = async name => { const s = await send('Page.captureScreenshot', { format: 'png' }); const f = path.join(outDir, name + '.png'); fs.writeFileSync(f, Buffer.from(s.data, 'base64')); console.log('shot', f); };
+const waitFor = async (expr, ms = 90000, label = expr) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (await ev(expr).catch(() => false)) return true; await sleep(120); } throw new Error('timeout ' + label); };
+await send('Page.enable'); await send('Runtime.enable'); await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false, screenWidth: 1280, screenHeight: 800 });
+await send('Page.navigate', { url: 'http://127.0.0.1:8790/' });
+await waitFor(`!!document.getElementById('story-start-btn')`, 30000, 'start button');
+await ev(`(() => { document.getElementById('f-seed').value = '555'; document.getElementById('f-diff').value = 'hardboiled'; document.getElementById('story-start-btn').click(); return true; })()`);
+await waitFor(`!!(window.EGStoryUI && EGStoryUI.session && EGStoryUI.session.G.run.seed === 555)`, 30000, 'start via button');
+console.log('start via button:', await ev(`JSON.stringify({ seed: EGStoryUI.session.G.run.seed, diff: EGStoryUI.session.G.run.difficulty, maxTurns: EGStoryUI.session.snapshot().maxTurns, coins: EGStoryUI.session.snapshot().coins })`));
+await waitFor(`document.getElementById('st-loading').classList.contains('hidden')`, 60000, 'stage btn');
+await send('Page.navigate', { url: 'http://127.0.0.1:8790/?story=777' });
+await waitFor(`!!(window.EGStoryUI && EGStoryUI.session && document.getElementById('story-ui') && !document.getElementById('story-ui').classList.contains('hidden'))`, 60000, 'ui');
+await waitFor(`document.getElementById('st-loading').classList.contains('hidden')`, 60000, 'stage');
+await sleep(700);
+// travel to stables, search twice, ask Igan two topics
+await ev(`document.querySelector('[data-act="travel"][data-loc="stables"]').click(); true`);
+await waitFor(`document.getElementById('st-loading').classList.contains('hidden')`, 60000, 'stables'); await sleep(500);
+await ev(`document.querySelector('[data-act="search"]').click(); true`); await sleep(250);
+await ev(`document.querySelector('[data-act="npc"][data-id="igan"]').click(); true`); await sleep(200);
+await ev(`document.querySelector('#st-npc [data-op="talk"][data-arg="village"]').click(); true`); await sleep(200);
+await ev(`document.querySelector('#st-npc [data-op="talk"][data-arg="self"]').click(); true`); await sleep(250);
+await shot('resume_01_npc_topics');
+const before = await ev(`(() => { const S = EGStoryUI.session, s = S.snapshot(), G = S.G; const save = JSON.parse(localStorage.getItem('eg2_story_save_v1')); return JSON.stringify({ seed: G.run.seed, loc: s.loc, space: s.space, turn: s.turn, feedLen: s.feed.length, talkLen: (G.talks.igan || []).length, topics: (G.talks.igan || []).map(t => t.topic || 'night'), saveTurn: save && save.run.turn, saveLoc: save && save.loc }); })()`);
+console.log('before reload:', before);
+// reload to the title screen
+await send('Page.navigate', { url: 'http://127.0.0.1:8790/' });
+await waitFor(`!!document.getElementById('story-continue-btn')`, 30000, 'continue button');
+await sleep(500);
+await shot('resume_02_start_continue');
+console.log('continue button:', await ev(`document.getElementById('story-continue-btn').textContent`));
+await ev(`document.getElementById('story-continue-btn').click(); true`);
+await waitFor(`!!(window.EGStoryUI && EGStoryUI.session && document.getElementById('st-loading').classList.contains('hidden'))`, 60000, 'resumed');
+await sleep(700);
+const after = await ev(`(() => { const S = EGStoryUI.session, s = S.snapshot(), G = S.G; return JSON.stringify({ seed: G.run.seed, loc: s.loc, space: s.space, turn: s.turn, feedLen: s.feed.length, talkLen: (G.talks.igan || []).length, topics: (G.talks.igan || []).map(t => t.topic || 'night'), stageSpace: EGTavernStage.space(), here: s.here.map(n => n.id), fps: +EGTavernStage.debug().fps.toFixed(1), feedPanelOpen: !document.getElementById('st-feed').classList.contains('hidden') }); })()`);
+console.log('after resume:', after);
+const b = JSON.parse(before), a = JSON.parse(after);
+const ok = a.seed === b.seed && a.loc === b.loc && a.space === b.space && a.turn === b.turn && a.feedLen === b.feedLen && a.talkLen === b.talkLen && JSON.stringify(a.topics) === JSON.stringify(b.topics) && a.stageSpace === b.space;
+console.log('RESUME', ok ? 'OK' : 'MISMATCH');
+console.log('console errors:', logs.length ? logs.slice(0, 6) : 'none');
+ws.close(); chrome.kill(); await sleep(200); try { fs.rmSync(prof, { recursive: true, force: true }); } catch {} process.exit(ok && !logs.length ? 0 : 1);

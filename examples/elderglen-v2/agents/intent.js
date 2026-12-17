@@ -142,6 +142,7 @@ function parseRules(text, state) {
   const gateVerb = /\b(get in|get into|enter|break into|slip into|sneak into|go inside|pass the gate|get past|open the (?:ward|hut door|keep gate|gate)|try the (?:ward|door|gate))\b/i;
   const gateHut = gateVerb.test(lowerRest) && /\b(hut|ward|threshold|crooked door|witch'?s? (?:door|hut)|herbalist'?s? (?:door|hut))\b/i.test(lowerRest) && destLoc === 'herbalist_shack';
   const gateKeep = gateVerb.test(lowerRest) && /\b(keep|castle|hall|great hall|guards?|pass)\b/i.test(lowerRest) && destLoc === 'lord_castle';
+  const gateForest = (gateVerb.test(lowerRest) || /\b(walk|pass|take)\b.{0,20}\b(forest|woods|road|path)\b/i.test(lowerRest)) && /\b(forest|woods|trees|road|path)\b/i.test(lowerRest) && destLoc === 'forest';
   const enterKnown = /\b(enter|go into|go inside|step inside|walk into|get into)\b.{0,24}\b(hut|herbalist|shack|keep|castle|hall)\b/i.test(lowerRest);
   const isOmen = /\b(read|consult|study|sense)\b.{0,24}\b(omen|signs?|portent)\b|\bomen\b/i.test(lowerRest) && !target;
   const isHerb = /\b(gather|pick|collect|forage|find)\b.{0,30}\b(herbs?|night-?bloom\w*|tansy|yarrow)\b|\bherbs? at the forest|\bnight-?bloom\w*/i.test(lowerRest) && !target;
@@ -159,6 +160,7 @@ function parseRules(text, state) {
     else if (isWait) { push('STORY_ERRAND', { kind: 'wait' }); storyAny = true; }
     if (gateHut) { push('GATE', { space: 'hut_in' }); storyAny = true; }
     else if (gateKeep) { push('GATE', { space: 'castle_in' }); storyAny = true; }
+    else if (gateForest) { push('GATE', { space: 'forest' }); storyAny = true; }
     else if (enterKnown && !isHerb && !isCloak && !isRowan && !isWork) {
       if (destLoc === 'herbalist_shack' || /\b(hut|herbalist|shack)\b/i.test(lowerRest)) push('GATE', { space: 'hut_in' });
       else if (destLoc === 'lord_castle' || /\b(keep|castle|hall)\b/i.test(lowerRest)) push('GATE', { space: 'castle_in' });
@@ -174,7 +176,7 @@ function parseRules(text, state) {
   if (storyAny) return intents;
   if (/^(wait|pass|rest|sleep|stand|sit|do nothing|stay|watch)\b/i.test(lowerRest)) push('WAIT', { reason: rest.slice(0, 80) });
   else if (/\b(challenge|duel|deathmatch)\b/i.test(lowerRest) && target) push('CHALLENGE_DUEL', { target, stakes: /death|to the death|kill/i.test(lowerRest) ? 'to the death' : 'honour' });
-  else if (/\b(attack|kill|stab|hit|strike|swing|chop|slash|cut|shoot|murder|execute)\b/i.test(lowerRest) && target) push('ATTACK', { target, ...(extractQuoted(rest) ? { style: 'strike' } : {}) });
+  else if (/\b(attack|kill|stab|hit|strike|swing|chop|slash|cut|shoot|murder|execute)\b/i.test(lowerRest) && !/\b(accuse|charge|denounce)\b/i.test(lowerRest) && target) push('ATTACK', { target, ...(extractQuoted(rest) ? { style: 'strike' } : {}) });
   else if (/\b(accuse|charge|denounce)\b/i.test(lowerRest) && target) { const ev = (state.clues || []).filter(c => c.found).map(c => c.id); push('ACCUSE', { target, evidence: ev, reason: rest.slice(0, 140) }); }
   else if (/\b(confess|admit)\b/i.test(lowerRest)) push('CONFESS', { crime: quoted || rest.slice(0, 200), public: true });
   else if (/\b(detain|arrest|seize|capture)\b/i.test(lowerRest) && target) push('DETAIN', { target, reason: rest.slice(0, 100) });

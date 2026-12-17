@@ -1,11 +1,27 @@
 {
   "name": "elderglen-v2",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
-  "description": "Elderglen v2 — deterministic referee, autonomous character agents, bounded director and narrator.",
+  "description": "Elderglen v2 - deterministic referee, autonomous character agents, bounded Director, living body + M1/M2 minds.",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "test": "node --test test/*.test.js"
+    "test": "node --test test/*.test.js",
+    "test:story": "node tools/test-story.cjs && node tools/test-play.cjs",
+    "test:body": "node tools/test-mind.cjs && node tools/test-living.cjs",
+    "playtest:story": "node tools/playtest-story.cjs",
+    "playtest:headless": "node tools/playtest-all.cjs",
+    "playtest:llm": "node tools/playtest-llm.cjs",
+    "playtest:report": "node tools/playtest-report.cjs",
+    "smoke:llm": "node tools/llm-smoke.cjs",
+    "probe:story": "node tools/browser/story_probe.mjs",
+    "probe:story:phone": "set MOBILE=1&& node tools/browser/story_probe.mjs",
+    "probe:resume": "node tools/browser/story_resume_probe.mjs",
+    "probe:dialog": "node tools/browser/story_dialog_probe.mjs",
+    "probe:mind": "node tools/browser/m1_probe.mjs",
+    "probe:living-ui": "node tools/browser/living_ui.mjs",
+    "probe:mobile": "node tools/browser/mobile_interact.mjs",
+    "probe:deskperf": "node tools/browser/probe_deskperf.mjs",
+    "probe:ui-llm": "node tools/browser/llm-ui-playtest.mjs"
   }
 }
