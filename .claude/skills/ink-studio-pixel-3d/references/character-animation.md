@@ -787,6 +787,57 @@ were the other per-frame costs. At 6x CPU throttling the tick took 14.9 ms/frame
      `tools/gen-lod.cjs`) (under `Temp/opencode`). All temp harness scripts launch Chrome with `--mute-audio` so the
      game's UI sound effects never play on the dev machine during test runs (the in-game SFX themselves stay enabled).
 
+### Desktop render-quality pass (native HD art, cast palette, heraldry + chandelier fixes)
+
+Feedback on the main desktop: 640×360 felt too low, the cast looked "soapy"/strange next to the tavern, and wall
+flags glitched. Kept the 80s dark-fantasy pixel aesthetic and 60 fps target; phone 640×360 untouched.
+
+1. **Native desktop art resolutions (`graphics.js`).** `RESOLUTIONS` entries 960 and 1280 previously rendered the
+   authored 640×360 (or 480×270) art buffer and nearest-upscaled it in the renderer (UPSCALE_FS) - the desktop
+   `quality` preset (1280) was just a 2× blow-up of 640. They now set `artWidth/artHeight` equal to the delivery size
+   (`960×540`, `1280×720` native). The renderer's `width/height` = art buffer, `outputWidth/Height` = canvas, so 1280
+   renders all splats, patterned resolves and character meshes at 1280×720 with no upscale pass. 480/640 entries are
+   unchanged (phone still renders 640×360 natively). Measured steady state 1440×900 desktop UA, headless ANGLE D3D11
+   GTX 970, 8 s: **480/480 frames, 60.0 fps, p99 16.8 ms, 0 long frames** at 1280×720 native (142,635 splats, full
+   cast). (Do not run another headless GPU browser in parallel while measuring - two ANGLE instances on one GPU
+   produce 33-116 ms hitches.)
+2. **Characters no longer soapy (`tools/restyle-cast-palette.cjs`, `ink_cast.js`, `ink_cast_lod.js`, `tavern-stage.js`).**
+   Two causes: (a) the imported cast atlas kept Tripo's muted 30-swatch palette (dusty pinks/grey-browns) that did not
+   belong to the tavern's dark-fantasy palette; (b) the character material's semantic mipmaps (palette-resampled mip
+   levels blended by screen-footprint span) smeared the textured faces at native size. Fix: the restyle tool swaps the
+   palette array of `public/scene/ink_cast.js` (pure palette swap - texture indices, UVs, geometry and rigging
+   untouched) keeping the cast's 5 skin swatches (0-4) and mapping hair/cloth/leather/steel/gold/glow swatches 5-29
+   onto matching tavern ENV colours (ember/flame oranges, crimson/wine, deep/bottle greens, navy/slate/moon blues,
+   warm oaks/umber, brass/gold, bone, cold white). Every target colour is already in the 64-colour world palette
+   (ENV 0..33 + CAST_PAL 34..63), so the stage's final palette-nearest pass keeps cast pixels exact (no approximation
+   or dither speckle). `tools/gen-lod.cjs` was re-run so the phone LOD carries the same palette/atlas. Desktop frame
+   options now pass `semanticMipmaps:false` (phones keep semantic mip levels to avoid minification shimmer): the mesh surface shader
+   samples semantic LOD 0 (texel-exact palette pigment) instead of blended mip pigments. Result: Mira reads as red
+   hair / green scarf / olive-brown leather, Bram as cold-white beard / crimson sleeves / dark apron, all in the
+   tavern's own swatches and crisp at 1280 native. Order of tools: restyle-cast-palette -> gen-lod.
+3. **Wall heraldry / flags glitch fixed (`tavern.js` painted faces).** The crest, flanking banners, tapestry, doors
+   and gallery banner are `SpriteSurface` painted faces. They sat only 0.06-0.09 world units in front of the wall,
+   while wall splat dabs (coarse environment spacing ~2.56) could be nearer than the sprite plane at some pixels;
+   those wall splats passed the depth test, blended over the sprite and wrote the splat owner map, so the patterned
+   resolve re-cut brick/plank pattern cells into the flags ("bites" of wall). Proof: `EGGraphics.set({patterns:false})`
+   rendered the sprites perfectly even before the fix. Fix: move painted faces ~0.075-0.08 further out along their
+   normal: crest `CHZ+0.16`, banners `CHZ+0.155`, tapestry / front door / gallery door `ZB+0.17`, gallery banner
+   `GZ+0.13`, and the tapestry rod + brass finials from `ZB+0.12` to `ZB+0.22` so they stay proud of the cloth.
+   Verified intact crest, banners, tapestry, window and door frames at 1280 native with patterns on.
+4. **Chandelier smear fixed (`tavern.js`).** The chandelier hangs near the camera (depth ~6.4 vs ~11.6 for the back
+   wall, so ~1.8× larger in screen) and its coarse dabs rendered as a huge brown/grey blob over the top of the green
+   tapestry. Changes: desktop only sculpts it with local spacing `DS*0.72` instead of `DS*2.5625` (phone keeps its
+   cheap spacing), darker iron swatches (`ironD [0,1,8,9,2]`, `ironL [1,2,3,9,10,4]`), slightly thinner tubes
+   (0.03/0.02), smaller radius `CR 0.44` and hung higher/right (`CX 2.55, CY 4.14, CZ 0.75`) so it frames the top
+   corner instead of covering the tapestry; baked chandelier light `L([2.55,4.1,0.75], ...)` and the 2D overlay
+   chandelier glow projection (`renderFxOverlay`: `4.14 - 3.02*chandDrop²`, x `2.55 + 0.34*chandDrop`) moved to match.
+   Desktop medium splat count 136,266 -> 142,635 (still under the 150k budget); phone count unchanged (31,551).
+5. **Verification:** desktop Lab 1440×900 native 1280 screenshot + crops (crest/banners/tapestry/chandelier/cast),
+   phone 390×844 pass (`mobile_shots.mjs`, palette + flags intact), `probe_deskperf.mjs` solo 8 s = 60 fps 0 longs,
+   `node --test test/*.test.js` 46/46, `mobile_interact.mjs` 23/23 (390×844, no console errors). Tools added:
+   `tools/restyle-cast-palette.cjs`, temp `probe_deskperf.mjs`, `probe_glstate.mjs`, `probe_chand.mjs`,
+   `cast_restyle.cjs`/`cast_variant.cjs`/`cast_envpal.cjs` (palette prototypes), `diag_arm.mjs` (desktop/mobile shots).
+
 ### Director VisualState / cue bridge (no rebake)
 `applyVisual(visual, cues)` maps declarative kernel state onto runtime-only effects:
 - `visual.lighting.{ambient,sources.{hearth,lamps,moon},flicker}` -> eased FX targets, CSS brightness/sat

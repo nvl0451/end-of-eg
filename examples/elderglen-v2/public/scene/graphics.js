@@ -3,14 +3,15 @@
 (function (root) {
   'use strict';
   const KEY = 'elderglen-graphics-v2';
-  // Delivery buffer vs art buffer. The pixel-art look is authored on a 640×360 art grid (1 world texel per art
-  // pixel). Larger delivery targets render on the art grid and nearest-upscale in the renderer (720p = 640×360
-  // art buffer enlarged 2×), exactly like the skill's preview pipeline — never splat 1280×720 natively.
+  // Delivery buffer vs art buffer. The pixel-art look is authored on a 640×360 grid (1 world texel per art pixel)
+  // and phones render natively at 640×360. Desktop delivery targets above 640 now render natively at the same size
+  // as the canvas (960×540 / 1280×720 art, no nearest upscale of a 640 buffer) so the pixel art, painted faces and
+  // the ink cast stay crisp on large monitors; 1280×720 native holds 60 fps on the desktop target GPU.
   const RESOLUTIONS = [
     { value: 480, width: 480, height: 270, artWidth: 480, artHeight: 270, label: '480×270 — light' },
     { value: 640, width: 640, height: 360, artWidth: 640, artHeight: 360, label: '640×360 — crisp pixel art' },
-    { value: 960, width: 960, height: 540, artWidth: 480, artHeight: 270, label: '960×540 — 2× retro' },
-    { value: 1280, width: 1280, height: 720, artWidth: 640, artHeight: 360, label: '1280×720 — 720p (2× art)' }
+    { value: 960, width: 960, height: 540, artWidth: 960, artHeight: 540, label: '960×540 — native retro HD' },
+    { value: 1280, width: 1280, height: 720, artWidth: 1280, artHeight: 720, label: '1280×720 — native HD pixel art' }
   ];
   // Detail scales stay within the scene budgets: every diorama + up to five characters stays below 150k splats.
   // (The dioramas use their own coarse-dab spacing; large 1.7x jumps would leave holes or blow the budget.)

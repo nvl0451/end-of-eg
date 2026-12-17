@@ -1141,8 +1141,8 @@ function renderFxOverlay(dt, renderCam) {
   const hearthP = projectWorld(-0.9, 1.15, -3.2);
   lightGlow(ctx, hearthP, '255,138,60', 0.42 * clamp(C.hearth, 0, 1.2) * flick, 320);
   const chandDrop = S.world && S.world.stageFx && S.world.stageFx.chand ? clamp(S.world.stageFx.chand.t / 0.92, 0, 1) : 0;
-  const chandY = 3.72 - 3.02 * chandDrop * chandDrop;
-  const chandP = projectWorld(2.35 + 0.34 * chandDrop, chandY, 0.75 + 0.22 * chandDrop);
+  const chandY = 4.14 - 3.02 * chandDrop * chandDrop;
+  const chandP = projectWorld(2.55 + 0.34 * chandDrop, chandY, 0.75 + 0.22 * chandDrop);
   lightGlow(ctx, chandP, '255,184,98', 0.34 * clamp(C.chandelier, 0, 1.1) * (1 - 0.65 * chandDrop) * flick, 250);
   const lampsOn = clamp(C.lamps, 0, 1.1);
   lightGlow(ctx, projectWorld(-5.15, 2.42, -3.9), '255,170,85', 0.24 * lampsOn * flick2, 170);
@@ -1409,7 +1409,7 @@ function tick(now) {
         cull: g.cull !== false,
         minProjectedRadius: g.minRadius || 0, minAlpha: g.minAlpha || 0, supportRadius: g.supportRadius || 3,
         patterned: g.patterns !== false, lightShape: g.lightShape !== false, edges: g.edges !== false,
-        spriteSurfaces: g.surfaces !== false,
+        spriteSurfaces: g.surfaces !== false, ...(MOBILE ? {} : { semanticMipmaps: false }),
         ...(changedRows !== undefined ? { changedRows } : {})
       });
       if (!S.ready) { S.ready = true; S.readyAt = now; hideLoading(); revealCanvas(); if (S.lab.active) { S.labEl.classList.remove('building'); updateLabUI(); } }

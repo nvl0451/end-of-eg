@@ -86,7 +86,7 @@
       const L = (p, r, s, sh) => S.lights.push({ p, r, s, sh: !!sh });
       L([HX, 1.35, -3.0], 7.8, 1.95, true);            // hearth key
       L([HX, 1.05, -3.4], 3.0, 0.6);                    // embers
-      L([2.35, 3.55, 0.75], 5.8, 0.85);                 // chandelier
+      L([2.55, 4.1, 0.75], 5.8, 0.85);                 // chandelier
       L([HX - 1.35, 3.4, -3.42], 2.5, 0.5);             // mantel candles
       L([HX + 1.35, 3.4, -3.42], 2.5, 0.5);
       L([-2.62, 1.35, 0.55], 3.2, 0.8);                 // table A candles
@@ -308,7 +308,9 @@
         const g = Math.floor((x + 2) / 9);
         return col(hs(g, 7, 9) > 0.5 ? (hs(x, Math.floor(y / 4), 10) > 0.6 ? 9 : 8) : (hs(x, Math.floor(y / 5), 11) > 0.62 ? 10 : 9));
       }) : null;
-      if (crest) atlas.faceRegion([HX - crestW / 2 / HK, 3.62, CHZ + 0.085], [crestW / HK, 0, 0], [0, crestH / HK, 0], crest, { id: 'crest' });
+      // Painted faces sit a little proud of their wall so the (coarse) wall dabs behind them can never pass the
+      // sprite depth test and leak wall pattern ownership into heraldry/cloth (the flag/crest "bites" glitch).
+      if (crest) atlas.faceRegion([HX - crestW / 2 / HK, 3.62, CHZ + 0.16], [crestW / HK, 0, 0], [0, crestH / HK, 0], crest, { id: 'crest' });
 
       // ---- long crimson banners flanking the crest
       const bannerPaint = (seed2) => (x, y) => {
@@ -339,7 +341,7 @@
       for (const sd of [-1, 1]) {
         const reg = atlas ? atlas.reserve(28, 99, bannerPaint(sd + 2)) : null;
         const bw = 28 / HK, bh = 99 / HK;
-        if (reg) atlas.faceRegion([HX + sd * 1.63 - bw / 2, 5.78 - bh, CHZ + 0.08], [bw, 0, 0], [0, bh, 0], reg, { id: sd < 0 ? 'banner-L' : 'banner-R' });
+        if (reg) atlas.faceRegion([HX + sd * 1.63 - bw / 2, 5.78 - bh, CHZ + 0.155], [bw, 0, 0], [0, bh, 0], reg, { id: sd < 0 ? 'banner-L' : 'banner-R' });
       }
 
       // ---- gothic window on the left wall
@@ -438,7 +440,7 @@
         if (y > 111) c = hs(x, y, 37) > 0.35 ? 5 : 6;
         return col(c);
       }) : null;
-      if (doorReg) atlas.faceRegion([-4.2 - 0.5, 0.03, ZB + 0.09], [1.0, 0, 0], [0, 120 / 64, 0], doorReg, { id: 'front-door' });
+      if (doorReg) atlas.faceRegion([-4.2 - 0.5, 0.03, ZB + 0.17], [1.0, 0, 0], [0, 120 / 64, 0], doorReg, { id: 'front-door' });
       S.box([-4.2, 2.04, ZB + 0.1], [0.66, 0.09, 0.12], oakDark, { res: 0.03, rd: 0.03, tag: 'doorframe' });
       for (const s of [-1, 1]) S.box([-4.2 + s * 0.58, 1.06, ZB + 0.08], [0.09, 1.0, 0.12], hearthStone, { res: 0.03, rd: 0.03, tag: 'doorframe' });
 
@@ -455,7 +457,7 @@
         if (d < 6) return col(d < 2 ? 27 : d < 4 ? 23 + (f > 0.5 ? 1 : 0) : 19);
         return col(f > 0.72 ? 2 : 1);
       }) : null;
-      if (stairReg) atlas.faceRegion([-4.35 - 0.53, 4.22, ZB + 0.09], [1.06, 0, 0], [0, 74 / 50, 0], stairReg, { id: 'gallery-door' });
+      if (stairReg) atlas.faceRegion([-4.35 - 0.53, 4.22, ZB + 0.17], [1.06, 0, 0], [0, 74 / 50, 0], stairReg, { id: 'gallery-door' });
 
       // ---- tapestry on the back wall, right of the hearth
       const tapReg = atlas ? atlas.reserve(56, 82, (x, y) => {
@@ -482,9 +484,9 @@
         if (y > 68 && y < 71 && Math.abs(rx) < 16 - (y - 68) * 4) c = f > 0.45 ? 16 : 15;
         return col(c);
       }) : null;
-      if (tapReg) atlas.faceRegion([3.25 - 0.62, 3.92, ZB + 0.09], [1.24, 0, 0], [0, 82 / 56 * 1.24, 0], tapReg, { id: 'tapestry' });
-      S.box([3.25, 5.76, ZB + 0.12], [0.68, 0.045, 0.045], iron, { res: 0.032, tag: 'tapestry' });
-      for (const s of [-1, 1]) S.ball([3.25 + s * 0.66, 5.72, ZB + 0.12], [0.055, 0.055, 0.055], brass, { res: 0.026 });
+      if (tapReg) atlas.faceRegion([3.25 - 0.62, 3.92, ZB + 0.17], [1.24, 0, 0], [0, 82 / 56 * 1.24, 0], tapReg, { id: 'tapestry' });
+      S.box([3.25, 5.76, ZB + 0.22], [0.68, 0.045, 0.045], iron, { res: 0.032, tag: 'tapestry' });
+      for (const s of [-1, 1]) S.ball([3.25 + s * 0.66, 5.72, ZB + 0.22], [0.055, 0.055, 0.055], brass, { res: 0.026 });
 
       // ================================================================
       //  MINSTREL'S GALLERY (back wall, left bay)
@@ -512,7 +514,7 @@
         if (rr < 6) { if (Math.abs(dx) < 1.1 && dy > -4 && dy < 4) c = 16; if (dy < 1 && Math.abs(Math.abs(dx) - 3.2) < 1.1 && dy > -3) c = 15; if (dy > 2 && Math.abs(dx) < 2) c = 13; }
         return col(c);
       }) : null;
-      if (gbReg) atlas.faceRegion([-4.05 - 0.3, GY - 0.56, GZ + 0.06], [0.6, 0, 0], [0, 68 / 28 * 0.6, 0], gbReg, { id: 'gallery-banner' });
+      if (gbReg) atlas.faceRegion([-4.05 - 0.3, GY - 0.56, GZ + 0.13], [0.6, 0, 0], [0, 68 / 28 * 0.6, 0], gbReg, { id: 'gallery-banner' });
 
       // ================================================================
       //  LEFT WALL WAINSCOT & BACK WALL WAINSCOT
@@ -601,9 +603,14 @@
       // ================================================================
       //  CHANDELIER (iron wheel with candles, hung top right of the hearth)
       // ================================================================
-      const CX = 2.35, CY = 3.72, CZ = 0.75, CR = 0.66, ironD = { r: [0, 1, 2, 3, 4] }, ironL = { r: [1, 2, 3, 4, 5, 6] };
-      S.torus([CX, CY, CZ], CR, 0.036, ironL, { res: 0.03, tag: 'chand' });
-      S.torus([CX, CY - 0.015, CZ], CR * 0.55, 0.022, ironD, { res: 0.028, tag: 'chand' });
+      // The chandelier hangs far closer to the camera than the back wall, so coarse environment dabs smear it into a
+      // soft cloud there; on desktop sculpt its iron wheel, candles and chains with much finer dabs (mobile keeps the
+      // cheaper spacing to protect the frame budget).
+      const chandSpacing = spacingScale;
+      if (!mobile) spacingScale = DS * 0.72;
+      const CX = 2.55, CY = 4.14, CZ = 0.75, CR = 0.44, ironD = { r: [0, 1, 8, 9, 2] }, ironL = { r: [1, 2, 3, 9, 10, 4] };
+      S.torus([CX, CY, CZ], CR, 0.03, ironL, { res: 0.03, tag: 'chand' });
+      S.torus([CX, CY - 0.015, CZ], CR * 0.55, 0.02, ironD, { res: 0.028, tag: 'chand' });
       for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2 + 0.2; S.ball([CX + Math.cos(a) * CR, CY + 0.01, CZ + Math.sin(a) * CR], [0.048, 0.05, 0.048], ironL, { res: 0.026, tag: 'chand' }); }
       S.ball([CX, CY, CZ], [0.095, 0.075, 0.095], ironL, { res: 0.028, tag: 'chand' });
       for (let i = 0; i < 4; i++) {
@@ -612,8 +619,8 @@
         S.tube([[x0, CY, z0], [CX + Math.cos(a) * CR * 0.55, CY - 0.015, CZ + Math.sin(a) * CR * 0.55]], 0.02, 0.02, ironD, { res: 0.024, tag: 'chand' });
         const n = 8; for (let k = 0; k < n; k++) { const f = k / (n - 1), px = x0 + (CX - x0) * f * 0.86, pz = z0 + (CZ - z0) * f * 0.86, py = CY + 0.05 + ((6.2 - CY) * f * f); S.torus([px, py, pz], 0.042, 0.012, ironD, { res: 0.022, tag: 'chandchain', ax: k % 2 ? B.frame(0.3, 1.2, 0) : B.frame(0.2, 0, 0.3) }); }
       }
-      S.lathe([CX, CY - 0.4, CZ], 0.3, t => 0.18 * (1 - t * 0.86), ironD, { res: 0.028, tag: 'chand' });
-      S.ball([CX, CY - 0.44, CZ], [0.04, 0.045, 0.04], ironL, { res: 0.026, tag: 'chand' });
+      S.lathe([CX, CY - 0.32, CZ], 0.24, t => 0.13 * (1 - t * 0.86), ironD, { res: 0.028, tag: 'chand' });
+      S.ball([CX, CY - 0.35, CZ], [0.035, 0.04, 0.035], ironL, { res: 0.026, tag: 'chand' });
       for (let i = 0; i < 8; i++) {
         const a = i / 8 * Math.PI * 2 + 0.2, px = CX + Math.cos(a) * CR, pz = CZ + Math.sin(a) * CR, hh = 0.15 + (i % 3) * 0.05;
         S.lathe([px, CY + 0.03, pz], 0.04, [0.08, 0.055], ironL, { res: 0.024, tag: 'chand' });
@@ -621,6 +628,7 @@
         S.ball([px, CY + 0.13 + hh, pz], [0.034, 0.072, 0.034], EM_CANDLE, { res: 0.02, ghost: true, objectId: 'chandelier-flame', tag: 'chand' });
         S.ball([px, CY + 0.145 + hh, pz], [0.021, 0.04, 0.021], EM_CORE, { res: 0.02, ghost: true, objectId: 'chandelier-flame', tag: 'chand' });
       }
+      if (!mobile) spacingScale = chandSpacing;
 
       // ================================================================
       //  WALL SCONCES & HANGING RACK
