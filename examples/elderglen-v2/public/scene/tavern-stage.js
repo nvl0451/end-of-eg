@@ -24,30 +24,20 @@ const RENDER_W = 1280, RENDER_H = 720, FOV = 56 * Math.PI / 180;
 // 2. In the patterned resolve shader the renderer always runs its KEY_FS pass first and sets u_keyOn = 1, so the
 //    inline keyCalc() fallback path is dead code; removing it cuts the POST_FS link from ~6.5 s to ~2.2 s with
 //    identical output (verified against reference screenshots).
-// 3. createSplatPipeline eagerly links a featureless "full" splat program that the v2 worlds never bind (they always
-//    request a specialised owner/pattern variant). Both halves of that unused program are replaced with degenerate
-//    stubs: the 25.8 KB splat vertex shader is the same source the live variant compiles, so stubbing this copy saves
-//    a second full translation/link of it without touching the live program.
+// 3. createSplatPipeline eagerly links a featureless "full" splat program that the tavern never binds (it always
+//    requests a specialised owner/pattern variant), but the ported vista scenes (castle.js / herbalist.js) DO use it,
+//    so it must keep compiling for real.
 (function trimInkStudioShaders() {
   const mobile = !!(window.EGGraphics && window.EGGraphics.isMobile);
   try {
     if (typeof WebGL2RenderingContext === 'undefined') return;
     const proto = WebGL2RenderingContext.prototype;
     if (proto.__egTavernShaderTrim) return;
-    const origShaderSource = proto.shaderSource, origAttach = proto.attachShader, origDetach = proto.detachShader, origLink = proto.linkProgram;
-    const featFS = new WeakSet(), splatVS = new WeakSet(), progShaders = new WeakMap();
-    const STUB_VS = '#version 300 es\nvoid main(){ gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }\n';
+    const origShaderSource = proto.shaderSource;
     proto.shaderSource = function (shader, source) {
       if (typeof source === 'string') {
-        if (source.indexOf('layout(location=1) in int a_index;') >= 0 && source.length > 12000) splatVS.add(shader);
         if (source.indexOf('uniform sampler2D u_look, u_dep;') >= 0 && source.indexOf('uniform float u_keep, u_lineClean;') >= 0) {
           source = '#version 300 es\nprecision highp float;\nout vec4 o;\nvoid main(){ o = vec4(0.0); }\n';
-        } else if (source.indexOf('in vec2 v_d; in vec3 v_conic;') >= 0 && source.indexOf('ownerQual') < 0 && source.indexOf('v_ptSize') < 0 && source.length < 6000) {
-          // The eager featureless splat fragment compiled by createSplatPipeline is never selected for the v2 worlds
-          // (tavern and isolated studio both render through the ownerInAux variant); stub its fragment half so linking
-          // it costs ~nothing instead of ~1.2 s on ANGLE/FXC.
-          source = '#version 300 es\nprecision highp float;\nlayout(location=0) out vec4 o;\nvoid main(){ o = vec4(0.0); }\n';
-          featFS.add(shader);
         } else if (source.indexOf('out vec4 o;') >= 0 && source.indexOf('Cell cellAtL(') >= 0 && source.indexOf('ivec3 keyCalc(ivec2 q) {') >= 0) {
           const a = source.indexOf('ivec3 keyCalc(ivec2 q) {');
           const b = source.indexOf('bool differs', a);
@@ -79,27 +69,6 @@ const RENDER_W = 1280, RENDER_H = 720, FOV = 56 * Math.PI / 180;
         }
       }
       return origShaderSource.call(this, shader, source);
-    };
-    proto.attachShader = function (program, shader) {
-      let set = progShaders.get(program);
-      if (!set) progShaders.set(program, set = []);
-      set.push(shader);
-      return origAttach.call(this, program, shader);
-    };
-    proto.linkProgram = function (program) {
-      const set = progShaders.get(program);
-      if (set && set.some(s => featFS.has(s))) {
-        const vs = set.find(s => splatVS.has(s));
-        if (vs) {
-          const stub = this.createShader(this.VERTEX_SHADER);
-          origShaderSource.call(this, stub, STUB_VS);
-          this.compileShader(stub);
-          origDetach.call(this, program, vs);
-          origAttach.call(this, program, stub);
-          progShaders.set(program, [stub]);
-        }
-      }
-      return origLink.call(this, program);
     };
     proto.__egTavernShaderTrim = true;
   } catch { /* shader trim is optional */ }
@@ -150,7 +119,7 @@ const S = {
   mobile: MOBILE, fxW: RENDER_W, fxH: RENDER_H, lastHud: 0, lastHudText: '', lowFps: 0, adaptStage: 0, readyAt: 0,
   sim: null, simFireSmoke: 0, lastFireSmoke: 0, fireVisuals: [], paintedOrig: null, paintedK: {}, lastSimHudAt: 0, paintAcc: 0, barkNext: 0, barks: [], bubbles: [], bubbleSeq: 0, burntOut: false, palMix: 0,
   lab: { active: false, actor: 'mira', mode: 'center', venue: 'tavern', current: { mira: 'idle', bram: 'idle' }, timers: { mira: 0, bram: 0 }, rage: { mira: false, bram: false } },
-  game: { active: false, tavern: false, shown: false, loc: null, view: null, actors: [] },
+  game: { active: false, tavern: false, shown: false, loc: null, space: null, view: null, actors: [] },
   fx: FX,
 };
 
@@ -563,44 +532,69 @@ async function ensureWorld() {
   } finally { S.building = null; }
 }
 
-// ================================================================ village spaces (S1): location stage
-// Kernel location -> v2 space + builder. The tavern is the existing v2 diorama; the square is the preliminary legacy
-// scene (EGMakeSquare); the other four are minimal splat spaces from spaces.js (EGMakeSpace). Exteriors of the keep and
-// the herbalist hut live in the branch worktree and can be mapped here later without changing the registry shape.
+// ================================================================ village spaces: location stage
+// Kernel location -> v2 space + builder. Tavern is the v2 diorama; the square is the preliminary legacy scene;
+// the keep (castle.js + keep-paint.js) and the herbalist hut (herbalist.js + hut-paint.js, Heartwood v20) are the
+// first-person vista exteriors ported from the art branches; their interiors (castle_in / hut_in) and the stables and
+// forest are minimal splat spaces from spaces.js. Locations with an exterior + interior carry a `subs` map; the game
+// enters the interior when the story/cue says SPACE (or EGStoryCore gate logic allows) — exterior is the default.
 const STAGE_LOCS = {
   tavern: { space: 'tavern_in', builder: 'tavern', label: 'The Gilded Ram' },
   village_square: { space: 'square', builder: 'square', label: 'Village square', spacing: 4.4, cast: ['mira', 'bram', 'igan', 'elyra', 'guard_adder', 'spy_red', 'lord_harmon', 'lady_harmon'] },
   stables: { space: 'stables_in', builder: 'stables', label: 'The stables', cast: ['igan', 'mira', 'bram', 'elyra', 'hand_haystack', 'guard_adder'] },
   forest: { space: 'forest', builder: 'forest', label: 'The forest', cast: ['elyra', 'igan', 'mira', 'bram', 'guard_adder', 'spy_red'] },
-  herbalist_shack: { space: 'hut_in', builder: 'hut_in', label: 'The herbalist\'s hut', cast: ['elyra', 'igan', 'mira', 'bram', 'guard_adder'] },
-  lord_castle: { space: 'castle_in', builder: 'castle_in', label: 'The keep', cast: ['lord_harmon', 'lady_harmon', 'guard_cobra', 'guard_viper', 'guard_mamba', 'spy_red', 'elyra', 'mira'] }
+  herbalist_shack: { space: 'hut_ext', builder: 'herbalist', label: 'Elyra\'s hut on the black mere',
+    subs: { hut_in: { builder: 'hut_in', label: 'The herbalist\'s hut — inside', cast: ['elyra', 'igan', 'mira', 'bram', 'guard_adder'] } } },
+  lord_castle: { space: 'castle_ext', builder: 'castle', label: 'The Black Keep',
+    subs: { castle_in: { builder: 'castle_in', label: 'The keep — great hall', cast: ['lord_harmon', 'lady_harmon', 'guard_cobra', 'guard_viper', 'guard_mamba', 'spy_red', 'elyra', 'mira'] } } }
 };
-const spaceCache = {};      // kernel location -> { scene, world }
-const spaceScenes = {};     // builder name -> scene object
-function spaceScriptReady(name) {
-  if (name === 'square') return typeof window.EGMakeSquare === 'function';
-  return typeof window.EGMakeSpace === 'function' && !!(window.EGMakeSpace.META && window.EGMakeSpace.META[name]);
+const spaceCache = {};      // spaceId -> { scene, world }
+const spaceScenes = {};     // builder|spaceId -> scene object
+function spaceEntry(loc, spaceId) {
+  const L = STAGE_LOCS[loc]; if (!L) return null;
+  if (!spaceId || spaceId === L.space) return { loc, space: L.space, builder: L.builder, label: L.label, cast: L.cast || [], spacing: L.spacing, entry: L };
+  const sub = L.subs && L.subs[spaceId]; if (!sub) return null;
+  return Object.assign({ loc, space: spaceId }, sub);
+}
+function defaultSpaceFor(loc) { const L = STAGE_LOCS[loc]; return L ? L.space : null; }
+function spaceIdBelongsTo(spaceId, loc) { return !!spaceEntry(loc, spaceId); }
+function spaceScriptReady(builder) {
+  if (builder === 'tavern') return true;
+  if (builder === 'square') return typeof window.EGMakeSquare === 'function';
+  if (builder === 'castle') return typeof window.EGMakeCastle === 'function' && !!window.KeepPaint;
+  if (builder === 'herbalist') return typeof window.EGMakeHerbalist === 'function' && !!window.HutPaint;
+  return typeof window.EGMakeSpace === 'function' && !!(window.EGMakeSpace.META && window.EGMakeSpace.META[builder]);
 }
 async function ensureSpaceScript(builder) {
   if (spaceScriptReady(builder)) return;
   if (builder === 'square') await loadClassicScript('/scene/square.js');
+  else if (builder === 'castle') { if (!window.KeepPaint) await loadClassicScript('/scene/keep-paint.js'); if (typeof window.EGMakeCastle !== 'function') await loadClassicScript('/scene/castle.js'); }
+  else if (builder === 'herbalist') { if (!window.HutPaint) await loadClassicScript('/scene/hut-paint.js'); if (typeof window.EGMakeHerbalist !== 'function') await loadClassicScript('/scene/herbalist.js'); }
   else await loadClassicScript('/scene/spaces.js');
   if (!spaceScriptReady(builder)) throw new Error('Space script did not register ' + builder);
 }
-function makeSpaceWorld(loc) {
-  const def = STAGE_LOCS[loc]; if (!def) return null;
+function makeSpaceWorld(loc, spaceId) {
+  const def = spaceEntry(loc, spaceId); if (!def) return null;
   const SS = (typeof SpriteSurface !== 'undefined' ? SpriteSurface : window.SpriteSurface);
   const kit = { KIT, makeBuilder, makeSculpt, PixelLook, ...(SS ? { SpriteSurface: SS } : {}) };
-  let scene = spaceScenes[def.builder];
+  const key = def.builder + '|' + def.space;
+  let scene = spaceScenes[key];
   if (!scene) {
-    scene = def.builder === 'square' ? window.EGMakeSquare(kit, window.EGCast) : window.EGMakeSpace(def.builder, kit, window.EGCast);
-    spaceScenes[def.builder] = scene;
+    if (def.builder === 'square') scene = window.EGMakeSquare(kit, window.EGCast);
+    else if (def.builder === 'castle') scene = window.EGMakeCastle(kit, window.EGCast);
+    else if (def.builder === 'herbalist') scene = window.EGMakeHerbalist(kit, window.EGCast);
+    else scene = window.EGMakeSpace(def.builder, kit, window.EGCast);
+    spaceScenes[key] = scene;
   }
-  const wopts = { actors: (def.cast || []).map(id => ({ id, mood: 'calm' })) };
-  if (def.spacing != null) wopts.spacing = MOBILE ? def.spacing + 2.4 : def.spacing;      // square (legacy sphere scene)
-  else if (def.builder !== 'square' && MOBILE) wopts.spacing = 1.55;                        // spaces.js: coarser on phones
+  const wopts = {};
+  if (def.cast && def.cast.length) wopts.actors = def.cast.map(id => ({ id, mood: 'calm' }));
+  if (def.spacing != null) wopts.spacing = MOBILE ? def.spacing + 2.4 : def.spacing;      // square (legacy splat budget)
+  else if (def.builder !== 'square' && def.builder !== 'castle' && def.builder !== 'herbalist' && MOBILE) wopts.spacing = 1.55; // spaces.js: coarser on phones
   const world = scene.build(scene.seed || 7, wopts);
   world.spaceId = def.space; world.kernelLoc = loc; world.spaceName = def.label;
+  // legacy vista scenes advertise their native art grid on the scene object (640x360): carry it onto the world so the
+  // render loop keeps their authored pixel footprint (otherwise the far castle splats quantize away at 1280x720)
+  if (scene.artWidth && scene.artHeight) { world.artWidth = scene.artWidth; world.artHeight = scene.artHeight; }
   return { scene, world };
 }
 async function ensureStageRenderer() {
@@ -611,31 +605,33 @@ async function ensureStageRenderer() {
   const { createRenderer } = await ensureRendererModule();
   S.renderer = createRenderer(S.glCanvas, { toolkit: { KIT, makeBuilder, makeSculpt, PixelLook: renderLook } });
 }
-async function ensureLocationWorld(loc) {
+async function ensureLocationWorld(loc, spaceId) {
   if (loc === 'tavern') return ensureWorld();
-  if (spaceCache[loc]) return spaceCache[loc].world;
-  const def = STAGE_LOCS[loc]; if (!def) return null;
-  if (S.spaceBuilding && S.spaceBuilding[loc]) return S.spaceBuilding[loc];
+  const def = spaceEntry(loc, spaceId); if (!def) return null;
+  const id = def.space;
+  if (spaceCache[id]) return spaceCache[id].world;
+  if (S.spaceBuilding && S.spaceBuilding[id]) return S.spaceBuilding[id];
   S.spaceBuilding = S.spaceBuilding || {};
-  S.spaceBuilding[loc] = (async () => {
+  S.spaceBuilding[id] = (async () => {
     showLoading('Unfolding ' + (def.label || 'the village') + '…');
     await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
     await ensureSceneScripts();
     await ensureStageRenderer();
     await ensureSpaceScript(def.builder);
-    const built = makeSpaceWorld(loc);
-    spaceCache[loc] = built;
+    const built = makeSpaceWorld(loc, id);
+    spaceCache[id] = built;
     return built.world;
   })();
-  try { return await S.spaceBuilding[loc]; } finally { delete S.spaceBuilding[loc]; }
+  try { return await S.spaceBuilding[id]; } finally { delete S.spaceBuilding[id]; }
 }
-function applyLocationWorld(loc) {
+function applyLocationWorld(loc, spaceId) {
   if (loc === 'tavern') {
     if (!S.mainWorld) return false;
     S.world = S.mainWorld; S.spaceScene = null; S.spaceLoc = null; S.worldCount = S.mainWorldCount || S.mainWorld.count || 0;
     return true;
   }
-  const c = spaceCache[loc]; if (!c) return false;
+  const id = spaceId || defaultSpaceFor(loc);
+  const c = spaceCache[id]; if (!c) return false;
   S.world = c.world; S.spaceScene = c.scene; S.spaceLoc = loc; S.worldCount = c.world.count || 0;
   return true;
 }
@@ -654,7 +650,20 @@ function setupSpaceGameScene(loc, resetCamera) {
   refreshSpaceActors(loc);
   if (resetCamera) setCameraHome(gameHomeCam());
 }
-async function showLocationDebug(loc, castIds) {
+// Switch between the exterior and the interior of the current location (cue SPACE or the story gate logic).
+async function enterSpace(spaceId) {
+  if (S.lab.active) return false;
+  const loc = (S.game.active && S.game.loc) || S.previewLoc || null;
+  if (!loc || loc === 'tavern' || !spaceIdBelongsTo(spaceId, loc)) return false;
+  S.game.space = spaceId;
+  if (!spaceCache[spaceId]) { try { await ensureLocationWorld(loc, spaceId); } catch (e) { sceneStartedError(e); return false; } }
+  if (S.game.active) S.previewLoc = null;
+  applyLocationWorld(loc, spaceId);
+  if (S.game.active) setupSpaceGameScene(loc, true); else setCameraHome(gameHomeCam());
+  hideLoading(); revealCanvas(); ensureLoopIfNeeded();
+  return true;
+}
+async function showLocationDebug(loc, castIds, spaceId) {
   if (S.lab.active) return false;
   if (!S.inited) createDom();
   const wrap0 = $('stage-wrap'); if (wrap0) wrap0.classList.add('tavern-live');
@@ -662,16 +671,17 @@ async function showLocationDebug(loc, castIds) {
   if (loc === 'tavern') {
     if (!S.mainWorld) { try { await ensureWorld(); } catch (e) { sceneStartedError(e); return false; } }
     S.previewLoc = 'tavern';
-    applyLocationWorld('tavern'); S.game.shown = false; S.game.tavern = false; S.game.loc = 'tavern';
+    applyLocationWorld('tavern'); S.game.shown = false; S.game.tavern = false; S.game.loc = 'tavern'; S.game.space = null;
     S.ready = true; hideLoading(); revealCanvas();
     setCameraHome(gameHomeCam()); ensureLoopIfNeeded(); return true;
   }
   if (!STAGE_LOCS[loc]) return false;
-  try { await ensureLocationWorld(loc); } catch (e) { sceneStartedError(e); return false; }
-  S.previewLoc = loc; S.game.shown = false; S.game.tavern = false; S.game.loc = loc;
-  applyLocationWorld(loc); S.ready = true; hideLoading(); revealCanvas();
+  const sid = (spaceId && spaceIdBelongsTo(spaceId, loc)) ? spaceId : defaultSpaceFor(loc);
+  try { await ensureLocationWorld(loc, sid); } catch (e) { sceneStartedError(e); return false; }
+  S.previewLoc = loc; S.game.shown = false; S.game.tavern = false; S.game.loc = loc; S.game.space = sid;
+  applyLocationWorld(loc, sid); S.ready = true; hideLoading(); revealCanvas();
   const w = S.world;
-  if (w && w.direct) { const ids = Array.isArray(castIds) ? castIds : (STAGE_LOCS[loc].cast || []).slice(0, 4); w.direct(ids.map(id => ({ id, mood: 'calm' }))); }
+  if (w && w.direct) { const ids = Array.isArray(castIds) ? castIds : ((spaceEntry(loc, sid).cast) || []).slice(0, 4); w.direct(ids.map(id => ({ id, mood: 'calm' }))); }
   setCameraHome(gameHomeCam()); ensureLoopIfNeeded();
   return true;
 }
@@ -1463,6 +1473,8 @@ function syncGame(view) {
   const newSession = !!(sid && sid !== S.lastGameSession);
   if (newSession) { S.lastGameSession = sid; resetFx(true); closeSceneFrame(true); resetChandelierFx(true); if (S.world === S.mainWorld && S.sim) resetSceneState(true, 'tavern'); }
   const entered = newSession || !prevShown || prevLoc !== loc;
+  if (entered) S.game.space = null;                 // every fresh visit starts at the location's primary space (exterior)
+  const curSpace = () => (loc === 'tavern' ? null : ((S.game.space && spaceIdBelongsTo(S.game.space, loc)) ? S.game.space : defaultSpaceFor(loc)));
   const gm = S.gameMount || (createDom(), S.gameMount);
   if (wrap) wrap.classList.add('tavern-live');
   if (gm) { mountRig(gm); gm.classList.remove('hidden'); }
@@ -1472,8 +1484,9 @@ function syncGame(view) {
       if (S.world !== S.mainWorld) applyLocationWorld('tavern');
       setupGameScene(entered);
     } else {
-      applyLocationWorld(loc);
-      setupSpaceGameScene(loc, entered);
+      const sp = curSpace();
+      if (S.world !== (spaceCache[sp] && spaceCache[sp].world)) { applyLocationWorld(loc, sp); setupSpaceGameScene(loc, true); }
+      else setupSpaceGameScene(loc, entered);
       hideLoading();
     }
     applyVisualState(S.game.view && S.game.view.visual);
@@ -1483,10 +1496,10 @@ function syncGame(view) {
   if (loc === 'tavern') {
     if (S.mainWorld) reveal();
     else ensureWorld().then(reveal).catch(sceneStartedError);
-  } else if (spaceCache[loc]) {
+  } else if (spaceCache[curSpace()]) {
     reveal();
   } else {
-    ensureLocationWorld(loc).then(reveal).catch(sceneStartedError);
+    ensureLocationWorld(loc, curSpace()).then(reveal).catch(sceneStartedError);
   }
 }
 
@@ -1718,6 +1731,8 @@ function applyCue(c) {
     notify('The watch is moving');
   } else if (type === 'SAY' || type === 'SPEECH') {
     if (S.sim) S.sim.stimulus({ type: 'say', actor: c.actor || c.speaker || c.id, text: c.text || c.line || '' });
+  } else if (type === 'SPACE') {
+    if (c.space) enterSpace(String(c.space));
   } else if (type === 'CHAPTER_CARD' || type === 'MOVE' || type === 'SCENE') {
     // handled by the surrounding v2 UI / location sync
   }
@@ -2103,6 +2118,14 @@ function computeRenderCam(dt) {
     dist: S.cam.dist, yaw: S.cam.yaw + yawDrift + (sh ? Math.sin(S.t * 71) * 0.006 * sh : 0), pitch: S.cam.pitch + pitchDrift + (sh ? Math.cos(S.t * 59) * 0.005 * sh : 0)
   };
   if (!S.lab.active) clampGameCam(view);
+  // first-person vista spaces (the Black Keep, Elyra's hut): the camera is an eye on the spot with free look
+  const w = S.world;
+  if (w && typeof w.fpCam === 'function' && !S.lab.active) {
+    const lim = w.lookLimits || { yaw: 0.32, minPitch: -0.22, maxPitch: 0.32 };
+    const ly = clamp(-S.cam.yaw + yawDrift + (sh ? Math.sin(S.t * 71) * 0.004 * sh : 0), -(lim.yaw || 0.32), lim.yaw || 0.32);
+    const lp = clamp(-S.cam.pitch + pitchDrift + (sh ? Math.cos(S.t * 59) * 0.004 * sh : 0), lim.minPitch == null ? -0.22 : lim.minPitch, lim.maxPitch == null ? 0.32 : lim.maxPitch);
+    return w.fpCam(ly, lp);
+  }
   return view;
 }
 
@@ -2188,17 +2211,22 @@ function tick(now) {
       S.renderCam = view;
       const g = gfxState(), out = pixelTarget(), art = artTarget();
       if (S.glCanvas.width !== out.width || S.glCanvas.height !== out.height) { S.glCanvas.width = out.width; S.glCanvas.height = out.height; }
-      S.renderer.render(S.world, {
-        width: art.width, height: art.height, outputWidth: out.width, outputHeight: out.height, time: S.t, colored: false,
+      // Legacy vista scenes (the Black Keep, the herbalist hut) are authored on a native 640x360 art grid: render them
+      // at that grid so far splats keep the pixel footprint they were built for; the renderer scales up to the canvas.
+      const aw = (S.world.artWidth && S.world.artHeight) ? S.world.artWidth : art.width;
+      const ah = (S.world.artWidth && S.world.artHeight) ? S.world.artHeight : art.height;
+      const ropts = {
+        width: aw, height: ah, outputWidth: out.width, outputHeight: out.height, time: S.t, colored: false,
         dither: S.world.dither == null ? 0 : S.world.dither, damp: false, stepAnimation: false,
-        camera: { target: view.target, dist: view.dist, yaw: view.yaw, pitch: view.pitch },
+        camera: { target: view.target, dist: view.dist, yaw: view.yaw, pitch: view.pitch, ...(view.fov != null ? { fov: view.fov } : {}) },
         ...(S.isolated ? { atmosphere: false, opaque: true, dither: 0 } : { atmosphere: (g.atmosphere || 'full') !== 'off', opaque: g.opaque !== false, dither: S.world.dither == null ? 0 : S.world.dither }),
         cull: g.cull !== false,
         minProjectedRadius: g.minRadius || 0, minAlpha: g.minAlpha || 0, supportRadius: g.supportRadius || 3,
         patterned: g.patterns !== false, lightShape: g.lightShape !== false, edges: g.edges !== false,
         spriteSurfaces: g.surfaces !== false, ...(MOBILE ? {} : { semanticMipmaps: false }),
         ...(changedRows !== undefined ? { changedRows } : {})
-      });
+      };
+      S.renderer.render(S.world, ropts);
       if (!S.ready) { S.ready = true; S.readyAt = now; hideLoading(); revealCanvas(); if (S.lab.active) { S.labEl.classList.remove('building'); updateLabUI(); } }
       if (S.isolated) { S.glCanvas.style.filter = 'none'; }
       else { renderFxOverlay(dt, view); applyCanvasFilter(); }
@@ -2345,8 +2373,14 @@ window.EGTavernStage = {
   syncGame, applyVisual, openLab, closeLab,
   isTavernActive: () => !S.lab.active && !!(S.game.active && S.game.shown),
   space: () => (S.world && S.world.spaceId) || null,
-  locations: () => Object.keys(STAGE_LOCS).map(k => ({ loc: k, space: STAGE_LOCS[k].space, builder: STAGE_LOCS[k].builder, label: STAGE_LOCS[k].label, cached: k === 'tavern' ? !!S.mainWorld : !!spaceCache[k] })),
-  showLocation: (loc, castIds) => showLocationDebug(loc, castIds),
+  locations: () => Object.keys(STAGE_LOCS).reduce((acc, k) => {
+    const L = STAGE_LOCS[k];
+    acc.push({ loc: k, space: L.space, builder: L.builder, label: L.label, cached: k === 'tavern' ? !!S.mainWorld : !!spaceCache[L.space] });
+    for (const sid of Object.keys(L.subs || {})) acc.push({ loc: k, space: sid, builder: L.subs[sid].builder, label: L.subs[sid].label, sub: true, cached: !!spaceCache[sid] });
+    return acc;
+  }, []),
+  showLocation: (loc, castIds, spaceId) => showLocationDebug(loc, castIds, spaceId),
+  enterSpace: spaceId => enterSpace(spaceId),
   applyCue: c => applyCue(c),
   debug: () => ({
     ready: S.ready, running: S.running, lab: { ...S.lab }, game: { active: S.game.active, tavern: S.game.tavern, loc: S.game.loc, shown: S.game.shown, actors: S.game.actors }, worldCount: S.worldCount,
