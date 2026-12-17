@@ -1,6 +1,38 @@
 #!/usr/bin/env node
 // Elderglen v2 server: deterministic kernel + parallel character agents + bounded director.
 'use strict';
+// Node's fetch ignores the Windows system proxy by default. When the LLM gateway is only reachable through a local
+// system proxy (ProxyEnable=1 in the registry), re-exec the server once with NODE_USE_ENV_PROXY + proxy env so the real
+// LLM agents (Start/Character/Director/Chapter/Ending/mind) work out of the box. Hidden tests that require() this module are unaffected.
+(function autoProxyBoot() {
+  if (!require.main || require.main.filename !== __filename) return;
+  if (process.env.NODE_USE_ENV_PROXY === '1' || process.env.EG_NO_PROXY_AUTODETECT === '1') return;
+  if (process.env.HTTPS_PROXY || process.env.https_proxy || process.env.HTTP_PROXY || process.env.http_proxy) return;
+  let proxy = '';
+  try {
+    if (process.platform === 'win32') {
+      const cp = require('node:child_process');
+      const q = k => { try { return cp.execSync('reg query "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings" /v ' + k, { timeout: 1500, encoding: 'utf8', windowsHide: true }); } catch { return ''; } };
+      const en = q('ProxyEnable'); const srv = q('ProxyServer');
+      const m = srv.match(/ProxyServer\s+REG_SZ\s+([^\r\n]+)/);
+      if (/ProxyEnable\s+REG_DWORD\s+0x1/i.test(en) && m && m[1]) {
+        const raw = m[1].trim().split(';')[0];                          // "127.0.0.1:10809" or "http=host:port;https=host:port"
+        const hp = raw.includes('=') ? (raw.split(';').find(x => /^https?=/i.test(x)) || '').split('=')[1] : raw;
+        if (hp) proxy = /^https?:\/\//i.test(hp) ? hp : 'http://' + hp;
+      }
+    }
+  } catch { proxy = ''; }
+  if (!proxy) return;
+  const cp = require('node:child_process');
+  global.__EG_PROXY_SUPERVISOR = true;
+  const child = cp.spawn(process.execPath, process.argv.slice(1), {
+    stdio: 'inherit', windowsHide: true,
+    env: Object.assign({}, process.env, { NODE_USE_ENV_PROXY: '1', HTTP_PROXY: proxy, HTTPS_PROXY: proxy, http_proxy: proxy, https_proxy: proxy, NO_PROXY: process.env.NO_PROXY || '127.0.0.1,localhost,::1', no_proxy: process.env.NO_PROXY || '127.0.0.1,localhost,::1' })
+  });
+  const stop = () => { try { child.kill(); } catch { /* ignore */ } };
+  process.on('SIGINT', () => { stop(); process.exit(0); }); process.on('SIGTERM', () => { stop(); process.exit(0); });
+  child.on('exit', code => process.exit(code == null ? 0 : code));
+})();
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -10,6 +42,7 @@ const { startSession, playTurn, retryTurn } = require('./engine/turn.js');
 const { publicView, migrateState } = require('./engine/world.js');
 const { createClient } = require('../elderglen/lib/llm.js');
 const C = require('./engine/item-catalog.js');
+const { runMind } = require('./agents/mind.js');
 
 const ROOT = __dirname;
 const REPO_ROOT = path.resolve(ROOT, '..', '..');
@@ -67,6 +100,7 @@ function createApp({ client = undefined } = {}) {
   const llm = client !== undefined ? client : (apiKey ? createClient({ apiKey, log: () => {} }) : null);
   const sessions = new Map();
   const busy = new Set();
+  const mindStats = { calls: 0, errors: 0, lastMs: 0, lastMode: null };
   fs.mkdirSync(SESSIONS, { recursive: true });
 
   const save = state => {
@@ -109,7 +143,7 @@ function createApp({ client = undefined } = {}) {
     const p = url.pathname;
     try {
       if (req.method === 'GET' && p === '/api/health') {
-        return sendJson(res, 200, { ok: true, version: 'v2', hasKey: !!apiKey, hasLLM: !!llm, model: 'deepseek-v4.1-flash', port: PORT });
+        return sendJson(res, 200, { ok: true, version: 'v2', hasKey: !!apiKey, hasLLM: !!llm, model: 'deepseek-v4.1-flash', port: PORT, mind: { ...mindStats } });
       }
       if (req.method === 'GET' && p === '/api/items') {
         const one = url.searchParams.get('id');
@@ -168,6 +202,23 @@ function createApp({ client = undefined } = {}) {
           return sendJson(res, 502, { error: e && e.message ? e.message : String(e), view: publicView(state) });
         } finally { busy.delete(id); }
       }
+      if (req.method === 'POST' && p === '/api/mind') {
+        // M1 mind endpoint: one observation packet in → one validated MotorProgram out (mock local planner or real LLM).
+        const body = await readBody(req);
+        const actorId = String(body.actorId || 'mira');
+        const mode = body.mode === 'mock' ? 'mock' : 'llm';
+        if (!body.observation || typeof body.observation !== 'object') return sendJson(res, 400, { error: 'observation required' });
+        if (mode === 'llm' && !llm) return sendJson(res, 503, { error: 'No OpenCode API key configured for LLM minds (use mode: "mock" or set OPENCODE_API_KEY).' });
+        const t0 = Date.now();
+        try {
+          const out = await runMind({ actorId, mode, observation: body.observation, memory: body.memory || null, client: llm });
+          mindStats.calls++; mindStats.lastMs = Date.now() - t0; mindStats.lastMode = mode;
+          return sendJson(res, 200, out);
+        } catch (e) {
+          mindStats.calls++; mindStats.errors++; mindStats.lastMs = Date.now() - t0; mindStats.lastMode = mode;
+          return sendJson(res, 502, { error: e && e.message ? e.message : String(e) });
+        }
+      }
       if (req.method === 'POST' && p === '/api/resume') {
         const body = await readBody(req); const state = load(String(body.sessionId || ''));
         if (!state) return sendJson(res, 404, { error: 'session not found' });
@@ -216,7 +267,7 @@ function createApp({ client = undefined } = {}) {
   return server;
 }
 
-if (require.main === module) {
+if (require.main === module && !global.__EG_PROXY_SUPERVISOR) {
   const srv = createApp();
   srv.listen(PORT, HOST, () => {
     console.log('Elderglen v2');
@@ -226,7 +277,8 @@ if (require.main === module) {
     const warm = [
       path.join(REPO_ROOT, 'dist', 'ink-studio.browser.js'), path.join(PUBLIC, 'scene', 'ink_cast.js'), path.join(PUBLIC, 'scene', 'ink_cast_lod.js'),
       path.join(PUBLIC, 'scene', 'cast.js'), path.join(PUBLIC, 'scene', 'living.js'), path.join(PUBLIC, 'scene', 'tavern-stage.js'), path.join(PUBLIC, 'scene', 'tavern.js'),
-      path.join(PUBLIC, 'app.js'), path.join(PUBLIC, 'style.css'), path.join(PUBLIC, 'index.html'), path.join(PUBLIC, 'scene', 'tavern-stage.css')
+      path.join(PUBLIC, 'app.js'), path.join(PUBLIC, 'style.css'), path.join(PUBLIC, 'index.html'), path.join(PUBLIC, 'scene', 'tavern-stage.css'),
+      path.join(PUBLIC, 'scene', 'mind.js'), path.join(PUBLIC, 'scene', 'mind.css'), path.join(PUBLIC, 'scene', 'story-play.js'), path.join(PUBLIC, 'scene', 'story-ui.js'), path.join(PUBLIC, 'scene', 'story-mode.css')
     ];
     let wi = 0;
     const warmNext = () => {

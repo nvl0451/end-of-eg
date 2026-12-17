@@ -1,0 +1,232 @@
+# Elderglen v2 — deterministic referee · autonomous characters · bounded Director
+
+New agent architecture built from `docs/AGENT_ARCHITECTURE.md`. The legacy `examples/elderglen/` app
+remains untouched as a reference; v2 is a clean rebuild.
+
+## Run
+
+```sh
+cd examples/elderglen-v2
+node server.js                # http://127.0.0.1:8790/
+# or: PORT=8790 node server.js
+```
+
+The OpenCode API key is read from `OPENCODE_API_KEY`, `examples/elderglen-v2/.env.local`, or
+`examples/elderglen/.env.local` (as `OPENCODE_API_KEY=...`).
+
+Character agents and the Director have **no deterministic fallback** (no template narration, no
+`WAIT` substitution). Their failures are conservative but not destructive:
+
+- Successful character answers, their events and personal history are committed immediately.
+- If some character agents time out / error / return no valid typed command, the turn is saved as
+  `pending` (`partial: true`, `stage: "characters"`, `failedCharacters: [...]`). The UI keeps all
+  received replies/events and shows **Try again**. `POST /api/turn/retry` calls **only** the missing
+  agents with their saved observation packets, then continues the turn.
+- If the Director times out / errors / returns an empty `narration`, the turn is saved as `pending`
+  on stage `"director"`; all character results remain, and **Try again** calls only the Director.
+- While a turn is pending, a new `/api/turn` returns HTTP 409 (press Try again first). Replaying the
+  same `turnId` after completion returns the cached result.
+
+## Tests
+
+```sh
+cd examples/elderglen-v2
+node --test test/*.test.js       # 46 tests: engine, contracts, flow, parser, plans, features, items, HTTP API
+```
+
+## What is implemented
+
+| Layer | Files | Responsibility |
+|---|---|---|
+| Deterministic RNG / pre-rolls | `engine/rng.js` | Seed streams, `RollPacket` for all actors × skills generated before any LLM call, deterministic skill checks, visual modifiers |
+| World skeleton + creation tools | `engine/world.js` | Seed-fixed killer, victim, clue layout (`clueLayout`, max 2/location, all 6 locations), cap of **8 characters** (6 core + 2 extras), deterministic daily routines, personal goals, base relations, `applyStartCommands` (incl. `SET_ROUTINE`), `migrateState` for legacy saves, `publicView` |
+| Tool contract | `engine/registry.js` | 63 typed tools with required args, agent permissions, logical + visual effect descriptions (`WORK`, `ADAPT_PLAN`, `SET_ROUTINE`, `SET_NPC_PLAN` included) |
+| Rules | `engine/rules.js` | Affect deltas, strikes (10 max; enraged at 5), crimes/guard orders, clues, progress (murder solved only with killer punished), player's three goals, personal-goal progress & pride (`GOAL_ACHIEVED`), beliefs + deterministic search/pursuit, rare NPC clue finds |
+| NPC storylines / plans | `engine/plans.js` | 10×10×10 deterministic story pools per character/archetype (1000 combinations each, seeded pick); `SET_NPC_PLAN` lets Start Agent author custom plans; `ADAPT_PLAN` lets a Character Agent rewrite its active beat to fit the world/player; deterministic action matching, beat rewards, one full turn of rest between beats, `PLAN_BEAT` / `PLAN_COMPLETE` / `PLAN_ADAPTED` private events, blocked-target detection, spouse taboo |
+| Off-stage cast | `engine/world.js` | Every extra not on the 8-person screen roster still exists in `state.offscreen` (rebel bosses, guard captains, spies, hands...) — valid report recipients and plan targets, receive reports in their inbox; promoted/demoted on `SELECT_EXTRAS` |
+| Epic-event procedure | `engine/epics.js` | Prepared kernel procedure for future large arcs (draft ideas: castle serpent, forest spirits, drowned church under the lake — disabled): registry of definitions, deterministic trigger evaluation (`flagsAll/Any`, `plansCompleted`, `beatsDone`, `fromTurn`), staged progression (`EPIC_TRIGGER` / `EPIC_STAGE` / `EPIC_COMPLETE`), Director context and `view.epics`; content intentionally not implemented yet |
+| VisualState | `engine/visual.js` | Weather, fog/smoke/dust, lighting, props, camera, color grade; logical modifiers for stealth/observation |
+| Tool executor | `engine/commit.js` | Character & Director tools with deterministic conflict priority; duels; weather/atmosphere tools; `WORK` applies routine activity and profile-weighted goal progress |
+| Turn loop | `engine/turn.js` | Pre-roll → intent → player tools → beliefs/pursuit → day clock & routines → parallel character agents → commit successful → TurnReport → Director → chapter/ending; partial failures become `pendingTurn`; `retryTurn` finishes only missing agents/Director |
+| Intent parser | `agents/intent.js` | Rule-based freeform parser (+ optional tiny LLM fallback), destination-aware movement |
+| Character agents | `agents/character.js` | Persistent full personal history (no `memory_write`), observation packet with beliefs/search state/goal/routine/time, typed commands + affect deltas, parallel calls; no template fallback |
+| Start agent | `agents/start.js` | Creation tools only: skills (sum 5), mystery flavour, clue text, cast masks (incl. personal goal), extras, simple relation modifiers, optional LLM-authored routines (`SET_ROUTINE`, max 2 NPCs) and storylines (`SET_NPC_PLAN`, max 3 overrides), opening, atmosphere; ≤10 s hard budget, deterministic skeleton defaults still apply on timeout |
+| Director | `agents/director.js` | Global context, short `narration` + 0–2 typed Director tool calls; never writes NPC dialogue; no template narration — failure leaves the turn pending for a Director-only retry |
+| Chapter agent | `agents/chapter.js` | Chapter card + optional queued Director beat + atmosphere at boundaries |
+| Ending agent | `agents/ending.js` | Verdict/fates/epilogue/ending scene validated against kernel facts |
+| HTTP API + UI | `server.js`, `public/` | JSON API, idempotent `turnId`, `/api/turn/retry`, session persistence in `sessions/` (legacy sessions migrated on load), playable UI with CSS VisualState rendering, personal-goal/routine/proud display and a «Try again» button |
+| Partial-failure preservation | `engine/turn.js` | `pendingTurn` saves failed observations + stage; successful answers are never deleted |
+
+### Characters: goals, routines, pride
+
+- Every NPC starts with a **personal goal** (deterministic default per character, optionally refined
+  by the Start Agent via `SET_CAST_MASK.goal`). Core examples: Lord Harmon — power/standing;
+  Lady Harmon — power of her own; Elyra — vengeance/peace; Igan — win Mira's hand (`woo`); Bram —
+  protect the Ram and Mira (`protect_tavern`); Mira — buy her freedom (`wealth`). Extras get goals
+  from their agenda/archetype.
+- Goal progress is deterministic and profile-weighted: clue finds in a fitting search advance `investigate`;
+  `SEDUCE` Mira strongly advances Igan's `woo`; `HELP` advances `protect_tavern`; `REPORT`/`DETAIN`
+  and orders advance `favor`; `STEAL` advances `wealth`; `ATTACK`/`THREATEN` advance
+  `vengeance`/`standing`; `WORK` advances according to routine. Off-target deeds are heavily
+  discounted, and routine `WORK` alone can only reach 50/100 — finishing a goal requires deeds that
+  fit it. At 100 the character becomes `proud`, emits `GOAL_ACHIEVED`, and the next observation
+  tells them so.
+- **Daily routines** are deterministic (`morning/noon/dusk/night` → location + activity) and move
+  characters at each phase change unless they have a busy order (`search/arrest/follow/hunt/duel`),
+  are fighting, or are hidden. The Start Agent can override up to 2 NPC routines with `SET_ROUTINE`
+  or per-NPC `SET_CAST_MASK.routine`; unspecified phases keep defaults. Characters use `WORK` for
+  their trade/routine and `MOVE` to follow their goals.
+- The player has three fixed goals: **Solve the murder**, **Take the Gilded Ram**, **Take control of
+  the village**, driven only by deterministic progress flags.
+- **NPC clue rarity:** NPCs search for clues only if it fits their role/orders/goal (`investigate`,
+  guard, search/arrest duty), roll a `hard` observation check, find at most 1 clue per search, and
+  are limited by a personal 5-turn cooldown plus a global limit of one NPC clue find per 4 turns.
+
+### NPC personal storylines — 1000 seeded variations per character, adapted by the LLM in play
+
+Every core character and every extra archetype has a dedicated pool of **10 first-stage × 10
+second-stage × 10 third-stage** intentions → **1000 combinations** before any LLM touches them
+(`engine/plans.js`: 6 core pools + guards/spies/rebels/rebel_boss/hands/locals/spirits/seeker = 14
+pools, each exactly 10/10/10). A deterministic seed + character id picks one index per stage, so the
+same seed always yields the same storyline. The stages are ordered early (feel out / prepare) →
+middle (act / pressure) → late (resolve / claim). Start Agent may still replace up to 3 with custom
+LLM-authored plans via `SET_NPC_PLAN {npc, title, beats:[...]}` (2–4 beats, validated).
+
+- **A background intention, not an obsession.** The Character Agent sees title, active beat
+  (`intent`, `advanceOn`, `target`, `location`, `count/need`, `blocked`, `ready`), upcoming beats.
+  The prompt tells it to mostly live its life — work, routine, talk, react to the player — and to
+  act on the beat only when it naturally fits the scene; it must not rush across the village every
+  turn or steer every conversation to the plan. Beats also **rest**: after a beat completes, the
+  next one is `ready` only two turns later, and talk-to-the-player beats (`say` + target `player`)
+  need two moments by default. So plans progress at a natural pace through ordinary life.
+- **Adaptation is a typed tool.** When the world truly changes (target dead/arrested/gone, lost
+  opportunity, player interference, a real new opening), the agent calls `ADAPT_PLAN {intent,
+  advanceOn?, target?, location?, reason?}`. The kernel validates/sanitizes it, replaces the active
+  beat (count restarts, may be acted on the same turn), marks the plan `adapted`, emits a private
+  `PLAN_ADAPTED` event; remaining beats stay. Invalid parts are ignored; a completed plan cannot be
+  adapted.
+- **Only the kernel scores.** Matching executed deeds (`seduce`, `offer`, `help`, `threaten`,
+  `search`, `found_clue`, `work`, `move`, `report`, `detain`, `steal`, `attack`, `rumor`, `lie`, …)
+  advance the active beat; `SAY` counts toward a targeted beat only when that target shares the
+  scene. Director orders and player actions never advance an NPC's plan. Beat completion grants goal
+  progress (`PLAN_BEAT`), finishing adds a bonus and emits `PLAN_COMPLETE`; the character becomes
+  proud when the goal hits 100.
+- **Lord and Lady Harmon may interrogate each other — one direction per turn.** Both pools include
+  spouse-interrogation beats and `SET_NPC_PLAN`/`ADAPT_PLAN` may target the spouse. The kernel
+  enforces that only one of them can interrogate the other per turn (the second spouse-directed
+  SAY/INTERACT/THREATEN/OFFER/DETAIN/ACCUSE/ATTACK that turn is rejected with «the Harmon couple
+  already had their quarrel this turn»); non-interrogation actions and next-turn retaliation work
+  normally.
+- **Off-stage cast.** Characters not on the 8-person screen roster are still real (`state.offscreen`)
+  — e.g. the rebel Boss is normally off-stage, so «report to the Boss» works and the report lands in
+  his inbox. Only if the Boss is truly gone does the beat turn `blocked` and invite `ADAPT_PLAN`.
+  `ADAPT_PLAN` can also target off-stage contacts for `report`.
+- **Routine vs ambition:** the daily routine does not drag a character away from a place where the
+  ready active beat can be pursued (target co-located / beat location), so an LLM-chosen position
+  sticks; a resting beat does not pin.
+- Plan progress, `adapted`, `blocked` are visible in the debug UI / `publicView.characters[].plan`.
+
+### Inventory — 100 icon-sheet items + bonus fishing rod, 10 typed uses each (1010 uses)
+
+`public/item-icons.js` (and `item-catalog.png`) defines **100** items across weapon 18, armor 12,
+potion 14, scroll 12, tool 12, treasure 14, food 8, gear 8, quest 2. **There is no fishing rod in
+the icon catalogue**, so `engine/item-catalog.js` adds `it_fishing_rod` as a bonus (`extra: true`,
+category tool, 10 uses, keywords include `fishing rod` / `удочка`) — 101 items / 1010 uses total.
+Every item has exactly 10 bespoke uses in `engine/items-data/*.js` built with `U(use)` entries:
+name, description, optional `target: 'other'`, optional skill `check` with `fail` effect, optional
+`consume` override, and a declarative `effect` (hp, conditions, affect, strikes, player suspicion/
+heat/publicity/wanted, light/smoke/fog/dust/weather/prop/sound/focus/shake/colorGrade, hide/escape/
+moveActor, flags, journal, `hintClue`, tavern/village step, goal progress).
+
+- **Data vs runtime:** `engine/item-catalog.js` is pure data + name/use matching; `engine/items.js`
+  executes uses deterministically: target validation (must be present/alive for `other` uses),
+  pre-rolled skill check via the turn's `RollPacket`, effect application, consumption, `ITEM_USED`
+  event + visual cue, typed result. No LLM picks numbers or outcomes.
+- **Tools:** `USE_ITEM {itemId, use?: 'u1'..'u10', target?}` (unknown use/item rejected cleanly),
+  `TAKE_ITEM {itemId}` only for ground items in the actor's location (other locations and other
+  people's items are rejected; stealing from inventories goes through `STEAL`). The free-form
+  intent parser recognizes carried-item uses (`I drink the healing potion`, `I offer the potion to
+  Mira`) and ground pickups (`I take the loaf of bread`).
+- **World placement:** deterministic `seedItems` gives the player `it_weathered_notebook`, thematic
+  inventories to core characters and on-screen extras (Bram: tankard/iron key/debt contract; Lord:
+  signet ring/deed/sealed letter/chalice; Lady: pearls/sleeping draught/silver ring; Elyra:
+  antidote/poison/grimoire/herbs; Igan: hand axe/rope/gold coin; guards/spies/rebel/hands/locals/
+  spirits get archetype kits), and spreads every remaining item on the ground across the six
+  locations (≥5 per location). Old saves are migrated (legacy `it0` replaced by the notebook).
+- **Exposure:** `view.items` lists carried items with their 10 uses; `view.hereItems` lists ground
+  items in the player's location; `GET /api/items` returns the catalogue summary (`?id=it_...` for
+  one item with all uses). Character observations include `itemsCarried` with the use list so NPCs
+  can use their inventory via the same `USE_ITEM` tool.
+
+### Rumours are backstage
+
+Rumours exist in `state.rumors` and the Director's context (plus NPC private beliefs), but the
+player never sees the rumour machinery: `RUMOR` events and their visual cues are filtered out of
+turn events, public report, `visualCues` and `publicView` (no raw rumours or NPC `rumorsHeard`
+texts; only an anonymous `rumorsHeardCount`). Narration is instructed to convey tension, averted
+eyes, lowered voices and wariness instead of «a rumour spreads». Limits: one character-started
+rumour per turn; the Director may seed at most one rumour every 3 turns (`SPREAD_RUMOR` rejected
+with «rumours need time to simmer»).
+
+### Prepared for big epic events (content intentionally not implemented)
+
+`engine/epics.js` is the kernel procedure for future arcs such as the serpent under the castle, the
+spirits of the forest, or the drowned church rising from the lake. Three draft definitions exist
+with `enabled: false` / `status: 'draft'` and never trigger. Enabled definitions are evaluated by
+the kernel after the turn's consequences against declarative triggers (`fromTurn`, `flagsAll/Any`,
+`plansCompleted`, `beatsDone`), fire once, push `EPIC_TRIGGER` events and optional `visualCue`
+payloads for the animation layer, carry staged progression (`stageId/stageTitle/stageText/visualCue`,
+`advanceEpicStage` → `EPIC_STAGE` / `EPIC_COMPLETE`), and are exposed to the Director context and
+`view.epics`. `state.epics` is migrated for old saves. Story/visual content and stage effects are
+left for the epic pass.
+
+The public UI is intentionally a lightweight renderer of `VisualState` + dialogue + narration; the
+Ink Studio diorama renderer is meant to be connected in the graphics pass.
+
+## API
+
+- `POST /api/start {config}` → `{sessionId, view, start, bootMs}`
+- `POST /api/turn {sessionId, action, intents?, turnId?}` → complete turn response, or a partial
+  pending response `{partial: true, pending: true, retryable: true, stage, failedCharacters, error, dialogue, events, view, ...}`.
+  Same `turnId` replays the cached result without another LLM call.
+- `POST /api/turn/retry {sessionId}` → retries only failed characters and/or the Director; returns a
+  complete or still-partial response.
+- `POST /api/resume {sessionId}` → `{view, lastResponse}` (`view.pending` describes an unfinished turn)
+- `GET /api/items` → `{catalogCount: 100, extraCount: 1, totalItems: 101, totalUses: 1010, items: [...]}`; `GET /api/items?id=it_...` → one item with all 10 uses
+- `GET /api/sessions` · `GET /api/health`
+
+Config: `{ godEntity, persona, difficulty, maxChars (6..8), seed, language, bloodsport, castMode, budgetUSD }`.
+
+## Bounded latency
+
+- Pre-rolls <1 ms.
+- Intent parser: deterministic rules first; ambiguous free-form goes to a dedicated fast model
+  (`EG_INTENT_MODEL`, default `qwen3.8-flash`, budget 5 s; set `off`/`rules` to disable) and falls
+  back to rules if that call fails. Thinking/wondering never creates a rumour.
+- Characters run fully in parallel; per-call total budget 7 s by default. Failure leaves only that
+  agent pending for retry. Optional env `EG_CHAR_TIMEOUT_MS` for slow provider routes.
+- Director total budget 4.5 s by default; optional env `EG_DIRECTOR_TIMEOUT_MS`.
+- Start call budget 9 s → boot wall ≤10 s (max output 800 tokens so a full command pack is not truncated).
+- Chapter 3.5 s, Ending 7 s.
+- `lib/llm.js` timeout is a total call budget (including body read and retries) — a stalled gateway
+  can no longer multiply latency by retry count.
+- The env overrides below do not add fallbacks; they only change how long a call waits before it is
+  recorded as a retryable failure.
+
+## Known limits / next steps
+
+- Real provider latency observed on the current VPN was 5–20+ s per turn at times; with default tight
+  budgets a turn may end `pending` and need «Try again». For live playtests we used
+  `EG_CHAR_TIMEOUT_MS=25000`, `EG_DIRECTOR_TIMEOUT_MS=15000`.
+- Public UI uses a CSS representation of scenes/atmosphere; the pixel-art diorama renderer (Ink Studio
+  assets) is not wired into v2 yet.
+- Tool handlers cover the full catalog but some narrative tools (e.g. `OPEN_SCENE` /
+  `SCHEDULE_ARRIVAL`) are intentionally simple state machines and need gameplay depth in later passes.
+- Start/Chapter/Ending agents still have deterministic skeleton/finalization fallbacks (Character
+  Agents and Director do not). Start Agent can still time out or return cut-off JSON on slow routes
+  and then uses the deterministic skeleton defaults (characters, goals, routines and 10×10×10 pool
+  plans are still fully present).
+- Epic events are scaffolding only (draft definitions disabled, no story stages/effects or
+  animation content yet).
+- Old sessions saved before cast cap 8 keep their original roster for compatibility; new sessions
+  are capped at 8.

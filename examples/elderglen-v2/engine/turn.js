@@ -1,0 +1,388 @@
+// Turn orchestration: pre-roll -> intent -> player tools -> routines/beliefs/pursuit -> parallel character agents ->
+// deterministic commit -> TurnReport -> Director -> chapter/ending. Partial failures are preserved for retry.
+'use strict';
+const { buildRollPacket } = require('./rng.js');
+const { createSkeleton, appendEvent, normalizeLocation, publicView, visualText, str, actorsAlive, TIME_SLOTS } = require('./world.js');
+const { executeTool, executeDirectorTool, PRIORITY } = require('./commit.js');
+const R = require('./rules.js');
+const { parseIntent } = require('../agents/intent.js');
+const { buildCharacterContext, buildContextFromObservation, runCharacterBatch } = require('../agents/character.js');
+const { runDirector } = require('../agents/director.js');
+const { runStartAgent } = require('../agents/start.js');
+const { runChapterAgent } = require('../agents/chapter.js');
+const { runEndingAgent } = require('../agents/ending.js');
+const { patchVisual } = require('./visual.js');
+const P = require('./plans.js');
+const E = require('./epics.js');
+const ST = require('./story.js');
+
+function eventText(e) {
+  const p = e.payload || {};
+  switch (e.type) {
+    case 'SAY': return `${p.name || e.actor}: "${p.text || ''}"`;
+    case 'MOVE': return `${e.actor} moves to ${e.location}.`;
+    case 'ROUTINE': return `${e.actor} goes about the day's routine at ${e.location}: ${p.activity || 'daily work'}.`;
+    case 'SEARCH': return `${e.actor} searches ${p.target || 'the area'}${p.success ? '' : ' — nothing found'}${p.found && p.found.length ? ' — found ' + p.found.join(', ') : ''}.`;
+    case 'WORK': return `${e.actor} is busy at ${e.location}: ${p.activity || 'daily work'}${p.onRoutine === false ? ' (off routine)' : ''}.`;
+    case 'TAKE_ITEM': return `${e.actor} takes ${p.itemName || p.clueId || p.itemId || 'an item'}.`;
+    case 'ITEM_USED': return `${e.actor === 'player' ? 'You use' : e.actor + ' uses'} ${p.itemName || p.itemId} — ${p.useName}: ${p.outcome || p.desc || ''}${p.target ? ' → ' + p.target : ''}${p.consumed ? ' (used up)' : ''}.`;
+    case 'PLAN_BEAT': return `${e.actor} completes a storyline beat: "${p.intent}"${p.next ? ' — next: ' + p.next : ' — storyline complete'}.`;
+    case 'PLAN_COMPLETE': return `${e.actor} completes their personal storyline: ${p.title}.`;
+    case 'PLAN_ADAPTED': return `${e.actor} adapts their plan: "${p.intent}" (${(p.advanceOn || []).join('/')}${p.target ? ' → ' + p.target : ''})${p.reason ? ' — ' + p.reason : ''}.`;
+    case 'EPIC_TRIGGER': return `An epic event begins: ${p.title}${p.text ? ' — ' + p.text : ''}`;
+    case 'EPIC_STAGE': return `${p.title} — stage ${p.stage + 1}: ${p.stageTitle || p.stageId || ''}`;
+    case 'EPIC_COMPLETE': return `Epic event concludes: ${p.title}`;
+    case 'CLUE_FOUND': return `Clue found: ${p.fragment || p.clueId}`;
+    case 'ATTACK': return `${e.actor} attacks ${p.target || (e.targets || [])[0]}: ${p.hit ? 'hit for ' + p.damage : 'miss'}${p.dead ? ' — killed' : ''}.`;
+    case 'ARREST': return `${p.target || (e.targets || [])[0]} is arrested (${p.reason || 'by the law'}).`;
+    case 'MURDER_SOLVED': return `The case is solved — ${p.killer} has paid for the murder.`;
+    case 'RUMOR': return `Whispers move through the village: "${p.text || ''}"`;
+    case 'REPORT': return `${e.actor} sends word to ${p.to}${p.subject ? ': ' + p.subject : ''}.`;
+    case 'CRIME': return `Crime witnessed: ${p.crime || 'offence'}.`;
+    case 'GOAL_ACHIEVED': return `${e.actor} achieves a personal goal: ${p.goal || ''}`;
+    case 'DUEL_START': return `Deathmatch begins against ${p.opponent}.`;
+    case 'DUEL_ROUND': return `Duel round ${p.round}: ${p.text}`;
+    case 'DUEL_END': return `Duel ends: ${p.result || ''}.`;
+    case 'TRIGGERED_EVENT': return p.text || p.eventId || 'An event occurs.';
+    case 'WEATHER': return `Weather turns ${p.type}.`;
+    case 'LIGHT': return `Light shifts (${Math.round((p.ambient || 0) * 100)}%).`;
+    case 'SMOKE': return `Smoke fills the air (${Math.round((p.density || 0) * 100)}%).`;
+    case 'PROP': return `${p.prop} is ${p.state || p.mode || ''}.`;
+    case 'ORDER': return `${p.npc} receives a new order: ${p.order}.`;
+    case 'PATROL': return `Patrol dispatched to ${e.location}.`;
+    case 'CLOCK': return `Clock ${p.clock}: ${p.value}/${p.max}.`;
+    case 'CHAPTER': return `Chapter ${p.number}: ${p.title}`;
+    case 'ENDING': return `Ending: ${p.title} (${p.verdict})`;
+    case 'GATE_ATTEMPT': return p.opened ? `The way is open${p.gate ? ' (' + p.gate + ')' : ''}: ${p.text || p.method || ''}` : `The way stays shut${p.gate ? ' (' + p.gate + ')' : ''}: ${p.text || p.why || 'refused'}`;
+    case 'GATE_OPEN': return `Gate opened — ${p.label || p.gate} (${p.method}).`;
+    case 'HEAT': return `Heat ${p.delta > 0 ? 'rises' : 'falls'} to ${p.heat}.`;
+    case 'WITNESS_SPEAKS': return `${p.name || e.actor}: "${p.text || ''}"`;
+    case 'SOURCE_SPEAKS': return `${p.name || e.actor}: "${p.text || ''}"`;
+    case 'CLEARED': return `${p.name || e.actor} is cleared — the lead pointing at them was planted.`;
+    case 'CONFESSION': return `${p.name || e.actor} confesses: "${p.text || ''}"`;
+    case 'OMEN_READ': return `You read the omen at ${p.place}: "${p.fragment || ''}"`;
+    case 'STORY_VERDICT': return p.text || `Case verdict: ${p.verdict}`;
+    case 'STORY_SOCIAL': return `You ${p.act === 'socialize' ? 'spend time with' : p.act === 'favor' ? 'do a favour for' : p.act === 'pay' ? 'pay' : p.act === 'threaten' ? 'threaten' : p.act === 'present' ? 'show evidence to' : 'approach'} ${p.target ? (state.characters[p.target] ? state.characters[p.target].name : p.target) : 'them'}.${p.text ? ' ' + p.text : ''}`;
+    case 'ERRAND': return p.text || `You run an errand (${p.kind}).`;
+    default: return p.text || `${e.actor}: ${e.type}`;
+  }
+}
+
+function playerVisibleEvent(state, e) {
+  if (e.type === 'WAIT') return false;
+  // Rumours are the village's backstage undercurrent: the player should feel the tension, not read the rumour machinery.
+  if (e.type === 'RUMOR' || e.type === 'RUMOR_RIPPLE') return false;
+  if (e.type === 'LOOK' && e.actor !== 'player') return false;
+  if (e.actor === 'player' || e.actor === 'director' || e.actor === 'system') return true;
+  if (e.visibility && e.visibility.startsWith('private:') && !e.visibility.includes('player')) return false;
+  return e.location === state.player.location;
+}
+
+function presentTurn(state, turn) {
+  const allEvents = state.eventLog.filter(e => e.turn === turn);
+  const playerLoc = state.player.location;
+  return {
+    dialogue: allEvents.filter(e => e.type === 'SAY' && e.location === playerLoc).map(e => ({
+      id: e.actor, name: e.actor === 'player' ? 'You' : (e.payload.name || (state.characters[e.actor] && state.characters[e.actor].name) || e.actor),
+      text: e.payload.text, target: e.payload.target, volume: e.payload.volume
+    })),
+    events: allEvents.filter(e => playerVisibleEvent(state, e)).map(e => ({ id: e.id, type: e.type, actor: e.actor, targets: e.targets, location: e.location, text: eventText(e), payload: e.payload, visualCue: e.visualCue }))
+  };
+}
+
+async function startSession(config, { client = null, sessionId = null } = {}) {
+  const t0 = Date.now();
+  const state = createSkeleton(config);
+  state.meta.sessionId = sessionId || ('eg2-' + Math.random().toString(36).slice(2, 10));
+  state.bootExtraPool = state.bootExtraPool || [];
+  const startRes = await runStartAgent({ state, client });
+  state.bootMs = Date.now() - t0;
+  return { state, start: startRes, bootMs: state.bootMs, view: publicView(state) };
+}
+
+function applyQueuedBeats(state, turn) {
+  const out = { results: [], cues: [], events: [] };
+  const queue = state.queuedBeats || [];
+  const keep = [];
+  for (const item of queue) {
+    if ((item.forTurn || turn) > turn) { keep.push(item); continue; }
+    if (!item || !item.tool) continue;
+    const r = executeDirectorTool(state, item.tool, item.args || {});
+    out.results.push(r);
+    if (r.ok) { out.events.push(...r.events); out.cues.push(...(r.visualCues || [])); }
+  }
+  state.queuedBeats = keep;
+  return out;
+}
+
+function processTurnStart(state, turn) {
+  const cues = [], events = [];
+  // weather expiry
+  if (state.visual.weather.untilTurn !== null && state.visual.weather.untilTurn !== undefined && turn >= state.visual.weather.untilTurn) {
+    patchVisual(state, { weather: { type: 'clear', intensity: 0, duration: undefined } });
+    state.visual.weather.untilTurn = null;
+    cues.push({ type: 'WEATHER', weather: 'clear', intensity: 0 });
+  }
+  // deterministic day clock + personal routines
+  if (state.clocks && state.clocks.dawn) state.clocks.dawn.value = Math.min(state.clocks.dawn.max, state.clocks.dawn.value + 1);
+  const dawnValue = state.clocks && state.clocks.dawn ? state.clocks.dawn.value : 1;
+  const slot = TIME_SLOTS[Math.min(3, Math.floor(dawnValue / 3))] || 'morning';
+  state.visual.timeOfDay = slot;
+  for (const ch of actorsAlive(state)) {
+    if (ch.plan) P.refreshPlanForTurn(state, ch);
+    const entry = ch.routine && ch.routine[slot] ? ch.routine[slot] : null;
+    ch.currentActivity = entry ? entry.activity : 'about their business';
+    if (ch.hidden) continue;
+    const busyOrder = ch.orders && ['search', 'arrest', 'follow', 'hunt', 'duel'].includes(ch.orders.duty);
+    if (busyOrder || ch.mode === 'fighting' || (state.duel && state.duel.active && state.duel.opponent === ch.id)) continue;
+    if (ch.plan && P.isAtPlanOpportunity(state, ch)) continue; // where their storyline needs them — routine does not drag them away
+    if (entry && entry.location && entry.location !== ch.location) {
+      const from = ch.location; ch.location = entry.location;
+      const e = appendEvent(state, { type: 'ROUTINE', actor: ch.id, location: entry.location, payload: { from, to: entry.location, activity: entry.activity, slot }, visualCue: { type: 'NPC_ROUTINE', actor: ch.id, location: entry.location, activity: entry.activity } });
+      events.push(e.id); if (e.visualCue) cues.push(e.visualCue);
+    }
+  }
+  // scheduled arrivals (override routine)
+  const due = (state.scheduled || []).filter(s => s.dueTurn <= turn);
+  state.scheduled = (state.scheduled || []).filter(s => s.dueTurn > turn);
+  for (const s of due) {
+    const ch = state.characters[s.npc];
+    if (ch && ch.status === 'alive') {
+      const from = ch.location; ch.location = s.location; ch.hidden = false;
+      const e = appendEvent(state, { type: 'ARRIVE', actor: ch.id, location: s.location, payload: { from, to: s.location, reason: s.reason || '' }, visualCue: { type: 'NPC_ARRIVE', actor: ch.id, location: s.location } });
+      events.push(e.id); cues.push({ type: 'NPC_ARRIVE', actor: ch.id, location: s.location });
+    }
+  }
+  for (const id of state.roster) { const c = state.characters[id]; if (Array.isArray(c.conditions) && c.conditions.includes('defending')) c.conditions = c.conditions.filter(x => x !== 'defending'); }
+  if (Array.isArray(state.player.conditions)) state.player.conditions = state.player.conditions.filter(x => x !== 'defending');
+  return { cues, events };
+}
+
+function pendingEndingCheck(state, turn) {
+  if (state.pendingEnding) {
+    state.endingReason = { reason: state.pendingEnding.reason, text: state.pendingEnding.text, npc: state.pendingEnding.npc || null };
+    return true;
+  }
+  if (turn >= state.meta.maxTurns) {
+    state.endingReason = { reason: 'time', text: `${state.meta.maxTurns} turns have passed.` };
+    return true;
+  }
+  return false;
+}
+
+function buildReportFromPending(state, pending) {
+  const all = state.eventLog.filter(e => e.turn === pending.turn);
+  return {
+    turn: pending.turn, action: str(pending.action, 300), intentParser: pending.intentParser, intents: pending.intents,
+    playerResults: pending.playerResults, characterResults: pending.characterResults,
+    events: all.map(e => ({ id: e.id, type: e.type, actor: e.actor, targets: e.targets, location: e.location, text: eventText(e), payload: e.payload })),
+    dialogue: all.filter(e => e.type === 'SAY' && e.location === state.player.location).map(e => ({ id: e.actor, text: e.payload.text, name: e.payload.name, target: e.payload.target, volume: e.payload.volume })),
+    rolls: pending.rollPacket, progress: { ...state.progress }, flags: { ...state.flags }
+  };
+}
+
+function commitCharacterSuccesses(state, pending, successes, rollPacket) {
+  const charResults = [], cues = [];
+  const ro = state.roster;
+  const commandsToRun = [];
+  for (const s of successes) {
+    const ch = state.characters[s.id];
+    if (!ch || ch.status !== 'alive') continue;
+    s.commands.forEach((cmd, idx) => commandsToRun.push({ actor: s.id, cmd, idx, order: ro.indexOf(s.id), prio: PRIORITY[cmd.tool] || 70 }));
+  }
+  commandsToRun.sort((a, b) => a.prio - b.prio || a.order - b.order || a.idx - b.idx);
+  const ctxChars = { rollPacket, used: {} };
+  for (const item of commandsToRun) {
+    if (state.pendingEnding) break;
+    const r = executeTool(state, item.actor, item.cmd.tool, item.cmd.args, ctxChars);
+    charResults.push(r);
+    if (r.visualCues) cues.push(...r.visualCues);
+  }
+  for (const s of successes) {
+    const ch = state.characters[s.id]; if (!ch) continue;
+    if (Object.keys(s.affect_deltas || {}).length) R.addAffect(state, s.id, s.affect_deltas);
+    const hist = state.agentSessions[s.id] && state.agentSessions[s.id].history;
+    if (hist && hist.length && hist[hist.length - 1].turn === pending.turn) {
+      hist[hist.length - 1].results = charResults.filter(r => r.actor === s.id).map(r => ({ tool: r.tool, ok: r.ok, result: r.result, rejected: r.rejected || null }));
+      hist[hist.length - 1].affect_applied = s.affect_deltas;
+    }
+  }
+  R.updateProgress(state);
+  pending.characterResults.push(...charResults.map(r => ({ actor: r.actor, tool: r.tool, ok: r.ok, result: r.result, rejected: r.rejected || null })));
+  pending.cues.push(...cues);
+  return { charResults, cues };
+}
+
+function partialResponse(state, pending, stage, failedIds, error) {
+  pending.stage = stage; pending.error = error || pending.error || null;
+  state.meta.pendingTurn = pending;
+  const pres = presentTurn(state, pending.turn);
+  return {
+    ok: true, partial: true, pending: true, retryable: true, stage, failedCharacters: failedIds || [],
+    error: pending.error, turn: pending.turn, durationMs: Date.now() - pending.startedAt,
+    intent: { parser: pending.intentParser, intents: pending.intents },
+    narration: null, dialogue: pres.dialogue, events: pres.events, visualCues: [...pending.cues],
+    director: null, playerResults: pending.playerResults, characterResults: pending.characterResults,
+    chapter: null, ending: null, progress: { ...state.progress }, flags: { ...state.flags },
+    visual: state.visual, atmosphereText: visualText(state), view: publicView(state)
+  };
+}
+
+async function finalizeTurnWithDirector(state, pending, client) {
+  if (state.story) ST.afterTurn(state, pending.turn);
+  const report = buildReportFromPending(state, pending);
+  const willEnd = pendingEndingCheck(state, pending.turn);
+  pending.willEnd = willEnd;
+  if (willEnd) pending.endingReason = state.endingReason || { reason: 'other', text: 'The story ends.' };
+  state.meta.phase = willEnd ? 'ending' : 'playing';
+  const tDir = Date.now();
+  let dir;
+  try {
+    dir = await runDirector({ state, report, client });
+  } catch (e) {
+    pending.phase = 'director';
+    pending.timing = { ...(pending.timing || {}), directorMs: Date.now() - tDir };
+    state.meta.phase = willEnd ? 'ending' : 'playing';
+    return partialResponse(state, pending, 'director', [], str(e && e.message ? e.message : String(e), 500));
+  }
+  pending.timing = { ...(pending.timing || {}), directorMs: Date.now() - tDir };
+  state.recent.push({ turn: pending.turn, loc: state.player.location, narration: dir.narration });
+  if (state.recent.length > 30) state.recent.shift();
+  pending.cues.push(...(dir.cues || []));
+  pending.directorResult = { applied: dir.applied, rejected: dir.rejected, failed: false, error: null };
+
+  let ending = null, chapter = null, endingRes = null, chapterRes = null;
+  if (willEnd) {
+    const tEnd = Date.now();
+    state.meta.phase = 'ending';
+    endingRes = await runEndingAgent({ state, client });
+    pending.timing.endingMs = Date.now() - tEnd;
+    ending = endingRes.ending;
+    pending.cues.push(...(endingRes.visualCues || []));
+    state.meta.phase = 'over';
+  } else if (pending.turn % state.meta.turnsPerChapter === 0) {
+    const tChap = Date.now();
+    chapterRes = await runChapterAgent({ state, client });
+    pending.timing.chapterMs = Date.now() - tChap;
+    if (chapterRes) { chapter = chapterRes.chapter; pending.cues.push(...(chapterRes.visualCues || []), { type: 'CHAPTER_CARD', ...chapter }); }
+  }
+
+  // Epic events are evaluated by the kernel after all this turn's consequences are committed.
+  const epicFx = E.evaluateEpics(state, { turn: pending.turn });
+  for (const tr of epicFx.triggered) {
+    const ev = appendEvent(state, tr.event);
+    if (ev.visualCue) pending.cues.push(ev.visualCue);
+  }
+  const pres = presentTurn(state, pending.turn);
+  const timing = { turn: pending.turn, ...(pending.timing || {}), totalMs: Date.now() - pending.startedAt };
+  state.meta.lastTiming = timing;
+  const response = {
+    ok: true, partial: false, pending: false, retryable: false, turn: pending.turn, durationMs: timing.totalMs, timing,
+    intent: { parser: pending.intentParser, intents: pending.intents },
+    narration: dir.narration, dialogue: pres.dialogue, events: pres.events, visualCues: [...pending.cues],
+    director: pending.directorResult, playerResults: pending.playerResults, characterResults: pending.characterResults,
+    chapter, ending, progress: { ...state.progress }, flags: { ...state.flags },
+    visual: state.visual, atmosphereText: visualText(state), view: publicView(state),
+    report: { events: report.events.filter(e => playerVisibleEvent(state, e)), dialogue: report.dialogue, progress: report.progress, flags: report.flags }
+  };
+  state.meta.pendingTurn = null;
+  return response;
+}
+
+async function playTurn(state, { action = '', intents = null, client = null, turnId = null } = {}) {
+  if (state.meta.pendingTurn) throw new Error('The previous turn is awaiting retry. Use /api/turn/retry first.');
+  if (state.meta.phase !== 'playing') throw new Error('The story is over. Start a new session.');
+  if (state.meta.turn >= state.meta.maxTurns) throw new Error('The story is over.');
+  const started = Date.now();
+  state.meta.turn += 1;
+  state.meta.phase = 'playing';
+  const turn = state.meta.turn;
+  const timing = { turn };
+  // 0) pre-roll ALL dice before any LLM call
+  const rollPacket = buildRollPacket(state.meta.seed, turn, ['player', ...state.roster]);
+  state.rolls = rollPacket;
+  timing.rollsMs = Date.now() - started;
+  // 1) weather expiry, day clock, routines, arrivals, queued beats
+  const startFx = processTurnStart(state, turn);
+  if (state.story) ST.onTurnStart(state, state.visual.timeOfDay || 'dusk');
+  const queued = applyQueuedBeats(state, turn);
+  const preCues = [...startFx.cues, ...queued.cues];
+  // 2) player intent parsing
+  const tIntent = Date.now();
+  let parsed;
+  if (Array.isArray(intents) && intents.length) {
+    const list = intents.map(x => ({ tool: String(x.tool || x.op || '').toUpperCase(), args: x.args && typeof x.args === 'object' ? x.args : {} })).slice(0, 4);
+    parsed = { intents: list, parser: 'structured' };
+  } else parsed = await parseIntent(action, state, { client });
+  timing.intentMs = Date.now() - tIntent;
+  // 3) execute player actions immediately using pre-rolled dice
+  const tPlayer = Date.now();
+  const playerResults = [];
+  const ctxPlayer = { rollPacket, used: {} };
+  for (const item of parsed.intents) {
+    if (state.pendingEnding) break;
+    playerResults.push(executeTool(state, 'player', item.tool, item.args, ctxPlayer));
+  }
+  const playerOutcomes = playerResults.map(r => ({ tool: r.tool, ok: r.ok, result: r.result, rejected: r.rejected || null }));
+  timing.playerMs = Date.now() - tPlayer;
+  // 4) deterministic beliefs + search/pursuit
+  const beliefCues = R.updateBeliefsForTurn(state, turn);
+
+  const pending = {
+    turn, action: str(action, 300), intentParser: parsed.parser, intents: parsed.intents,
+    playerResults: playerResults.map(r => ({ tool: r.tool, ok: r.ok, result: r.result, rejected: r.rejected || null })),
+    rollPacket, cues: [...preCues, ...playerResults.flatMap(r => r.visualCues || []), ...(beliefCues || [])],
+    characterResults: [], failedCharacters: {}, stage: 'characters', error: null, startedAt: started,
+    willEnd: false, endingReason: null, phase: 'characters',
+    timing: { rollsMs: timing.rollsMs, intentMs: timing.intentMs, playerMs: timing.playerMs }
+  };
+
+  // 5) parallel character agents (successful outputs are preserved immediately; failures are retryable)
+  const tChars = Date.now();
+  const contexts = actorsAlive(state).map(ch => buildCharacterContext(state, ch, rollPacket, turn, playerOutcomes));
+  const batch = await runCharacterBatch({ state, client, contexts, turn });
+  pending.failedCharacters = Object.fromEntries(batch.failures.map(f => [f.id, { observation: f.observation, error: f.error }]));
+  commitCharacterSuccesses(state, pending, batch.successes, rollPacket);
+  pending.timing.charsMs = Date.now() - tChars;
+  pending.timing.commitMs = 0;
+  if (Object.keys(pending.failedCharacters).length) {
+    const failedIds = Object.keys(pending.failedCharacters);
+    const err = 'Character agent(s) failed: ' + failedIds.map(id => `${id}: ${pending.failedCharacters[id].error}`).join('; ');
+    return partialResponse(state, pending, 'characters', failedIds, str(err, 600));
+  }
+  pending.phase = 'director';
+  return finalizeTurnWithDirector(state, pending, client);
+}
+
+// Retry only the failed parts of the pending turn: failed character agents first, then Director if needed.
+// Successful character answers, committed events and histories are never deleted or re-run.
+async function retryTurn(state, { client = null } = {}) {
+  const pending = state.meta.pendingTurn;
+  if (!pending) throw new Error('No pending turn to retry.');
+  let failedIds = Object.keys(pending.failedCharacters || {});
+  if (failedIds.length) {
+    const t0 = Date.now();
+    const contexts = [];
+    for (const id of failedIds) {
+      const ch = state.characters[id];
+      if (!ch || ch.status !== 'alive') { delete pending.failedCharacters[id]; continue; }
+      const saved = pending.failedCharacters[id];
+      contexts.push(buildContextFromObservation(state, ch, saved.observation));
+    }
+    if (contexts.length) {
+      const batch = await runCharacterBatch({ state, client, contexts, turn: pending.turn });
+      pending.failedCharacters = Object.fromEntries(batch.failures.map(f => [f.id, { observation: f.observation, error: f.error }]));
+      commitCharacterSuccesses(state, pending, batch.successes, pending.rollPacket);
+    }
+    pending.timing.retryCharsMs = (pending.timing.retryCharsMs || 0) + (Date.now() - t0);
+    failedIds = Object.keys(pending.failedCharacters || {});
+    if (failedIds.length) {
+      const err = 'Character agent(s) failed: ' + failedIds.map(id => `${id}: ${pending.failedCharacters[id].error}`).join('; ');
+      return partialResponse(state, pending, 'characters', failedIds, str(err, 600));
+    }
+  }
+  pending.phase = 'director';
+  return finalizeTurnWithDirector(state, pending, client);
+}
+
+module.exports = { startSession, playTurn, retryTurn, eventText, processTurnStart, applyQueuedBeats, pendingEndingCheck };

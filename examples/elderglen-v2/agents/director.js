@@ -1,0 +1,88 @@
+// Director / DM: global context + narration + 0-2 typed engine commands (never NPC dialogue or rules).
+'use strict';
+const { catalogFor, validateToolCall } = require('../engine/registry.js');
+const { executeDirectorTool } = require('../engine/commit.js');
+const { str, visualText } = require('../engine/world.js');
+const E = require('../engine/epics.js');
+
+const DIRECTOR_TIMEOUT_MS = Math.max(1000, Number(process.env.EG_DIRECTOR_TIMEOUT_MS) || 4500);
+const SYSTEM_DIRECTOR = (state) => {
+  const menu = catalogFor('director').map(t => t.name + (t.required.length ? '(' + t.required.join(',') + ')' : '')).join(' ');
+  return `You are the DIRECTOR / DUNGEON MASTER of ELDERGLEN, a deterministic multi-agent RPG. You have a GLOBAL view: the whole world, the hidden truth, all characters, their states, beliefs, orders, clocks and this turn's resolved TurnReport. Characters are autonomous agents with their own voices; the engine already resolved every check and consequence.
+YOUR ONLY OUTPUT:
+1) narration — 2–4 vivid sentences in ${state.config.language || 'English'} describing the scene, consequences and atmosphere of this turn. Never write or quote NPC dialogue (the SAY commands are shown separately and verbatim); never invent facts, characters, clues or outcomes that contradict TurnReport; never mention JSON, tools, prompts or AI.
+2) commands — 0–2 typed DIRECTOR tool calls to steer pacing/plot/atmosphere. Allowed tools (required args): ${menu}.
+RULES: You do NOT decide stats, damage, discoveries, statuses, progress, trust deltas, or dialogue; the deterministic kernel already did. Use commands to add pressure, advance clocks, assign orders/search, dispatch patrols, trigger whitelisted events, spread rumours (rarely — the engine limits this to once every 3 turns), stage scenes, schedule arrivals, or set weather/fog/smoke/lighting/camera/sound. Never exceed 2 commands. If nothing is needed, return []. Vary your commands across turns and keep continuity with recentNarrations — do not repeat the same tool robotically every turn.
+RUMOURS ARE BACKSTAGE: rumours in the context (rumors, hidden beliefs, SPREAD_RUMOR) are the village's undercurrent. In narration NEVER report "a rumour is spreading", never quote gossip as a bulletin, and never expose the rumour machinery. Let the tension surface indirectly: averted eyes, lowered voices, a table going quiet, sudden wariness, a hard look from a guard — make the player FEEL the paranoia, not read its mechanics.
+Return ONLY JSON: {"narration":"...","commands":[{"tool":"TOOL_NAME","args":{}}]}`;
+};
+
+function buildDirectorContext(state, report) {
+  const chars = state.roster.map(id => {
+    const c = state.characters[id];
+    return {
+      id: c.id, name: c.name, role: c.role, faction: c.faction, level: c.level,
+      location: c.location, status: c.status, mode: c.mode, strikes: c.strikes, hp: c.hp,
+      affect: { trust: c.affect.trust, anger: c.affect.anger, fear: c.affect.fear, suspicion: c.affect.suspicion, desire: c.affect.desire },
+      orders: c.orders.duty === 'none' ? null : { duty: c.orders.duty, target: c.orders.target, reason: c.orders.reason },
+      search: { lastKnown: c.beliefs.playerLastKnown ? c.beliefs.playerLastKnown.location : null, searched: c.searchState.searched || [], next: c.searchState.next || null },
+      knowsClues: c.beliefs.cluesKnown || [],
+      rumors: (c.beliefs.rumorsHeard || []).slice(-1).map(r => r.text)
+    };
+  });
+  const compactReport = {
+    turn: report.turn, intents: report.intents,
+    playerResults: (report.playerResults || []).map(r => ({ tool: r.tool, ok: r.ok, result: r.result, rejected: r.rejected })),
+    characterResults: (report.characterResults || []).filter(r => r.tool !== 'WAIT' && r.tool !== 'LOOK').map(r => ({ actor: r.actor, tool: r.tool, ok: r.ok, result: r.result, rejected: r.rejected })),
+    events: (report.events || []).filter(e => !['WAIT', 'LOOK'].includes(e.type)).map(e => ({ type: e.type, actor: e.actor, targets: e.targets, location: e.location, text: e.text })),
+    dialogue: report.dialogue, progress: report.progress, flags: report.flags
+  };
+  return {
+    turn: state.meta.turn, phase: state.meta.phase, chapter: state.meta.chapter, language: state.config.language,
+    player: { identity: state.player.identity, location: state.player.location, hp: state.player.hp, suspicion: state.player.suspicion, heat: state.player.heat, publicity: state.player.publicity, inventory: state.player.inventory, hidden: state.player.hidden, wantedLevel: state.player.wantedLevel },
+    truth: { killer_id: state.truth.killer_id, killerName: state.characters[state.truth.killer_id].name, motive: state.truth.motive, method: state.truth.method, frame: state.truth.frame, victimAlias: state.truth.mask.alias, found_at: state.truth.mask.found_at },
+    clues: state.clues.map(c => ({ id: c.id, category: c.category, location: c.location, holder: c.holder, found: c.found, definitive: c.definitive })),
+    characters: chars,
+    relations: Object.entries(state.relations).filter(([, v]) => v.tags.length || Math.abs(v.trust) > 0.1 || v.fear > 0.1 || v.loyalty > 0.1).slice(0, 18).map(([k, v]) => ({ pair: k, trust: v.trust, fear: v.fear, loyalty: v.loyalty, tags: v.tags })),
+    progress: state.progress, flags: state.flags, clocks: state.clocks, threads: state.threads,
+    legal: { warrants: state.legal.warrants.slice(-3), crimes: state.legal.crimes.slice(-4) },
+    scenes: state.scenes.filter(s => s.open), scheduled: state.scheduled, rumors: Object.values(state.rumors).slice(-4),
+    visual: { sceneId: state.visual.sceneId, timeOfDay: state.visual.timeOfDay, weather: state.visual.weather, atmosphere: state.visual.atmosphere, lighting: state.visual.lighting.ambient, colorGrade: state.visual.colorGrade },
+    atmosphereText: visualText(state),
+    recentNarrations: (state.recent || []).slice(-3).map(r => ({ turn: r.turn, location: r.loc, narration: r.narration })),
+    epics: E.epicContext(state),
+    report: compactReport
+  };
+}
+
+async function runDirector({ state, report, client }) {
+  if (!client) throw new Error('Director requires an LLM client (no deterministic fallback).');
+  const context = buildDirectorContext(state, report);
+  let narration = '', rawCommands = [];
+  let res;
+  try {
+    res = await client.call({ kind: 'director', agent: 'director', system: SYSTEM_DIRECTOR(state), user: JSON.stringify(context), maxTokens: 300, temperature: 0.6, timeoutMs: DIRECTOR_TIMEOUT_MS, maxRetries: 0, sessionKey: state.meta.sessionId + ':director', reasoningEffort: 'none' });
+  } catch (e) { throw new Error('Director call failed (no fallback): ' + str(e && e.message ? e.message : String(e), 300)); }
+  const raw = res && res.json && typeof res.json === 'object' ? res.json : null;
+  if (!raw) throw new Error('Director call failed (no fallback): empty response');
+  narration = str(raw.narration, 900);
+  if (!narration) throw new Error('Director call failed (no fallback): narration is empty');
+  rawCommands = Array.isArray(raw.commands) ? raw.commands.slice(0, 2) : [];
+  const applied = [], rejected = [], results = [], cues = [];
+  let count = 0;
+  for (const cmd of rawCommands) {
+    if (count >= 2) { rejected.push({ tool: cmd && (cmd.tool || cmd.op), reason: 'director may issue at most 2 commands per turn' }); continue; }
+    const v = validateToolCall(cmd, 'director');
+    if (!v.ok) { rejected.push({ tool: cmd && (cmd.tool || cmd.op), reason: v.reason }); continue; }
+    const r = executeDirectorTool(state, v.name, v.args);
+    results.push(r);
+    if (r.ok) {
+      applied.push({ tool: v.name, args: v.args, events: r.events, result: r.result });
+      cues.push(...(r.visualCues || []));
+      count++;
+    } else rejected.push({ tool: v.name, reason: r.rejected || 'rejected by engine' });
+  }
+  return { narration, commands: rawCommands, applied, rejected, results, cues, failed: false, error: null };
+}
+
+module.exports = { runDirector, buildDirectorContext, SYSTEM_DIRECTOR };

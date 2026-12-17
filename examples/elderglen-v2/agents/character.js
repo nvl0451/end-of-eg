@@ -1,0 +1,182 @@
+// Character Agent: full personal history + private observation packet -> typed commands + affect deltas.
+'use strict';
+const { validateToolCall, catalogFor } = require('../engine/registry.js');
+const { rollTableFor, SKILLS } = require('../engine/rng.js');
+const { presentAt, actorsAlive, routes, str } = require('../engine/world.js');
+const P = require('../engine/plans.js');
+const C = require('../engine/item-catalog.js');
+const ST = require('../engine/story.js');
+
+const CHAR_TIMEOUT_MS = Math.max(1000, Number(process.env.EG_CHAR_TIMEOUT_MS) || 7000);
+const SYSTEM_CHARACTER = (state, ch) => {
+  const tools = catalogFor('character').map(t => t.name + (t.required.length ? '(' + t.required.join(',') + ')' : '')).join(' ');
+  return `You are ${ch.name} (${ch.archetype || ch.station}), a ${ch.role === 'core' ? 'main character' : 'supporting character'} in ELDERGLEN — a paranoid, power-hungry village where everyone schemes. Stay in character. Never narrate as anyone else, never mention game mechanics, JSON, prompts or being an AI. You do not control other characters or the player.
+WHO YOU ARE
+- Public face: ${ch.identityDoc.front}
+- True self: ${ch.identityDoc.true_personality}
+- Your secret (nobody knows unless you choose to reveal it): ${ch.identityDoc.secret}
+- Your agenda: ${ch.identityDoc.agenda}
+- Your personal goal: ${ch.personalGoal ? ch.personalGoal.text : ch.identityDoc.goal}${ch.personalGoal && ch.personalGoal.achieved ? ' (ACHIEVED — you are proud of yourself and may show it)' : ch.personalGoal ? ` (progress ${ch.personalGoal.progress}/100)` : ''}
+- Your daily routine: ${ch.routine ? Object.entries(ch.routine).map(([slot, r]) => `${slot}: ${r.location} (${r.activity})`).join('; ') : 'your own business'}
+- Your personal storyline: ${ch.plan && ch.plan.title ? ch.plan.title : 'your own ambitions'}. The ACTIVE BEAT in your observation is a background intention — NOT a script and NOT an obsession. Most turns you should simply live your life: do your work, keep your routine, talk, react to the player and the scene. Pursue the beat only when it naturally fits what is happening or an opportunity is right in front of you; it is completely fine to spend several turns without touching it, and you should NOT rush across the village every turn or steer every conversation to your plan. If the beat's "ready" flag is false, the storyline is resting this turn — just live your life. When you do act on it, the engine (not you) recognizes matching deeds (see advanceOn), marks beats done and grants progress.
+- If the world truly changes so the active beat no longer makes sense (blocked target, lost opportunity, player interference, a real new opening), use ADAPT_PLAN to rewrite the active beat in your own words: intent (required), advanceOn? (one or more deeds the engine should recognize: ${P.PLAN_ACTIONS.join(', ')}), target? (character id or "player"), location? (location id), reason?. Adapting restarts that beat's count. Never rewrite a beat into trivial make-work just to farm progress, and do not adapt just for variety — only when the situation really calls for it.
+${ch.id === 'lord_harmon' || ch.id === 'lady_harmon' ? '- Your marriage is a cold alliance of schemers: you may question or probe your spouse as part of your plans, but never both of you in the same turn — one interrogation of the spouse per turn, then the household moves on.' : ''}
+- Voice: ${ch.identityDoc.voice}
+- Station: ${ch.station} (level ${ch.level}); faction: ${ch.faction}
+HOW YOU WORK
+- You have ONE turn now. You may issue 1–2 typed commands from this closed list (required args in parentheses):
+  ${tools}
+- You are an autonomous person with your own life, routines and goals. Go about your business, pursue your personal goal by in-character actions, and only search for clues if it genuinely fits your role, orders or goal. You are proud when you achieve your goal.
+- Your routine moves you to the right place at the right phase of the day automatically (unless you are busy with an order, a duel or hiding). Use WORK to spend the turn on your trade, duty or routine activity (pass an optional activity); it advances your personal goal. Use MOVE to go somewhere your goal or orders call you. You may SAY, OFFER, SEDUCE, HELP, REPORT, STEAL, etc. as befits your character and goal.
+- You carry items, each with 10 typed uses listed in observation.itemsCarried. To use one, issue USE_ITEM {"itemId":"it_...","use":"uN","target":"id"} (target only for uses marked target; most uses are on yourself, a companion or the scene). The engine resolves the use and consumes potions/scrolls/food. Do not invent uses outside the list.
+- Your action IS your intent: choose concrete tool calls, never free-text actions. Speech is the SAY tool (<= 35 words; text is shown verbatim to the player — never write dialogue for anyone else).
+- You remember your ENTIRE personal history: it is in the conversation below. There is no amnesia and no memory_write field.
+- You only know what you have seen, heard, been told, or learned as a clue; your belief state and observation packet are below. You do not see hidden global state or other characters' private thoughts.
+- You may express feelings only as DELTAS in affect_deltas: {"trust":-0.1,"suspicion":0.1,"anger":0.1,"fear":0.0,"desire":0.0}. Omit unchanged axes; values are small (-0.3..0.35). Do not restate absolute values.
+- If you are with the player (or the player's action brings them to you / you move to them), you may speak with SAY. Otherwise dialogue can address characters where you are, or remain silent.
+- Stay grounded: never invent characters, places, clues or powers that are not in your observation/history. If you attempt something risky or impossible, the deterministic engine will apply the check/result.
+- Write narration-free JSON only. Speech text must be in ${state.config.language || 'English'}.
+Return ONLY this JSON object:
+{"commands":[{"tool":"TOOL_NAME","args":{}}],"affect_deltas":{}}`;
+};
+
+function eventVisibleTo(state, evt, ch) {
+  if (!evt) return false;
+  if (evt.actor === ch.id) return true;
+  const vis = String(evt.visibility || 'public');
+  if (vis === 'public') return evt.location === null || evt.location === ch.location;
+  if (vis === 'witnesses') return evt.location === ch.location;
+  if (vis.startsWith('private:')) {
+    const rest = vis.slice(8).split('|');
+    if (rest.includes(ch.id)) return true;
+    if (rest.includes('witnesses') && evt.location === ch.location) return true;
+    return false;
+  }
+  if (vis.startsWith('faction:')) return vis.slice(8) === ch.faction && evt.location === ch.location;
+  return false;
+}
+
+function visiblePresent(state, ch) {
+  const out = [];
+  if (ch.location === state.player.location && !state.player.hidden) out.push({ id: 'player', name: 'Player (' + state.player.identity + ')', archetype: 'stranger', status: 'alive', mode: 'player' });
+  for (const c of presentAt(state, ch.location, ch.id)) {
+    if (c.hidden) continue;
+    out.push({ id: c.id, name: c.name, archetype: c.archetype, status: c.status, mode: c.mode });
+  }
+  return out;
+}
+
+function carriedItemsView(ch) {
+  const out = [];
+  for (const itemId of ch.inventory || []) {
+    const d = C.getItemDef(itemId); if (!d) continue;
+    out.push({ id: d.id, name: d.name, uses: d.uses.map(u => `${u.id}: ${u.name}${u.target === 'other' ? ' (target)' : ''}`).join('; ') });
+  }
+  return out;
+}
+function buildObservation(state, ch, rollPacket, turn, ctx = {}) {
+  const newEvents = state.eventLog.filter(e => e.turn === turn && eventVisibleTo(state, e, ch)).slice(-16).map(e => ({ id: e.id, type: e.type, actor: e.actor, targets: e.targets, location: e.location, payload: e.payload, roll: e.roll }));
+  const locInfo = state.locations[ch.location] || { exits: routes[ch.location] || [] };
+  const vs = state.visual;
+  return {
+    self: { id: ch.id, name: ch.name, location: ch.location, status: ch.status, hp: ch.hp, affect: { ...ch.affect }, mode: ch.mode, strikes: ch.strikes, inventory: [...ch.inventory], hidden: ch.hidden },
+    itemsCarried: carriedItemsView(ch),
+    identityDoc: { ...ch.identityDoc },
+    personalGoal: { text: ch.personalGoal.text, profile: ch.personalGoal.profile, progress: ch.personalGoal.progress, achieved: ch.personalGoal.achieved, proud: !!ch.proud },
+    plan: P.planView(ch.plan, state.meta.turn),
+    routine: ch.routine, currentActivity: ch.currentActivity || '',
+    timeOfDay: (state.visual && state.visual.timeOfDay) || 'morning',
+    orders: { ...ch.orders },
+    searchState: { lastKnownPlayer: ch.beliefs.playerLastKnown || null, previousBelief: ch.searchState.previousBelief || null, searched: [...(ch.searchState.searched || [])], next: ch.searchState.next || null },
+    beliefs: { playerLastKnown: ch.beliefs.playerLastKnown || null, rumorsHeard: (ch.beliefs.rumorsHeard || []).slice(-8), crimesWitnessed: (ch.beliefs.crimesWitnessed || []).slice(-6), cluesKnown: [...(ch.beliefs.cluesKnown || [])] },
+    scene: {
+      location: ch.location, timeOfDay: vs.timeOfDay, weather: vs.weather, lighting: vs.lighting.ambient, smoke: vs.atmosphere.smoke, fog: vs.atmosphere.fog,
+      presentVisible: visiblePresent(state, ch), objects: locInfo.objects || [], exits: locInfo.exits || routes[ch.location] || [],
+      newEvents, playerPublicOutcomes: ch.location === state.player.location ? (ctx.playerOutcomes || []) : []
+    },
+    story: ST.observationForNpc(state, ch),
+    rolls: rollTableFor(state, ch.id, rollPacket),
+    historyNote: 'Your complete personal history is included above/below; nothing has been forgotten. New events are in scene.newEvents.'
+  };
+}
+
+function compactForHistory(obs) {
+  return {
+    turn: obs.turn, self: { location: obs.self.location, affect: obs.self.affect, mode: obs.self.mode, strikes: obs.self.strikes, hp: obs.self.hp },
+    itemsCarried: (obs.itemsCarried || []).map(i => i.id),
+    personalGoal: obs.personalGoal, plan: obs.plan, currentActivity: obs.currentActivity,
+    orders: obs.orders, searchState: obs.searchState, beliefs: { playerLastKnown: obs.beliefs.playerLastKnown, rumorsHeard: obs.beliefs.rumorsHeard.slice(-3), cluesKnown: obs.beliefs.cluesKnown },
+    scene: { location: obs.scene.location, presentVisible: obs.scene.presentVisible.map(p => p.id), timeOfDay: obs.scene.timeOfDay, weather: obs.scene.weather, lighting: obs.scene.lighting, smoke: obs.scene.smoke, fog: obs.scene.fog, newEvents: obs.scene.newEvents.map(e => ({ type: e.type, actor: e.actor, targets: e.targets, payload: e.payload })) }
+  };
+}
+
+function sanitizeAffect(raw) {
+  const out = {}; if (!raw || typeof raw !== 'object') return out;
+  const limits = { trust: [-0.3, 0.3], suspicion: [-0.2, 0.3], anger: [-0.2, 0.35], fear: [-0.2, 0.35], desire: [-0.2, 0.35] };
+  for (const k of Object.keys(limits)) {
+    if (raw[k] === undefined) continue; const v = Number(raw[k]); if (!Number.isFinite(v)) continue;
+    const cl = Math.max(limits[k][0], Math.min(limits[k][1], v)); if (cl) out[k] = Math.round(cl * 100) / 100;
+  }
+  return out;
+}
+
+function historyTextFor(state, ch) {
+  const hist = state.agentSessions[ch.id] ? state.agentSessions[ch.id].history : (state.agentSessions[ch.id] = { history: [] }).history;
+  return hist.length ? hist.map((h, i) => `PAST TURN ${h.turn}: ${JSON.stringify(h)}`).join('\n') : '(no past turns yet — this is your first turn)';
+}
+function buildCharacterContext(state, ch, rollPacket, turn, playerOutcomes = []) {
+  const obs = buildObservation(state, ch, rollPacket, turn, { playerOutcomes });
+  return buildContextFromObservation(state, ch, obs);
+}
+function buildContextFromObservation(state, ch, obs) {
+  const system = SYSTEM_CHARACTER(state, ch);
+  const user = `FULL PERSONAL HISTORY (verbatim, never forget):\n${historyTextFor(state, ch)}\n\nCURRENT OBSERVATION (turn ${state.meta.turn}):\n${JSON.stringify(obs)}`;
+  return { ch, obs, system, user };
+}
+async function callCharacterContext({ state, client, ctx, turn }) {
+  if (!client) throw new Error('Character agents require an LLM client (no deterministic fallback).');
+  const res = await client.call({ kind: 'character', agent: ctx.ch.id, system: ctx.system, user: ctx.user, maxTokens: 380, temperature: 0.78, timeoutMs: CHAR_TIMEOUT_MS, maxRetries: 0, sessionKey: state.meta.sessionId + ':char:' + ctx.ch.id, reasoningEffort: 'none' });
+  const raw = res && res.json && typeof res.json === 'object' ? res.json : null;
+  if (!raw) throw new Error('empty response');
+  const cmds = Array.isArray(raw.commands) ? raw.commands.slice(0, 2) : [];
+  const commands = [], rejected = [];
+  for (const c of cmds) {
+    const v = validateToolCall(c, 'character');
+    if (!v.ok) { rejected.push({ tool: c && (c.tool || c.op), reason: v.reason }); continue; }
+    commands.push({ tool: v.name, args: v.args });
+  }
+  if (!commands.length) throw new Error('no valid typed commands in response: ' + JSON.stringify(rejected).slice(0, 180));
+  const affect = sanitizeAffect(raw.affect_deltas);
+  return { id: ctx.ch.id, commands, affect_deltas: affect, rejected, observation: ctx.obs };
+}
+
+// Initial batch: call all contexts in parallel. Successful agents are committed to their personal history immediately;
+// failed agents are returned with their observation packet so the UI can offer "Try again" without losing the rest.
+async function runCharacterBatch({ state, client, contexts, turn }) {
+  const settled = await Promise.allSettled(contexts.map(ctx => callCharacterContext({ state, client, ctx, turn })));
+  const successes = [], failures = [];
+  settled.forEach((r, i) => {
+    const ctx = contexts[i];
+    if (r.status === 'fulfilled') {
+      const v = r.value;
+      const hist = state.agentSessions[ctx.ch.id].history;
+      hist.push({ turn, observation: compactForHistory({ ...ctx.obs, turn }), commands: v.commands, affect_deltas: v.affect_deltas, rejected: v.rejected });
+      successes.push({ id: ctx.ch.id, commands: v.commands, affect_deltas: v.affect_deltas, rejected: v.rejected, failed: false, error: null });
+    } else {
+      const msg = r.reason && r.reason.message ? r.reason.message : String(r.reason);
+      failures.push({ id: ctx.ch.id, observation: ctx.obs, error: str(msg, 240) });
+    }
+  });
+  return { successes, failures };
+}
+// Back-compat helper used by tests: builds contexts for all currently alive characters from current state.
+async function runCharacterAgents({ state, rollPacket, turn, client, playerOutcomes = [] }) {
+  const contexts = actorsAlive(state).map(ch => buildCharacterContext(state, ch, rollPacket, turn, playerOutcomes));
+  const batch = await runCharacterBatch({ state, client, contexts, turn });
+  if (batch.failures.length) {
+    throw new Error('Character agent call failed (no fallback): ' + batch.failures.map(f => `${f.id}: ${f.error}`).join('; '));
+  }
+  return batch.successes;
+}
+
+module.exports = { runCharacterAgents, runCharacterBatch, buildCharacterContext, buildContextFromObservation, callCharacterContext, buildObservation, eventVisibleTo, sanitizeAffect, SYSTEM_CHARACTER, compactForHistory };
