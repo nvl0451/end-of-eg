@@ -863,3 +863,159 @@ flags glitched. Kept the 80s dark-fantasy pixel aesthetic and 60 fps target; pho
   uploads, specialised resolve). First Lab open still bakes + compiles shaders (~15-20 s on a fresh profile);
   the unfolding poster overlay stays compositor-only while main thread is blocked, then the live canvas
   reveals. Subsequent opens are instant.
+
+## 5. Handoff (state after `fa36fea`) — next feature: living character simulation (pre-LLM autonomous agents)
+
+**Do not start coding this feature before agreeing the design with the user.** The user explicitly wants a design
+conversation first ("надо со мной пообщаться перед тем, как кодить"). Everything below is investigation notes and
+options for that discussion.
+
+### Current repo / runtime state
+- HEAD: `fa36fea` (desktop render quality) on `main`; working tree clean for our files
+  (`public/scene/*`, `public/index.html`, `server.js`, `tools/*`, this skill doc). Other agent's uncommitted work
+  (`examples/elderglen/*`, `examples/elderglen-v2/{agents,engine,sessions,test,package.json,README.md}`,
+  `docs/AGENT_ARCHITECTURE.md`, `notes/PLAYTEST*.md`) is untracked/foreign — read only, never edit or commit it.
+- Server: `node server.js` (PID 14268 at handoff), `0.0.0.0:8790`, LAN `http://192.168.50.185:8790/`. Windows
+  Firewall: node.exe inbound Block rules for the Private profile were disabled; "Elderglen v2 dev server (TCP 8790)"
+  allow rule is enabled. Restart with `HOST=0.0.0.0` if needed.
+- Verification at handoff: `node --test test/*.test.js` 46/46 (run in `examples/elderglen-v2`), `mobile_interact.mjs`
+  23/23 (390×844, no console errors). Desktop 1280×720 native art: 480/480 frames 60 fps / 0 long frames in a solo
+  8 s `probe_deskperf.mjs` run (never run two headless GPU browsers concurrently when measuring pacing).
+- Sound effects: in-game SFX are enabled as designed (`public/sfx.js`, `app.js`). Dev/test browser harnesses in
+  `C:\Users\А\AppData\Local\Temp\opencode\*.mjs` all launch Chrome with `--mute-audio` — keep doing that (the user
+  does not want test runs playing sounds on the dev machine). Never run `sfx.js`/audio tests unmuted.
+- Temp harnesses (in `C:\Users\А\AppData\Local\Temp\opencode\`): `mobile_shots.mjs`, `mobile_states.mjs`,
+  `mobile_interact.mjs`, `probe_perf.mjs`, `probe_deskperf.mjs`, `probe_deskshot.mjs`, `diag_arm.mjs`,
+  `probe_stretch.mjs`, `probe_verify.mjs`, `probe_props.mjs`, `probe_glstate.mjs`, `probe_shlink.mjs`,
+  `probe_chand.mjs`; generator tools in `examples/elderglen-v2/tools/` (`gen-lod.cjs`, `restyle-cast-palette.cjs`).
+  Handoff notes are also mirrored in the conversation summary produced by the harness context compaction.
+
+### Current character control (what the living sim will replace/extend)
+- **`public/scene/tavern.js` → `choreo(state, id, info, t)`** inside `if (withCast)`:
+  - `W.actorOverride[id]` (set by the Animation Lab / Director) wins: returns fixed `{x,z,yaw,mode,walking,speed}`.
+  - Mira follows `MIRA_PATH` via `patrol(MIRA_PATH, t, 0.4, 0.6)`; Bram follows `BRAM_PATH` via
+    `patrol(BRAM_PATH, t, 1.6, 0.5)`. Path nodes are `[x, z, holdSeconds, faceYawDeg, actionWhileHolding]`.
+  - Any other cast id stands at `VISITORS[slot]` with `mode:'idle'`.
+  - `W.setActorOverride(id, state)` / `W.clearActorOverrides()` exist. `attachCast` passes
+    `{ playerSpot:[0.4,3.0], choreo, objects, rigs, inkActors, extraParts, extraPose, actions? }`.
+- **`public/scene/cast.js` → `attachCast` / `puppet.pose`** (lines ~2030-2260):
+  - Each frame `W.anim.update(dt, S.t)` → `puppet.pose(t, dt, p)` → `choreo(...)` gives target `{x,z,y,yaw,mode,walking,speed}`;
+    position/heading are smoothed (`maxStep = 3.2*step`, snap when within step; yaw turn cap `360*step`, smoothing
+    `1-exp(-step*10)`). If the sim returns a continuously stepped position each frame the snap path keeps it exact.
+  - `mode` selects an action from `actionDefs` (built-ins `DEFAULT_ACTIONS` + `sceneCfg.actions` overrides);
+    `st.action`, `st.lt`, `st.blend` (snapshot crossfade over `def.blend`), `st.props` (action def `props` or per-frame
+    return `props`), `st.yaw`, `cur.spin`, `cur.squash` etc. `walking` forces mode `walk`; gait actions add
+    `walkPhase`. `info = {id, mood, ...}` comes from `W.direct([{id, mood}])` (and `view.characters[].mode`).
+  - **Moods override choreo**: in `pose`, `mood === 'enraged'|'hunting'|'fighting'|'retaliator'` walks the actor to
+    `playerSpot` with `mode:'angry'` + mark; `'provoked'` → `'tense'` + mark. `'calm'` uses choreo normally.
+  - `finishPose` → `inkPose(ink, {...})` drives 13-bone meshes; splat tags drive splat-sculpted NPCs/extra parts.
+  - `W.moving`/free mark splat, `W.getHotspots()` returns `[{id,kind:'char',x,y,z}]` + `objects` hotspots (used by
+    speech bubbles/tooltips projection in `app.js` via `EGTavernStage.world()`).
+  - 82 actions in `G.DEFAULT_ACTIONS` — names by group:
+    - Ambient: `idle, idle_look, patrol, sit, hover, kneel, crouch, arms_crossed, hands_hips` (loops)
+    - Social: `think, talk, listen, nod(dur1.3), shake_head(1.35), shrug(1.35), wave(2.7), beckon, point, salute(1.95),
+      bow(2.1), curtsey(2.25), offer, flirt, help, threaten, accuse, confess, cheer, clap, laugh, cry, plead,
+      toast[goblet], drink[mug], shiver, taunt, flex, sneeze(1.5)[rag], stretch(3.25), yawn(2.4)`
+    - Work: `serve[tray], work[mugL,rag], stir[ladle], pour[bottle,mugL], wipe_table[rag,ragL], sweep[broom],
+      hammer[hammer], juggle[juggling], play_lute[lute]` (loops)
+    - Movement: `walk, walk_carry[crate], run, sneak, sneak_carry[sack], flee, swagger, jump(1.12), jump_spin(1.32),
+      spin(1.12), twirl(2.05), dodge(0.85), trip(1.55), faint(2.8), dead`
+    - Combat: `guard, duel_stance[sword], punch(0.85), kick(1), slash(0.95)[sword], stab(0.72)[sword], block[sword],
+      parry(0.72)[sword], hit(0.76), stagger(1.15), throw(1), channel, cast_spell`
+    - Fun: `dance, dance_slow`; States: `mark, tense, angry`
+  - `POSE_KEYS`: `bob, bodyLean, bodyRoll, lean, twist, roll, spin, squash, headX/Y/Z, armLx/Ly/Lz, elbowL/Ly/Lz,
+    wristLx/Ly/Lz, armRx/Ry/Rz, elbowR/Ry/Rz, wristRx/Ry/Rz, legL/Ly/Lz, kneeL, legR/Ry/Rz, kneeR`.
+- **`public/scene/tavern-stage.js`**:
+  - `openLab()` / `closeLab()` / `setupLabScene()` / `setLabMode(mode)` (`center` vs `ambient`) /
+    `setLabIsolated` (studio world) / `applyLabAction` / `updateLabTimers` / `updateHud`.
+  - `syncGame(view)` / `setupGameScene(resetCamera)`: reads `view.characters` for `LAB_IDS=['mira','bram']`
+    (alive, `location==='tavern'`, `!hidden`), maps `c.mode` → mood `['enraged','hunting','fighting','retaliator','provoked','calm']`,
+    calls `S.world.direct(actors)`, `applyVisualState(view.visual)`, camera home.
+  - `applyVisual(v, cues)` (only when `game.active && game.tavern && !lab.active`): `applyVisualState(v)` +
+    `for (cue of cues) applyCue(cue)`.
+  - `applyCue(c)` handles: `PROP` (chand/hearth/lamps + drop/break), `LIGHT`, `ATMOSPHERE`, `SMOKE`, `WEATHER`,
+    `COLOR`, `FIRE`/`FIRE_STARTS`, `SHAKE`, `STRIKE`, `FOCUS`, `SCENE_FRAME`, `SECURITY`, `NPC_ARRIVE`, `CROWD`,
+    `RUMOR_RIPPLE`, `ALERT`/`PATROL` (notice only). `CHAPTER_CARD`, `SAY`, `SPEECH`, `MOVE`, `SCENE` are explicitly
+    ignored today (stub branch at the end) — natural hooks for the living sim / future LLM steering.
+  - Public API `window.EGTavernStage`: `syncGame, applyVisual, openLab, closeLab, isTavernActive, applyCue, debug,
+    labAction, labBoth, labMode, labIsolated, labCam, labTarget, labRage, labFx, labWeather, labGrade, labFocus,
+    labResetCamera, dropChandelier, resetChandelier, setFx, world, renderCam, getCam, cameraLimits`.
+- **`public/app.js`** (game UI): `syncTavernStage(view)` on every view update; `visualApply(v, cues)` after turns;
+  `speechShow([{id,name,line}],{duration})` positions speech bubbles using `stageHotspots()` /
+  `EGTavernStage.world().getHotspots()` + `renderCam()`; expose `window.__elderglenV2` (includes `S`, `UI`, `api`,
+  `speechShow`, `speechClear`, `continueSession`, ...). Sound: `sfx(name)` → `window.EGSfx.play`.
+- **Kernel data the visual layer receives (read-only; files owned by other agent):**
+  `view.visual` = `{sceneId, timeOfDay('morning'|'noon'|'dusk'|'night'), weather{type,intensity,untilTurn},
+  atmosphere{fog,smoke,dust,vignette}, lighting{ambient,sources{hearth,lamps,moon},flicker}, props{}, colorGrade,
+  camera{focus,shake}, soundCue}`; `view.player.{location,hotspots...}`; `view.characters[]` =
+  `{id,name,role,archetype,location,status,mode,strikes,affect,hidden,orders,currentActivity,routine,personalGoal,
+  plan,proud,...}`; `view.turn`, `view.chapter`, `view.atmosphereText`.
+  `visualCues` types emitted by kernel: `MOVE`, `NPC_MOVE{actor,from,to}`, `SAY{actor,...}`, `LOOK`, `SEARCH`,
+  `PROP`, `LIGHT`, `FIRE`, `SMOKE`, `WEATHER`, `ATMOSPHERE`, `COLOR`, `STRIKE`, `SHAKE`, `FOCUS`, `CAMERA`,
+  `SCENE_FRAME`, `SECURITY`, `NPC_ARRIVE{actor,location}`, `CROWD`, `PURSUIT{actor,from,to}`, `RUMOR_RIPPLE`,
+  `CHAPTER_CARD`, `SOUND`, `SCENE`.
+- **Scene anchors / coordinates (`tavern.js`):** `HX=-0.9, CHZ=-3.84, ZB=-4.5, LX=-5.6, RX=5.6, H=6.75, WZ1=-3.0`;
+  hearth/cauldron around `(-0.9, ~1.0, -3.6)`; bar at `BX/BZ` (grep `const BX`, `const BZ` in tavern.js — bar counter
+  front ≈ z −1.05, back-bar ≈ x 5.05); table A `(-2.62, 0.55)` hl 1.42 hd 0.48, benches z 1.34 / −0.24; table B
+  `(1.55, 1.5)` hl 0.98 hd 0.44, benches z 2.22 / 0.78; front door `(-4.2, ZB+0.3)`; gothic window left wall near
+  `WZ1=-3.0`; barrels `(-4.75,2.75)`, crates `(-3.95,3.1)`, `(4.1,2.75)`; runner along `x=-0.1`; known walkable
+  waypoints in `MIRA_PATH`, `BRAM_PATH`, `VISITORS`; stage hotspots list in `objects` (go_square, hearth, crest, bar,
+  bottles, window, gallery, tapestry). Lab spots: `LAB_SPOTS {mira:(-1.2,2.2,yaw7), bram:(1.2,2.2,yaw-7)}`.
+  Studio spots: `SPOTS {mira:(-0.86,1.25,yaw7), bram:(0.86,1.25,yaw-7)}`.
+  `playerSpot = [0.4, 3.0]`.
+- **Perf constraints for any new sim code:** phone target 60 fps at 640×360 (31,551 splats), desktop 1280×720 native
+  (142,635 splats). Sim must stay cheap: step the agent brains at 10–20 Hz (or on events), keep pathfinding cached /
+  incremental A* on a small grid, allocate no per-frame garbage in the hot path, reuse typed arrays / pooled objects;
+  do not add per-frame DOM writes or new WebGL programs; no new 3D models/props — only existing 82 actions, existing
+  prop meshes, existing world/splats. Keep determinism/seedability in mind.
+
+### Proposed scope for the discussion (nothing implemented yet)
+Goal (user's words): "продвинутые живые симуляции персонажей ещё до того, как ими будет рулить LLM (ИИ, как агентом)" —
+advanced living character simulation running autonomously before/aside from LLM control, with characters acting like
+agents; later the LLM ("Элмка") can take the wheel. Points to talk through:
+1. **Agent model** per character: perception (nearby actors, occupied anchors, hot hearth, player presence, lighting /
+   timeOfDay / weather, recent cues/events) → needs/drives (energy, warmth, thirst/hunger, social, duty, fun, alert) →
+   utility/priority selection of an **intent** → plan (navigate → perform actions/props → social/ambient lines) →
+   memory/cooldowns → re-evaluate. Possibly layered: long-term routine (by timeOfDay) + mid-term needs/intents +
+   short-term reactive behaviors (flinch/turn head at slam, chandelier drop, speech cue, fire).
+2. **Intent catalogue** mapped to existing actions/props/anchors, e.g.: warm by hearth (`idle`/`arms_crossed`/`stretch`
+   near fire), sit at table/bench (`sit`, then `drink`/`toast`/`talk`/`listen`/`laugh`), bar service loop for Mira
+   (collect order at bar with `serve`/`work`, carry tray to table B/A via `serve`/`walk`/`serve_tray`, return), Bram
+   tending bar (`work`, `pour`, `stir`, `wipe_tankards` equivalent `work`/`wipe_table`, watching room `idle`), wipe
+   table, sweep floor (broom), stoke/stir cauldron (`stir`/`ladle`), play lute / juggle / dance / clap for fun,
+   look out window (`look_around`/`think`/`idle_look`), talk with each other (paired social exchange: `talk`+`listen`+
+   `nod`/`laugh`/`shake_head`/`shrug`/`toast`/`cheer`), greet player / newcomer (`wave`/`bow`/`curtsey`/`salute`/`point`),
+   react to threat/mood (taunt/threaten/tense/angry/guard), rest/sleepy at night (`sit`+`yawn`), cold/storm reaction
+   (`shiver`, huddle near hearth), etc. Need a shared anchor list with capacities & facing (seats, hearth spots, bar
+   stools, serving aisles, window spot, door spot) and a walkable nav map (rect obstacles for tables/benches/bar/
+   hearth/barrels/crates/walls) + A* with smoothing; reservations so two actors don't take the same seat/spot.
+3. **Where it runs:** tavern game view (Mira + Bram currently; other NPCs are splat-sculpted only if world built with
+   `opts.actors` — currently only Mira/Bram are built into the 3D scene) and Lab modes — "Ambient patrol" should
+   probably use the living sim instead of the fixed `patrol()` loops; "Stage center" keeps explicit action/actor
+   selection (sim paused / overridden for the selected actor).
+4. **Integration with game state (LLM side, read-only):** feed `view.visual` (timeOfDay, lighting, weather, props),
+   `view.characters` (mode/mood, status, currentActivity, location), and cues: e.g. `SAY` → nearby agents glance at
+   speaker/stop or respond; `NPC_MOVE`/`MOVE` for Mira/Bram (enter/leave tavern via door); `STRIKE`/`SHAKE`/`FIRE`/
+   chandelier drop → alert/flinch/panic behaviours; `FOCUS`/`CAMERA` shouldn't break autonomy; moods
+   enraged/provoked still override to angry/tense (existing cast.js logic). Also consider optional short speech-barbs
+   via `app.js speechShow` (needs `getHotspots()`/`renderCam()`), probably only in game (not Lab) and sparse.
+5. **LLM-steering interface (design now, wire later):** clean command/observation contract for "Элмка" / director
+   agent: e.g. `sim.steer(id, {activity|intent, target, anchor, duration, priority, face, say})` / queue with
+   preemption + resume-autonomy; `sim.clearSteer(id)`; `sim.snapshot()` / `sim.observe(id)` with position, current
+   activity, needs, nearby actors, anchors, cooldowns, recent events (JSON-serialisable, deterministic); map existing
+   visual cues to `steer`; expose via `window.EGTavernStage` (`agents()`, `steerAgent(id, cmd)`, ...) and document the
+   contract here. Future hooks with `agents/character.js` outputs (SAY/MOVE/WORK/etc.) without editing foreign files.
+6. **Open questions for the user (ask before coding):**
+   - Which characters should be simulated: only Mira + Bram (ink meshes in the built 3D tavern), or also add other
+     cast members (requires deciding whether to build more actors as ink/splat characters in the scene)?
+   - Preferred behaviour flavour/scope: slice-of-life tavern ambience + duties, or also moods/conflicts/scripted
+     arcs (e.g. reacting to chapter/weather/director scenes, crowd/trial/feast frames)?
+   - Should the sim produce spoken barks (speech bubbles/short lines from a static local phrase bank) or stay
+     non-verbal (gestures/actions only) until the LLM supplies dialogue?
+   - How strongly should LLM cues/commands preempt autonomy (hard preemption with resume vs blending), and what
+     observation/command API shape does the user want for the later LLM-agent integration?
+   - Should Lab "Ambient patrol" switch to the living sim, and should there be a debug/inspector UI (needs/goals/
+     path overlay) in the Lab or a dev-only hook?
+   - Determinism: seeded simulation per session (reproducible) vs lively randomness with time-of-day schedule?
+   - Any acceptance criteria the user has in mind (e.g. specific scenarios: Mira serves Bram's drinks, Bram cleans
+     tankards and warms by the fire, both react to chandelier drop/storm/player entering, etc.).
