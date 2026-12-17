@@ -53,6 +53,13 @@ function eventText(e) {
     case 'CLOCK': return `Clock ${p.clock}: ${p.value}/${p.max}.`;
     case 'CHAPTER': return `Chapter ${p.number}: ${p.title}`;
     case 'ENDING': return `Ending: ${p.title} (${p.verdict})`;
+    case 'VENUE': return `Venue shifts to ${p.venue}${p.reason ? ' — ' + p.reason : ''}.`;
+    case 'SCENE_OPEN': return `Scene opens at ${e.location}: ${p.sceneId} (${(p.participants || []).length} participants).`;
+    case 'SCENE_CLOSE': return `Scene ${p.sceneId} closes${p.outcome ? ': ' + p.outcome : ''}.`;
+    case 'DIRECT_BEAT': return `[${p.sceneId || 'scene'}] ${p.beat}`;
+    case 'CLUE_DESTROYED': return `A clue is destroyed by fire: ${p.fragment || p.clueId}`;
+    case 'GATE_CLOSED': return `Gate closed — ${p.label || p.gate}.`;
+    case 'TRIGGERED_EVENT': return p.text || p.eventId || 'An event occurs.';
     case 'GATE_ATTEMPT': return p.opened ? `The way is open${p.gate ? ' (' + p.gate + ')' : ''}: ${p.text || p.method || ''}` : `The way stays shut${p.gate ? ' (' + p.gate + ')' : ''}: ${p.text || p.why || 'refused'}`;
     case 'GATE_OPEN': return `Gate opened — ${p.label || p.gate} (${p.method}).`;
     case 'HEAT': return `Heat ${p.delta > 0 ? 'rises' : 'falls'} to ${p.heat}.`;
@@ -231,6 +238,9 @@ function partialResponse(state, pending, stage, failedIds, error) {
 async function finalizeTurnWithDirector(state, pending, client) {
   if (state.story) ST.afterTurn(state, pending.turn);
   const report = buildReportFromPending(state, pending);
+  // live mind events that happened between turns are part of this TurnReport (and of the Director's context)
+  const liveEvents = (pending.liveEvents || []).map(e => ({ id: e.id || ('live_' + (e.beatId || e.seq || '0')), type: 'LIVE_' + String(e.tool || 'BEAT').toUpperCase(), actor: e.actorId || e.actor || 'system', targets: Array.isArray(e.targets) ? e.targets : [], location: e.location || null, text: e.text || e.summary || '', payload: e, live: true }));
+  if (liveEvents.length) report.events = liveEvents.concat(report.events || []);
   const willEnd = pendingEndingCheck(state, pending.turn);
   pending.willEnd = willEnd;
   if (willEnd) pending.endingReason = state.endingReason || { reason: 'other', text: 'The story ends.' };
@@ -238,7 +248,7 @@ async function finalizeTurnWithDirector(state, pending, client) {
   const tDir = Date.now();
   let dir;
   try {
-    dir = await runDirector({ state, report, client });
+    dir = await runDirector({ state, report, client, bodyDigest: pending.bodyDigest || null });
   } catch (e) {
     pending.phase = 'director';
     pending.timing = { ...(pending.timing || {}), directorMs: Date.now() - tDir };
@@ -274,6 +284,10 @@ async function finalizeTurnWithDirector(state, pending, client) {
     if (ev.visualCue) pending.cues.push(ev.visualCue);
   }
   const pres = presentTurn(state, pending.turn);
+  const liveEventViews = liveEvents.map(e => ({ id: e.id, type: e.type, actor: e.actor, targets: e.targets, location: e.location, text: eventText(e), payload: e.payload, live: true }));
+  if (liveEventViews.length) pres.events = liveEventViews.concat(pres.events);
+  // mark live beats as consumed by this turn
+  if (state.live && Array.isArray(state.live.liveLog)) for (const ev of (pending.liveEvents || [])) { const src = state.live.liveLog.find(x => (x.id && x.id === ev.id) || (x.beatId && x.beatId === ev.beatId && x.seq === ev.seq)); if (src) src.consumedByTurn = pending.turn; }
   const timing = { turn: pending.turn, ...(pending.timing || {}), totalMs: Date.now() - pending.startedAt };
   state.meta.lastTiming = timing;
   const response = {
@@ -283,13 +297,14 @@ async function finalizeTurnWithDirector(state, pending, client) {
     director: pending.directorResult, playerResults: pending.playerResults, characterResults: pending.characterResults,
     chapter, ending, progress: { ...state.progress }, flags: { ...state.flags },
     visual: state.visual, atmosphereText: visualText(state), view: publicView(state),
-    report: { events: report.events.filter(e => playerVisibleEvent(state, e)), dialogue: report.dialogue, progress: report.progress, flags: report.flags }
+    liveEvents: liveEventViews, sceneDigest: state.sceneDigest || null,
+    report: { events: report.events.filter(e => playerVisibleEvent(state, e)), dialogue: report.dialogue, progress: report.progress, flags: report.flags, liveEvents: liveEventViews }
   };
   state.meta.pendingTurn = null;
   return response;
 }
 
-async function playTurn(state, { action = '', intents = null, client = null, turnId = null } = {}) {
+async function playTurn(state, { action = '', intents = null, client = null, turnId = null, digest = null } = {}) {
   if (state.meta.pendingTurn) throw new Error('The previous turn is awaiting retry. Use /api/turn/retry first.');
   if (state.meta.phase !== 'playing') throw new Error('The story is over. Start a new session.');
   if (state.meta.turn >= state.meta.maxTurns) throw new Error('The story is over.');
@@ -328,8 +343,11 @@ async function playTurn(state, { action = '', intents = null, client = null, tur
   // 4) deterministic beliefs + search/pursuit
   const beliefCues = R.updateBeliefsForTurn(state, turn);
 
+  state.live = state.live || { liveLog: [], beats: {}, commitsThisTurn: 0, turn: 0, paused: false, lastSeq: 0 };
+  state.live.turn = turn; state.live.commitsThisTurn = 0;
+  const liveBetween = (state.live.liveLog || []).filter(e => !e.consumedByTurn).slice(-10);
   const pending = {
-    turn, action: str(action, 300), intentParser: parsed.parser, intents: parsed.intents,
+    turn, action: str(action, 300), intentParser: parsed.parser, intents: parsed.intents, bodyDigest: digest && typeof digest === 'object' ? digest : null, liveEvents: liveBetween,
     playerResults: playerResults.map(r => ({ tool: r.tool, ok: r.ok, result: r.result, rejected: r.rejected || null })),
     rollPacket, cues: [...preCues, ...playerResults.flatMap(r => r.visualCues || []), ...(beliefCues || [])],
     characterResults: [], failedCharacters: {}, stage: 'characters', error: null, startedAt: started,

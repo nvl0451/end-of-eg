@@ -632,8 +632,42 @@ const TRIGGER_TEMPLATES = {
   debt_collector: { visual: { type: 'NPC_ARRIVE', actor: 'debt_collector' }, text: 'A debt collector appears with a ledger.' },
   patrol_arrives: { visual: { type: 'PATROL_ARRIVE' }, text: 'A patrol arrives.' },
   crowd_gathers: { visual: { type: 'CROWD' }, text: 'A crowd gathers.' },
-  rumor_wave: { visual: { type: 'RUMOR_RIPPLE' }, text: 'A rumour sweeps through the lanes.' }
+  rumor_wave: { visual: { type: 'RUMOR_RIPPLE' }, text: 'A rumour sweeps through the lanes.' },
+  blackout: { visual: { type: 'BLACKOUT' }, text: 'Every lamp and hearth gutters out at once; darkness swallows the room.' },
+  chandelier_falls: { visual: { type: 'CHANDELIER_FALL' }, text: 'The iron chandelier tears loose and crashes onto the floor.' },
+  brawl_starts: { visual: { type: 'BRAWL' }, text: 'A brawl bursts across the room.' },
+  music_starts: { visual: { type: 'MUSIC' }, text: 'Music strikes up.' },
+  roof_collapse: { visual: { type: 'SHAKE', intensity: 0.8 }, text: 'Beams crack overhead and the roof gives way.' }
 };
+
+// Director V2 scene helpers
+function venueAllowed(state, venue) {
+  if (venue === 'tavern') return { ok: true };
+  if (venue === 'fight_club') {
+    const owned = (state.scene && state.scene.owner === 'player') || state.progress.tavernStep >= 2 || !!state.flags.tavernOwned;
+    if (!owned) return { ok: false, reason: 'changing the Ram into a fight club requires owning the tavern first (TAVERN_OWNED)' };
+    return { ok: true };
+  }
+  return { ok: false, reason: 'unknown venue ' + venue + ' (allowed: tavern, fight_club)' };
+}
+function normalizeSceneParams(raw) {
+  const p = (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : {};
+  const out = {};
+  if (p.venue && ['tavern'].includes(String(p.venue))) out.venue = String(p.venue);
+  if (p.positions && typeof p.positions === 'object') {
+    out.positions = {};
+    for (const [id, a] of Object.entries(p.positions)) if ((id === 'player' || state_characters_in(p, id)) && a) out.positions[id] = String(a).slice(0, 60);
+  }
+  if (p.rules) out.rules = Array.isArray(p.rules) ? p.rules.slice(0, 6).map(x => str(x, 80)) : str(p.rules, 240);
+  if (p.roleHints && typeof p.roleHints === 'object') {
+    out.roleHints = {};
+    for (const [id, h] of Object.entries(p.roleHints)) if (id === 'player' || /^[a-z_]+$/.test(id)) out.roleHints[id] = str(h, 80);
+  }
+  if (Number.isFinite(Number(p.durationTurns))) out.durationTurns = clamp(Math.round(Number(p.durationTurns)), 1, 20);
+  return out;
+}
+function state_characters_in(p, id) { return true; }
+function sanitizeSceneId(raw) { const s = String(raw || '').toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 30); return s; }
 function executeDirectorTool(state, toolName, rawArgs) {
   const name = String(toolName || '').toUpperCase();
   const v = validateToolCall({ tool: name, args: rawArgs || {} }, 'director');
@@ -689,9 +723,25 @@ function executeDirectorTool(state, toolName, rawArgs) {
     case 'TRIGGER_EVENT': {
       const tpl = TRIGGER_TEMPLATES[a.eventId]; if (!tpl) return rejectResult('director', name, 'unknown event template ' + a.eventId);
       const loc = normalizeLocation(a.location); if (!loc) return rejectResult('director', name, 'unknown location');
-      if (a.eventId === 'fire_starts') { patchVisual(state, { atmosphere: { smoke: 0.6 }, lighting: { ambient: 0.35 } }); res.visualCues.push({ type: 'FIRE', location: loc }, { type: 'SMOKE', density: 0.6 }); }
+      if (a.eventId === 'fire_starts') {
+        patchVisual(state, { atmosphere: { smoke: 0.6 }, lighting: { ambient: 0.35 } }); res.visualCues.push({ type: 'FIRE', location: loc }, { type: 'SMOKE', density: 0.6 });
+        state.scene = state.scene || {}; state.scene.fire = { active: true, location: loc, turn: state.meta.turn };
+        // burnable clue carriers in this location are destroyed by the fire (S3/S4 physical clue state)
+        const destroyed = ST.destroyBurnableClues(state, loc);
+        for (const id of destroyed) { const c = state.clues.find(x => x.id === id); pushEvent(state, res, { type: 'CLUE_DESTROYED', actor: 'system', location: loc, payload: { clueId: id, fragment: c ? c.fragment : '' }, visualCue: { type: 'FIRE', location: loc } }); }
+      }
       if (a.eventId === 'bell_tolls') { state.visual.soundCue = 'bell'; res.visualCues.push({ type: 'SOUND', cue: 'bell' }); }
+      if (a.eventId === 'blackout') { patchVisual(state, { lighting: { ambient: 0.12, sources: { hearth: 0.05, lamps: 0.05, moon: 0.2 } } }); res.visualCues.push({ type: 'BLACKOUT', location: loc }, { type: 'LIGHT', level: 0.12 }); }
+      if (a.eventId === 'chandelier_falls') { setProp(state, 'chandelier', 'dropped'); res.visualCues.push({ type: 'CHANDELIER_FALL', location: loc }, { type: 'PROP', prop: 'chandelier', mode: 'drop', state: 'dropped' }, { type: 'SHAKE', intensity: 0.6 }); }
+      if (a.eventId === 'music_starts') { state.visual.soundCue = 'music'; res.visualCues.push({ type: 'MUSIC', location: loc }, { type: 'SOUND', cue: 'music' }); }
+      if (a.eventId === 'brawl_starts') {
+        res.visualCues.push({ type: 'BRAWL', location: loc }, { type: 'CROWD' });
+        // nearby hot-headed characters get angrier; nobody is forced to fight
+        for (const ch of actorsAlive(state)) if (ch.location === loc && (ch.id === 'igan' || ch.mode === 'provoked' || ch.strikes > 0)) { ch.affect.anger = round2(clamp(ch.affect.anger + 0.2, 0, 1)); if (ch.affect.anger >= 0.5 && ch.mode === 'calm') ch.mode = 'provoked'; }
+      }
+      if (a.eventId === 'roof_collapse') { res.visualCues.push({ type: 'SHAKE', intensity: 0.8 }, tpl.visual); }
       if (a.eventId === 'crowd_gathers' || a.eventId === 'rumor_wave') res.visualCues.push(tpl.visual);
+      if (a.eventId === 'messenger_arrives' || a.eventId === 'debt_collector' || a.eventId === 'patrol_arrives') res.visualCues.push(tpl.visual);
       pushEvent(state, res, { type: 'TRIGGERED_EVENT', actor: 'director', targets: Array.isArray(a.participants) ? a.participants : [], location: loc, payload: { eventId: a.eventId, params: a.params || {}, text: tpl.text }, visualCue: tpl.visual });
       res.result = { eventId: a.eventId, location: loc };
       break;
@@ -713,17 +763,60 @@ function executeDirectorTool(state, toolName, rawArgs) {
       res.result = { location: loc, level };
       break;
     }
+    case 'SET_VENUE': {
+      const venue = String(a.venue || '').toLowerCase();
+      const chk = venueAllowed(state, venue); if (!chk.ok) return rejectResult('director', name, chk.reason);
+      state.scene = state.scene || { venue: 'tavern', owner: null, activeScene: null, fire: null, checkpoint: null };
+      const prev = state.scene.venue || 'tavern'; state.scene.venue = venue;
+      pushEvent(state, res, { type: 'VENUE', actor: 'director', location: state.player.location, payload: { venue, prev, reason: str(a.reason || '', 140) }, visualCue: { type: 'VENUE', venue, prev } });
+      res.result = { venue, prev };
+      break;
+    }
+    case 'SET_GATE': {
+      const space = String(a.space || '').toLowerCase();
+      if (!['hut_in', 'castle_in', 'forest'].includes(space)) return rejectResult('director', name, 'unknown gate ' + space);
+      const open = a.open === undefined ? true : !!a.open;
+      const r = ST.setGate(state, space, open, a.method ? String(a.method) : 'director', str(a.reason || '', 140));
+      if (!r.ok) return rejectResult('director', name, r.reason || 'gate failed');
+      pushEvent(state, res, { type: open ? 'GATE_OPEN' : 'GATE_CLOSED', actor: 'director', location: r.location || state.player.location, payload: { gate: space, method: r.method || null, label: r.label, reason: str(a.reason || '', 140) }, visualCue: { type: 'GATE', gate: space, opened: open } });
+      res.result = { gate: space, open, method: r.method };
+      break;
+    }
     case 'OPEN_SCENE': {
       const loc = normalizeLocation(a.location); if (!loc) return rejectResult('director', name, 'unknown location');
-      const scene = { sceneId: str(a.sceneId, 40), location: loc, participants: Array.isArray(a.participants) ? a.participants.filter(id => state.characters[id] || id === 'player') : [], startedTurn: state.meta.turn, open: true };
+      const sceneId = sanitizeSceneId(a.sceneId); if (!sceneId) return rejectResult('director', name, 'sceneId must be a short slug');
+      const participants = (Array.isArray(a.participants) ? a.participants : []).filter(id => state.characters[id] || id === 'player').slice(0, 9);
+      const params = normalizeSceneParams(a.params || {});
+      const roles = {};
+      for (const id of participants) {
+        const hint = (params.roleHints && params.roleHints[id]) || (sceneId === 'trial' && id === 'player' ? 'accuser' : sceneId === 'trial' && id === state.truth.killer_id ? 'accused' : sceneId === 'duel' && id === 'player' ? 'duelist' : sceneId === 'feast' ? 'guest' : sceneId === 'interrogation' ? (id === 'player' ? 'investigator' : 'witness') : 'participant');
+        roles[id] = hint;
+      }
+      const scene = { sceneId, location: loc, participants, roles, params, venue: state.scene && state.scene.venue || 'tavern', startedTurn: state.meta.turn, open: true, phase: 'open', beats: [] };
       state.scenes.push(scene);
-      pushEvent(state, res, { type: 'SCENE_OPEN', actor: 'director', location: loc, payload: scene, visualCue: { type: 'SCENE_FRAME', sceneId: scene.sceneId, open: true } });
-      res.result = scene;
+      state.scene = state.scene || {}; state.scene.activeScene = { sceneId, location: loc, participants: participants.slice(), roles, phase: 'open', openedTurn: state.meta.turn, params, beats: [] };
+      pushEvent(state, res, { type: 'SCENE_OPEN', actor: 'director', location: loc, payload: scene, visualCue: { type: 'SCENE_FRAME', sceneId, open: true, location: loc, participants: participants.slice(), roles, params } });
+      res.result = { sceneId, location: loc, participants, roles, params };
+      break;
+    }
+    case 'DIRECT_BEAT': {
+      const sceneId = sanitizeSceneId(a.sceneId || (state.scene && state.scene.activeScene && state.scene.activeScene.sceneId) || '');
+      const beat = str(a.beat, 120); if (!beat) return rejectResult('director', name, 'beat required');
+      const active = state.scene && state.scene.activeScene;
+      const scene = [...state.scenes].reverse().find(s => s.open && (!sceneId || s.sceneId === sceneId));
+      const participants = (Array.isArray(a.participants) ? a.participants : (scene ? scene.participants : active ? active.participants : [])).filter(id => id === 'player' || state.characters[id]).slice(0, 9);
+      const params = a.params && typeof a.params === 'object' ? a.params : {};
+      const evt = { sceneId: sceneId || (scene && scene.sceneId) || null, beat, participants, params };
+      if (scene) scene.beats.push(evt);
+      if (active && (!sceneId || active.sceneId === sceneId)) active.beats = (active.beats || []).concat(evt);
+      pushEvent(state, res, { type: 'DIRECT_BEAT', actor: 'director', targets: participants, location: (scene && scene.location) || state.player.location, payload: evt, visualCue: Object.assign({ type: 'DIRECT_BEAT' }, evt) });
+      res.result = evt;
       break;
     }
     case 'CLOSE_SCENE': {
       const scene = [...state.scenes].reverse().find(s => s.open && s.sceneId === a.sceneId);
-      if (scene) scene.open = false;
+      if (scene) { scene.open = false; scene.phase = 'closed'; scene.outcome = a.outcome || null; scene.closedTurn = state.meta.turn; }
+      if (state.scene && state.scene.activeScene && state.scene.activeScene.sceneId === a.sceneId) state.scene.activeScene = null;
       pushEvent(state, res, { type: 'SCENE_CLOSE', actor: 'director', location: locDefault, payload: { sceneId: a.sceneId, outcome: a.outcome || null }, visualCue: { type: 'SCENE_FRAME', sceneId: a.sceneId, open: false } });
       res.result = { sceneId: a.sceneId, closed: !!scene };
       break;

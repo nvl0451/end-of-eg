@@ -51,3 +51,8 @@
   .eg-mind-launch { bottom: 196px; left: 8px; }
   .eg-mind-panel { top: 62px; right: 8px; left: 8px; width: auto; max-height: 66vh; }
 }
+
+.eg-mind-ctrls { display: flex; gap: 5px; }
+.eg-mind-ctrls button { flex: 1 1 auto; height: 26px; padding: 0 8px; border-radius: 999px; cursor: pointer; border: 1px solid var(--line); background: rgba(10, 15, 18, 0.8); color: var(--muted); font-size: 10.5px; white-space: nowrap; }
+.eg-mind-ctrls button:hover { color: var(--text); border-color: var(--line-2); }
+.eg-mind-ctrls button.on { border-color: var(--accent); color: #f6ead0; background: rgba(92, 66, 34, 0.6); }

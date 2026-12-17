@@ -1,0 +1,55 @@
+{
+  "scenario": "fire_escape",
+  "title": "Fire evacuation fixture",
+  "observation": {
+    "self": {
+      "id": "mira",
+      "name": "Mira",
+      "zone": "bar",
+      "posture": "stand",
+      "action": "serving"
+    },
+    "scene": {
+      "venue": "tavern",
+      "timeOfDay": "night",
+      "anchors": [
+        "tableA_side"
+      ],
+      "visible": [],
+      "fire": {
+        "active": true,
+        "level": 0.6,
+        "smoke": 0.5,
+        "burning": [
+          "runner2"
+        ],
+        "burnt": []
+      }
+    },
+    "availableActions": [
+      "serve",
+      "talk"
+    ],
+    "availableVerbs": [
+      "say",
+      "flee"
+    ],
+    "percepts": [
+      {
+        "t": 9,
+        "kind": "danger",
+        "summary": "Fire catches the curtain!"
+      }
+    ],
+    "lastSeq": 9
+  },
+  "expect": {
+    "steps": [
+      "say",
+      "flee"
+    ],
+    "priority": 12,
+    "intentIncludes": "escape",
+    "thoughtIncludes": "Fire"
+  }
+}

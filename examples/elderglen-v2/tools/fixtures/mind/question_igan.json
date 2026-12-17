@@ -1,0 +1,55 @@
+{
+  "scenario": "question_igan",
+  "title": "Igan answers the stranger and drinks",
+  "observation": {
+    "self": {
+      "id": "igan",
+      "name": "Igan",
+      "zone": "center",
+      "posture": "sit",
+      "action": "sitting"
+    },
+    "scene": {
+      "venue": "tavern",
+      "timeOfDay": "night",
+      "anchors": [
+        "tableA_side"
+      ],
+      "visible": [
+        {
+          "id": "player",
+          "dist": 1.8
+        }
+      ],
+      "fire": null
+    },
+    "availableActions": [
+      "sit_drink",
+      "talk",
+      "idle"
+    ],
+    "availableVerbs": [
+      "say",
+      "face",
+      "act",
+      "wait"
+    ],
+    "percepts": [
+      {
+        "t": 12,
+        "kind": "speech",
+        "summary": "The stranger asks Igan about the stables."
+      }
+    ],
+    "lastSeq": 12
+  },
+  "expect": {
+    "steps": [
+      "face",
+      "say",
+      "act",
+      "wait"
+    ],
+    "intentIncludes": "answer"
+  }
+}

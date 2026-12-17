@@ -38,8 +38,12 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const zlib = require('node:zlib');
-const { startSession, playTurn, retryTurn } = require('./engine/turn.js');
+const { startSession, playTurn, retryTurn, eventText } = require('./engine/turn.js');
 const { publicView, migrateState } = require('./engine/world.js');
+const { executeTool } = require('./engine/commit.js');
+const { buildRollPacket } = require('./engine/rng.js');
+const R = require('./engine/rules.js');
+const { buildSceneDigest } = require('./engine/digest.js');
 const { createClient } = require('../elderglen/lib/llm.js');
 const C = require('./engine/item-catalog.js');
 const { runMind } = require('./agents/mind.js');
@@ -101,6 +105,9 @@ function createApp({ client = undefined } = {}) {
   const sessions = new Map();
   const busy = new Set();
   const mindStats = { calls: 0, errors: 0, lastMs: 0, lastMode: null };
+  const mindCache = new Map();     // key sessionId:actorId:requestSeq -> { at, payload } (idempotency for /api/mind/think)
+  const LIVE_TOOLS = new Set(['SAY', 'MOVE', 'TAKE_ITEM', 'HIDE', 'WORK', 'LOOK', 'INTERACT', 'GIVE_CLUE', 'OFFER', 'HELP', 'THREATEN', 'ATTACK', 'DEFEND', 'FLEE', 'WAIT', 'SHARE_RUMOR', 'LIE']);
+  const mindStateFor = state => { if (!state.mindState) state.mindState = { actors: {}, calls: 0 }; if (!state.mindState.actors) state.mindState.actors = {}; return state.mindState; };
   fs.mkdirSync(SESSIONS, { recursive: true });
 
   const save = state => {
@@ -138,12 +145,13 @@ function createApp({ client = undefined } = {}) {
     req.on('error', reject);
   });
 
+  const strSafe = (v, n = 200) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, n) : '');
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://' + (req.headers.host || 'localhost'));
     const p = url.pathname;
     try {
       if (req.method === 'GET' && p === '/api/health') {
-        return sendJson(res, 200, { ok: true, version: 'v2', hasKey: !!apiKey, hasLLM: !!llm, model: 'deepseek-v4.1-flash', port: PORT, mind: { ...mindStats } });
+        return sendJson(res, 200, { ok: true, version: 'v2', hasKey: !!apiKey, hasLLM: !!llm, model: 'deepseek-v4.1-flash', port: PORT, mind: { ...mindStats, thirdParty: mindCache.size } });
       }
       if (req.method === 'GET' && p === '/api/items') {
         const one = url.searchParams.get('id');
@@ -172,7 +180,7 @@ function createApp({ client = undefined } = {}) {
         }
         busy.add(id);
         try {
-          const response = await playTurn(state, { action: String(body.action || ''), intents: body.intents || null, client: llm, turnId });
+          const response = await playTurn(state, { action: String(body.action || ''), intents: body.intents || null, client: llm, turnId, digest: body.digest || body.sceneDigest || null });
           if (turnId) {
             state.lastTurnId = turnId;
             state.lastTurnResponse = { turnId, response };
@@ -219,10 +227,115 @@ function createApp({ client = undefined } = {}) {
           return sendJson(res, 502, { error: e && e.message ? e.message : String(e) });
         }
       }
+      if (req.method === 'POST' && p === '/api/mind/think') {
+        // M3/M4 Live Mind endpoint (spec §17.2): one LiveObservationPacket -> one validated LiveTurn / MotorProgram.
+        const body = await readBody(req);
+        const actorId = String(body.actorId || 'mira');
+        const requestSeq = body.requestSeq != null ? Number(body.requestSeq) : null;
+        const sessionId = body.sessionId ? String(body.sessionId) : null;
+        const mode = body.mode === 'mock' ? 'mock' : 'llm';
+        if (!body.observation || typeof body.observation !== 'object') return sendJson(res, 400, { ok: false, error: { code: 'bad_request', message: 'observation required' } });
+        const state = sessionId ? load(sessionId) : null;
+        if (sessionId && !state) return sendJson(res, 404, { ok: false, error: { code: 'not_found', message: 'session not found' } });
+        const cacheKey = sessionId && requestSeq != null ? sessionId + ':' + actorId + ':' + requestSeq : null;
+        if (cacheKey && mindCache.has(cacheKey)) { const hit = mindCache.get(cacheKey); if (Date.now() - hit.at < 120000) return sendJson(res, 200, Object.assign({}, hit.payload, { cached: true })); mindCache.delete(cacheKey); }
+        if (mode === 'llm' && !llm) return sendJson(res, 503, { ok: false, error: { code: 'no_llm', message: 'No OpenCode API key configured for LLM minds (use mode: "mock" or set OPENCODE_API_KEY).' } });
+        const t0 = Date.now();
+        try {
+          const ms = state ? mindStateFor(state) : null;
+          const mem = (ms && ms.actors[actorId]) || body.memory || null;
+          const out = await runMind({ actorId, mode, observation: body.observation, memory: mem, client: llm });
+          const latencyMs = Date.now() - t0;
+          mindStats.calls++; mindStats.lastMs = latencyMs; mindStats.lastMode = mode;
+          if (ms) {
+            ms.calls = (ms.calls || 0) + 1;
+            ms.actors[actorId] = Object.assign({}, ms.actors[actorId] || {}, { lastThought: out.thought || '', lastSpeech: out.speech || '', lastIntent: out.program ? out.program.intent : null, lastAtTurn: state.meta.turn, lastLatencyMs: latencyMs, kind: body.kind || 'think' });
+            ms.lastTurns = (ms.lastTurns || []).concat([{ at: Date.now(), actorId, requestSeq, kind: body.kind || 'think', mode, thought: out.thought || '', speech: out.speech || null, intent: out.program ? out.program.intent : null, latencyMs }]).slice(-24);
+            save(state);
+          }
+          const liveTurn = { thought: out.thought || '', speech: out.speech || null, motorPlan: out.program || null, affect_deltas: {}, commands: [] };
+          const payload = { ok: true, actorId, requestSeq, liveTurn, meta: { model: out.model || mode, latencyMs, usage: out.usage || null }, error: null, program: out.program || null, thought: out.thought || '', speech: out.speech || null, mode: out.mode || mode };
+          if (cacheKey) { mindCache.set(cacheKey, { at: Date.now(), payload }); if (mindCache.size > 300) { const k0 = mindCache.keys().next().value; mindCache.delete(k0); } }
+          return sendJson(res, 200, payload);
+        } catch (e) {
+          mindStats.calls++; mindStats.errors++; mindStats.lastMs = Date.now() - t0; mindStats.lastMode = mode;
+          const msg = e && e.message ? e.message : String(e);
+          const code = /timed out|timeout/i.test(msg) ? 'timeout' : /JSON|schema|empty/i.test(msg) ? 'schema' : 'provider';
+          return sendJson(res, 502, { ok: false, actorId, requestSeq, liveTurn: null, error: { code, message: msg }, message: msg });
+        }
+      }
+      if (req.method === 'POST' && p === '/api/live/commit') {
+        // M4 Live Commit: live mind commands go through the deterministic kernel with idempotency + turn mutex.
+        const body = await readBody(req);
+        const id = String(body.sessionId || '');
+        const state = load(id);
+        if (!state) return sendJson(res, 404, { ok: false, error: 'session not found' });
+        if (state.meta.pendingTurn) return sendJson(res, 409, { ok: false, error: 'live_paused', reason: 'pending turn awaiting retry' });
+        if (busy.has(id)) return sendJson(res, 409, { ok: false, error: 'live_paused', reason: 'turn in progress' });
+        if (state.meta.phase !== 'playing') return sendJson(res, 409, { ok: false, error: 'live_paused', reason: 'story is over' });
+        const actorId = String(body.actorId || '');
+        const actor = state.characters[actorId];
+        if (!actor) return sendJson(res, 400, { ok: false, error: 'unknown actor ' + actorId });
+        if (actor.status !== 'alive') return sendJson(res, 400, { ok: false, error: 'actor is not alive' });
+        state.live = state.live || { liveLog: [], beats: {}, commitsThisTurn: 0, turn: state.meta.turn, lastSeq: 0 };
+        const beatId = strSafe(body.beatId, 60) || ('beat_' + (state.live.lastSeq + 1));
+        if (state.live.beats && state.live.beats[beatId]) return sendJson(res, 200, Object.assign({ ok: true, cached: true }, state.live.beats[beatId]));
+        const cmds = Array.isArray(body.commands) ? body.commands.slice(0, 4) : [];
+        const results = [], eventsOut = [], cues = [], rejected = [];
+        const rollPacket = buildRollPacket(state.meta.seed, Math.max(1, state.meta.turn), ['player', ...state.roster]);
+        const ctx = { rollPacket, used: {} };
+        for (const raw of cmds) {
+          const tool = String(raw && (raw.tool || raw.op) || '').toUpperCase();
+          if (!LIVE_TOOLS.has(tool)) { rejected.push({ tool, reason: 'tool not allowed in live commit' }); continue; }
+          const beforeEv = state.eventLog.length;
+          const r = executeTool(state, actorId, tool, raw && raw.args && typeof raw.args === 'object' ? raw.args : {}, ctx);
+          results.push({ tool, ok: r.ok, result: r.result, rejected: r.rejected || null });
+          if (!r.ok) { rejected.push({ tool, reason: r.rejected || 'rejected' }); continue; }
+          const added = state.eventLog.slice(beforeEv);
+          for (const e of added) { e.live = true; e.liveBeatId = beatId; }
+          for (const e of added) eventsOut.push({ id: e.id, type: e.type, actor: e.actor, targets: e.targets, location: e.location, text: eventText(e), payload: e.payload, live: true });
+          cues.push(...(r.visualCues || []));
+        }
+        if (body.affect_deltas && typeof body.affect_deltas === 'object') R.addAffect(state, actorId, body.affect_deltas);
+        state.live.lastSeq = (state.live.lastSeq || 0) + 1;
+        const seq = state.live.lastSeq;
+        const summaryText = eventsOut.map(e => e.text).filter(Boolean).join(' ').slice(0, 300) || results.map(r => r.tool).join(', ');
+        const entry = { id: 'live_' + seq, seq, beatId, turn: state.meta.turn, actorId, actor: actorId, tool: cmds.map(c => String(c && (c.tool || c.op) || '').toUpperCase()).join(','), text: summaryText, summary: summaryText, targets: eventsOut.flatMap(e => e.targets || []), location: actor.location, eventIds: eventsOut.map(e => e.id), cues, at: Date.now(), consumedByTurn: null };
+        state.live.liveLog.push(entry); if (state.live.liveLog.length > 200) state.live.liveLog.shift();
+        state.live.commitsThisTurn = (state.live.commitsThisTurn || 0) + 1;
+        const payload = { ok: true, beatId, results, events: eventsOut, cues, rejected: rejected.length ? rejected : null, live: { commitsThisTurn: state.live.commitsThisTurn, entryId: entry.id } };
+        state.live.beats[beatId] = payload;
+        save(state);
+        return sendJson(res, 200, payload);
+      }
+      if (req.method === 'POST' && p === '/api/live/checkpoint') {
+        const body = await readBody(req);
+        const state = load(String(body.sessionId || ''));
+        if (!state) return sendJson(res, 404, { ok: false, error: 'session not found' });
+        const cp = body.sceneCheckpoint;
+        if (!cp || typeof cp !== 'object' || cp.v !== 1) return sendJson(res, 400, { ok: false, error: 'sceneCheckpoint v1 object required' });
+        const size = JSON.stringify(cp).length; if (size > 160000) return sendJson(res, 413, { ok: false, error: 'sceneCheckpoint too large (' + size + ' bytes)' });
+        state.scene = state.scene || {}; state.scene.checkpoint = cp; state.scene.checkpointTurn = state.meta.turn;
+        save(state);
+        return sendJson(res, 200, { ok: true, stored: size, turn: state.meta.turn });
+      }
+      if (req.method === 'GET' && p === '/api/mind/state') {
+        const state = load(String(url.searchParams.get('sessionId') || ''));
+        if (!state) return sendJson(res, 404, { ok: false, error: 'session not found' });
+        const ms = mindStateFor(state);
+        return sendJson(res, 200, {
+          ok: true, sessionId: state.meta.sessionId, turn: state.meta.turn, venue: (state.scene && state.scene.venue) || 'tavern', owner: state.scene && state.scene.owner || null,
+          activeScene: state.scene && state.scene.activeScene || null, sceneCheckpoint: !!(state.scene && state.scene.checkpoint),
+          mind: { calls: ms.calls || 0, actors: ms.actors || {}, lastTurns: (ms.lastTurns || []).slice(-12) },
+          live: { commits: state.live && state.live.liveLog ? state.live.liveLog.length : 0, log: (state.live && state.live.liveLog || []).slice(-10), commitsThisTurn: state.live && state.live.commitsThisTurn || 0 },
+          digest: state.sceneDigest || buildSceneDigest(state, {}),
+          budgets: { maxConcurrent: 2, minIntervalMs: 2500, callsPerMin: 20, thinkIntervalMs: [4000, 6500] }
+        });
+      }
       if (req.method === 'POST' && p === '/api/resume') {
         const body = await readBody(req); const state = load(String(body.sessionId || ''));
         if (!state) return sendJson(res, 404, { error: 'session not found' });
-        return sendJson(res, 200, { ok: true, view: publicView(state), lastResponse: state.lastTurnResponse ? state.lastTurnResponse.response : null });
+        return sendJson(res, 200, { ok: true, view: publicView(state), lastResponse: state.lastTurnResponse ? state.lastTurnResponse.response : null, sceneCheckpoint: state.scene && state.scene.checkpoint || null, sceneDigest: state.sceneDigest || null, mind: state.mindState || null });
       }
       if (req.method === 'GET' && p === '/api/sessions') {
         const rows = fs.existsSync(SESSIONS) ? fs.readdirSync(SESSIONS).filter(f => /^eg2-[a-z0-9]+\.json$/.test(f)).map(f => {

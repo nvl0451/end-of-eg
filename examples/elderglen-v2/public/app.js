@@ -325,7 +325,8 @@ function renderTurn(res, opts = {}) {
   renderHud(S.view);
   if (!opts.replay) {
     // character dialogue pops as anchored speech bubbles; engine events become quiet notifications
-    speechShowFromDialogue(res.dialogue || []);
+    const liveSays = (res.liveEvents || []).filter(e => e && e.type === 'LIVE_SAY' && e.payload && e.payload.text).map(e => { const c = ((S.view && S.view.characters) || []).find(x => x.id === e.actor); return { id: e.actor, name: (c && c.name) || e.actor, text: e.payload.text }; });
+    speechShowFromDialogue((res.dialogue || []).concat(liveSays));
     announceTurn(res, opts.prevView, S.view);
     checkAchievements(S.view);
   } else if (S.view && S.view.pending) {
@@ -1079,9 +1080,11 @@ async function submitAction(text) {
   $('feed').appendChild(pendingEntry); $('feed').scrollTop = $('feed').scrollHeight;
   const prevView = viewSnapshot(S.view);
   try {
-    const res = await api('/api/turn', { sessionId: S.sessionId, action, turnId: 't-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6) });
+    const digest = (window.EGLivingAdapter && typeof window.EGLivingAdapter.collectDigest === 'function') ? window.EGLivingAdapter.collectDigest() : undefined;
+    const res = await api('/api/turn', { sessionId: S.sessionId, action, turnId: 't-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6), ...(digest ? { digest } : {}) });
     pendingEntry.remove();
     renderTurn(res, { prevView });
+    if (window.EGLivingAdapter && typeof window.EGLivingAdapter.saveCheckpoint === 'function') window.EGLivingAdapter.saveCheckpoint(S.sessionId);
   } catch (e) {
     pendingEntry.remove();
     if (e.data && e.data.view) { S.view = e.data.view; syncTavernStage(S.view); renderHud(S.view); }
@@ -1118,6 +1121,7 @@ async function continueSession(id) {
     const ending = $('ending-card'); ending.classList.add('hidden'); ending.classList.remove('victory', 'defeat', 'neutral');
     if (res.lastResponse && res.lastResponse.turn >= 1) { renderTurn(res.lastResponse, { replay: true }); }
     else { renderOpening(); syncTavernStage(res.view); visualApply(res.view.visual || {}); renderHud(res.view); }
+    if (res.sceneCheckpoint && window.EGLivingAdapter && typeof window.EGLivingAdapter.restoreCheckpoint === 'function') setTimeout(() => { try { window.EGLivingAdapter.restoreCheckpoint(res.sceneCheckpoint); } catch (e) { /* ignore */ } }, 1100);
     setQuickActions();
     loadAchievements(); checkAchievements(res.view);
     if (res.view.pending) showPending(res.view.pending);

@@ -1453,6 +1453,7 @@ function syncGame(view) {
   const prevShown = !!(S.game.active && S.game.shown);
   const prevLoc = S.game.loc;
   S.game.view = view || null;
+  if (window.EGLivingAdapter) { try { window.EGLivingAdapter.syncView(view); } catch { /* ignore */ } }
   const active = !!(view && view.player);
   const loc = active ? view.player.location : null;
   const def = loc && STAGE_LOCS[loc] ? STAGE_LOCS[loc] : null;
@@ -1735,6 +1736,10 @@ function applyCue(c) {
     if (c.space) enterSpace(String(c.space));
   } else if (type === 'CHAPTER_CARD' || type === 'MOVE' || type === 'SCENE') {
     // handled by the surrounding v2 UI / location sync
+  }
+  // M2 living adapter: translate kernel cues into body stimuli / scene scripts (guarded against recursion)
+  if (window.EGLivingAdapter && !applyCue._inAdapter) {
+    applyCue._inAdapter = true; try { window.EGLivingAdapter.applyCue(c); } catch { /* ignore */ } finally { applyCue._inAdapter = false; }
   }
 }
 

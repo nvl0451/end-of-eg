@@ -1,0 +1,51 @@
+{
+  "scenario": "order_mira",
+  "title": "Mira serves a table and returns to the bar",
+  "observation": {
+    "self": {
+      "id": "mira",
+      "name": "Mira",
+      "zone": "bar",
+      "posture": "stand",
+      "action": "serving"
+    },
+    "scene": {
+      "venue": "tavern",
+      "timeOfDay": "night",
+      "anchors": [
+        "tableA_side",
+        "bar_front_1"
+      ],
+      "visible": [
+        {
+          "id": "player",
+          "dist": 3.1
+        }
+      ],
+      "fire": null
+    },
+    "availableActions": [
+      "serve",
+      "talk",
+      "idle"
+    ],
+    "availableVerbs": [
+      "say",
+      "go_to",
+      "act",
+      "wait"
+    ],
+    "percepts": [],
+    "lastSeq": 6
+  },
+  "expect": {
+    "steps": [
+      "go_to",
+      "say",
+      "act",
+      "go_to",
+      "wait"
+    ],
+    "intentIncludes": "serve"
+  }
+}

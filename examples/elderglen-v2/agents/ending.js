@@ -19,7 +19,9 @@ function endingFacts(state) {
     truth: { killer_id: state.truth.killer_id, killerName: state.characters[state.truth.killer_id].name, motive: state.truth.motive, method: state.truth.method, frame: state.truth.frame, victim: state.truth.mask },
     cluesFound: state.clues.filter(c => c.found).map(c => ({ id: c.id, fragment: c.fragment })),
     characters: state.roster.map(id => { const c = state.characters[id]; return { id, name: c.name, status: c.status, location: c.location, trust: c.affect.trust, mode: c.mode, role: c.role }; }),
-    keyEvents: state.eventLog.filter(e => ['CRIME', 'ARREST', 'MURDER_SOLVED', 'TRUTH', 'ATTACK', 'DUEL_WON', 'DUEL_LOST', 'INSTA_KILL', 'TAVERN_OWNED', 'VILLAGE_STEP', 'CLUE_FOUND'].includes(e.type)).slice(-30).map(e => ({ turn: e.turn, type: e.type, actor: e.actor, targets: e.targets, location: e.location }))
+    story: state.story ? { verdict: state.story.verdict, reason: state.story.reason, truthTold: !!state.story.truthTold, confession: !!state.story.confession, gatesOpen: Object.keys(state.story.gatesOpen || {}), witnessesBroken: Object.keys(state.story.witnessBroken || {}), heat: state.story.heat } : null,
+    caseTruth: state.case ? { layers: (state.case.layers || []).map(l => l.title), witness: state.case.witness ? state.case.witness.name : null, omen: !!state.case.omenClue } : null,
+    keyEvents: state.eventLog.filter(e => ['CRIME', 'ARREST', 'MURDER_SOLVED', 'TRUTH', 'ATTACK', 'DUEL_WON', 'DUEL_LOST', 'INSTA_KILL', 'TAVERN_OWNED', 'VILLAGE_STEP', 'CLUE_FOUND', 'CONFESSION', 'WITNESS_SPEAKS', 'OMEN_READ', 'CLUE_DESTROYED'].includes(e.type)).slice(-30).map(e => ({ turn: e.turn, type: e.type, actor: e.actor, targets: e.targets, location: e.location }))
   };
 }
 
@@ -27,6 +29,7 @@ function defaultVerdict(state) {
   const reason = (state.endingReason && state.endingReason.reason) || 'other';
   if (reason === 'insta_kill') return 'retaliated';
   if (reason === 'deathmatch') return 'slain';
+  if (state.story && state.story.verdict === 'solved') return 'solved';
   if (state.progress.murderSolved) return 'solved';
   if (/exile/i.test(reason)) return 'exiled';
   if (/death|kill/i.test(reason)) return 'fallen';
@@ -105,6 +108,8 @@ async function runEndingAgent({ state, client }) {
   }
   const forced = defaultVerdict(state);
   if (forced === 'retaliated' || forced === 'slain') verdict = forced; // kernel overrides for lethal/deathmatch endings
+  // the story referee verdict is canonical: a lost case can never be 'solved', a solved case stays solved
+  if (state.story && state.story.verdict === 'unsolved' && verdict === 'solved' && !['retaliated', 'slain'].includes(forced)) { rejected.push({ tool: 'SET_VERDICT', reason: 'story referee verdict is unsolved; engine downgraded solved → unsolved' }); verdict = 'unsolved'; }
   if (!verdict) verdict = forced;
   // Kernel consistency: solved requires progress.murderSolved; otherwise downgrade.
   if (verdict === 'solved' && !state.progress.murderSolved) { rejected.push({ tool: 'SET_VERDICT', reason: 'verdict solved requires progress.murderSolved; engine downgraded to unsolved' }); verdict = 'unsolved'; }

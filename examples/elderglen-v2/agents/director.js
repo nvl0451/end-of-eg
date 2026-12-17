@@ -4,6 +4,8 @@ const { catalogFor, validateToolCall } = require('../engine/registry.js');
 const { executeDirectorTool } = require('../engine/commit.js');
 const { str, visualText } = require('../engine/world.js');
 const E = require('../engine/epics.js');
+const { buildSceneDigest } = require('../engine/digest.js');
+const ST = require('../engine/story.js');
 
 const DIRECTOR_TIMEOUT_MS = Math.max(1000, Number(process.env.EG_DIRECTOR_TIMEOUT_MS) || 4500);
 const SYSTEM_DIRECTOR = (state) => {
@@ -12,12 +14,16 @@ const SYSTEM_DIRECTOR = (state) => {
 YOUR ONLY OUTPUT:
 1) narration — 2–4 vivid sentences in ${state.config.language || 'English'} describing the scene, consequences and atmosphere of this turn. Never write or quote NPC dialogue (the SAY commands are shown separately and verbatim); never invent facts, characters, clues or outcomes that contradict TurnReport; never mention JSON, tools, prompts or AI.
 2) commands — 0–2 typed DIRECTOR tool calls to steer pacing/plot/atmosphere. Allowed tools (required args): ${menu}.
-RULES: You do NOT decide stats, damage, discoveries, statuses, progress, trust deltas, or dialogue; the deterministic kernel already did. Use commands to add pressure, advance clocks, assign orders/search, dispatch patrols, trigger whitelisted events, spread rumours (rarely — the engine limits this to once every 3 turns), stage scenes, schedule arrivals, or set weather/fog/smoke/lighting/camera/sound. Never exceed 2 commands. If nothing is needed, return []. Vary your commands across turns and keep continuity with recentNarrations — do not repeat the same tool robotically every turn.
+RULES: You do NOT decide stats, damage, discoveries, statuses, progress, trust deltas, or dialogue; the deterministic kernel already did. Never write or quote NPC lines. Use commands to add pressure, advance clocks, assign orders/search, dispatch patrols, trigger whitelisted events (fire_starts, blackout, chandelier_falls, brawl_starts, music_starts, bell_tolls, messenger_arrives, patrol_arrives, crowd_gathers, rumor_wave), spread rumours (rarely — max once every 3 turns), stage scenes (OPEN_SCENE {sceneId, location, participants?, params?{positions, rules, roleHints, venue, durationTurns}}, CLOSE_SCENE, DIRECT_BEAT {sceneId, beat} for accents like toast/blackout/guards_enter), change the venue (SET_VENUE {venue: 'tavern'|'fight_club'} — fight_club only if the player owns the Ram), open/close story gates (SET_GATE {space: 'hut_in'|'castle_in'|'forest', open?, reason?}), schedule arrivals, or set weather/fog/smoke/lighting/camera/sound. sceneDigest tells you what ACTUALLY happened in the 60fps diorama and among live minds; story tells you the investigation state (clues/gates/witnesses/omen/heat); use them to pace act II/III. Never exceed 2 commands. If nothing is needed, return []. Vary your commands across turns and keep continuity with recentNarrations — do not repeat the same tool robotically every turn.
 RUMOURS ARE BACKSTAGE: rumours in the context (rumors, hidden beliefs, SPREAD_RUMOR) are the village's undercurrent. In narration NEVER report "a rumour is spreading", never quote gossip as a bulletin, and never expose the rumour machinery. Let the tension surface indirectly: averted eyes, lowered voices, a table going quiet, sudden wariness, a hard look from a guard — make the player FEEL the paranoia, not read its mechanics.
 Return ONLY JSON: {"narration":"...","commands":[{"tool":"TOOL_NAME","args":{}}]}`;
 };
 
-function buildDirectorContext(state, report) {
+function buildDirectorContext(state, report, opts = {}) {
+  const bodyDigest = opts.bodyDigest || null;
+  const sceneDigest = buildSceneDigest(state, { body: bodyDigest });
+  const storyPub = ST.publicStory(state);
+  const owned = (state.scene && state.scene.owner === 'player') || state.progress.tavernStep >= 2 || !!state.flags.tavernOwned;
   const chars = state.roster.map(id => {
     const c = state.characters[id];
     return {
@@ -51,13 +57,27 @@ function buildDirectorContext(state, report) {
     atmosphereText: visualText(state),
     recentNarrations: (state.recent || []).slice(-3).map(r => ({ turn: r.turn, location: r.loc, narration: r.narration })),
     epics: E.epicContext(state),
+    scene: { venue: (state.scene && state.scene.venue) || 'tavern', owner: (state.scene && state.scene.owner) || null, activeScene: state.scene && state.scene.activeScene || null, fire: state.scene && state.scene.fire || null },
+    sceneDigest,
+    liveEvents: sceneDigest.liveEvents,
+    availableSceneTools: ['SET_VENUE', 'SET_GATE', 'OPEN_SCENE', 'CLOSE_SCENE', 'DIRECT_BEAT', 'TRIGGER_EVENT', 'SET_ORDER', 'DISPATCH_PATROL', 'SCHEDULE_ARRIVAL', 'SPREAD_RUMOR', 'ADVANCE_CLOCK', 'SET_PRESSURE', 'ESCALATE_SECURITY', 'SET_WEATHER', 'SET_ATMOSPHERE', 'SET_LIGHT', 'SPAWN_SMOKE', 'DROP_PROP', 'SHAKE_CAMERA', 'FOCUS_CAMERA', 'PLAY_SOUND_CUE'],
+    venueOptions: ['tavern', 'fight_club'], canSetFightClub: owned,
+    story: {
+      case: { victim: state.truth.mask.alias, occupation: state.truth.mask.occupation, site: storyPub.case.site, magic: storyPub.case.magic, witnessHint: storyPub.case.witnessHint },
+      gates: Object.fromEntries(Object.entries(storyPub.gates).map(([k, g]) => [k, { open: g.open, methods: (g.methods || []).map(m => m.id) }])),
+      cluesFound: storyPub.clues.filter(c => c.found).map(c => c.id), cluesDestroyed: state.clues.filter(c => c.state === 'destroyed').map(c => c.id),
+      witnessesBroken: storyPub.witnessesBroken, witnessSaid: storyPub.witnessSaid, omen: storyPub.omen, heat: storyPub.heat, standing: storyPub.standing, coins: storyPub.coins,
+      confession: storyPub.confession, truthTold: storyPub.truthTold, verdict: storyPub.verdict, reason: storyPub.reason,
+      layers: (state.case && state.case.layers || []).map(l => ({ id: l.id, title: l.title, pressure: l.pressure }))
+    },
     report: compactReport
   };
 }
 
-async function runDirector({ state, report, client }) {
+async function runDirector({ state, report, client, bodyDigest = null }) {
   if (!client) throw new Error('Director requires an LLM client (no deterministic fallback).');
-  const context = buildDirectorContext(state, report);
+  const context = buildDirectorContext(state, report, { bodyDigest });
+  state.sceneDigest = context.sceneDigest;
   let narration = '', rawCommands = [];
   let res;
   try {

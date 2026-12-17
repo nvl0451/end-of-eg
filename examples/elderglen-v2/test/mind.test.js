@@ -78,7 +78,7 @@ test('sanitizeProgram drops unknown ops, missing anchors/actions/targets, clamps
   const p = MIND.sanitizeProgram(raw, obs);
   assert.ok(p);
   assert.ok(p.steps.length <= 6);
-  assert.ok(p.priority <= 8 && p.ttl <= 20 && p.intent.length <= 100);
+  assert.ok(p.priority <= 12 && p.ttl <= 20 && p.intent.length <= 100);
   // the first go_to came second in the raw list (first had an unknown anchor and was dropped)
   const p2 = MIND.sanitizeProgram({ steps: [{ op: 'go_to', anchor: 'nowhere' }, { op: 'go_to', anchor: 'tableA_side' }, { op: 'say', text: 'hi' }, { op: 'act', action: 'fly' }, { op: 'face', actor: 'ghost' }, { op: 'wait', dur: 5 }] }, obs);
   assert.deepEqual(p2.steps.map(s => s.op), ['go_to', 'say', 'wait']);

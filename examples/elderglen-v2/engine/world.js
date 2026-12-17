@@ -389,6 +389,8 @@ function createSkeleton(rawConfig) {
     progress: { murderSolved: false, truthTold: false, tavernStep: 0, villageStep: 0, villageUnlocked: false },
     flags: {}, scenes: [], scheduled: [], pressures: {}, offscreen: {},
     epics: { active: [], completed: [], history: [] },
+    scene: { venue: 'tavern', owner: null, activeScene: null, fire: null, checkpoint: null },
+    live: { liveLog: [], beats: {}, commitsThisTurn: 0, turn: 0, paused: false, lastSeq: 0 },
     visual: defaultVisual(), eventLog: [], journal: [], recent: [],
     chronicle: { chapters: [], storySoFar: '' }, ending: null, endingReason: null,
     agentSessions: {}, startMeta: { relationModifiers: 0 }, bootWarnings: [], turnCounter: 0,
@@ -599,6 +601,11 @@ function migrateState(state) {
   if (state.meta.lastTurnResponse === undefined) state.meta.lastTurnResponse = null;
   if (!state.startMeta) state.startMeta = { relationModifiers: 0 };
   if (!state.epics) state.epics = { active: [], completed: [], history: [] };
+  if (!state.scene) state.scene = { venue: 'tavern', owner: null, activeScene: null, fire: null, checkpoint: null };
+  if (!state.scene.venue) state.scene.venue = 'tavern';
+  if (!state.live) state.live = { liveLog: [], beats: {}, commitsThisTurn: 0, turn: state.meta.turn || 0, paused: false, lastSeq: 0 };
+  if (!Array.isArray(state.live.liveLog)) state.live.liveLog = [];
+  if (!state.live.beats) state.live.beats = {};
   if (state.meta.lastDirectorRumorTurn === undefined) state.meta.lastDirectorRumorTurn = null;
   if (state.meta.lastNpcRumorTurn === undefined) state.meta.lastNpcRumorTurn = null;
   if (state.meta.spouseQuarrelTurn === undefined) state.meta.spouseQuarrelTurn = null;
@@ -654,6 +661,8 @@ function publicView(state) {
     items: player.inventory.map(id => itemView(state, id)).filter(Boolean),
     hereItems: Object.values(state.items || {}).filter(it => it && it.location === player.location && !it.holder && !it.consumed).map(it => ({ id: it.id, name: it.name, category: it.category })),
     visual: state.visual,
+    scene: { venue: (state.scene && state.scene.venue) || 'tavern', owner: (state.scene && state.scene.owner) || null, activeScene: state.scene && state.scene.activeScene ? { ...state.scene.activeScene } : null, fire: state.scene && state.scene.fire ? { ...state.scene.fire } : null },
+    live: { commits: state.live && state.live.liveLog ? state.live.liveLog.length : 0, recent: state.live && state.live.liveLog ? state.live.liveLog.slice(-6).map(b => ({ beatId: b.beatId || null, actor: b.actorId || b.actor, tool: b.tool, text: b.text || b.summary || '', turn: b.turn })) : [] },
     scenes: state.scenes, clocks: state.clocks, threads: state.threads, journal: state.journal.slice(-12),
     offscreenCast: Object.values(state.offscreen || {}).map(c => ({ id: c.id, name: c.name, archetype: c.archetype, location: c.location, status: c.status })),
     epics: { active: (state.epics && state.epics.active || []).map(e => ({ id: e.id, title: e.title, stage: e.stage, stageTitle: e.stageTitle, location: e.location, visualCue: e.visualCue || null })), completed: (state.epics && state.epics.completed || []).map(e => ({ id: e.id, title: e.title, completedTurn: e.completedTurn })) },

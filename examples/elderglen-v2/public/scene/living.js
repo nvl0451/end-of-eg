@@ -2365,6 +2365,9 @@
             pushPercept(a, { kind: 'sound', source: { type: 'environment', id: 'chandelier', name: 'chandelier' }, zone: zoneOf(cx, cz), dist: +d.toFixed(2), certainty: 0.9, summary: 'A crash of iron and glass — the chandelier has fallen.', data: { hazard: 'chandelier', action: 'fall' }, salience: 0.8 });
           }
         }
+      } else if (type === 'percept') {
+        const text = ev.text != null ? String(ev.text).slice(0, 220) : '';
+        if (text) for (const a of sim.actors.values()) { if (!a.active || a.outside || a.dead) continue; selfPercept(a, text, ev.data || { stimulus: true }, ev.salience != null ? +ev.salience : 0.6); }
       } else if (type === 'flinch' || type === 'startle') {
         const targets = ev.actor ? [sim.actors.get(ev.actor)] : actorArr;
         const who = ev.by && sim.actors.get(ev.by);

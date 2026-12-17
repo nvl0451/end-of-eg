@@ -416,7 +416,34 @@ function observationForNpc(state, ch) {
   return out;
 }
 
+// Director / story layer: open or close a gate directly (SET_GATE) with a reason/method.
+function setGate(state, space, open, method, reason) {
+  const run = syncRunFromState(state), cs = caseOf(state);
+  const g = cs.gates[space];
+  if (!g) return { ok: false, reason: 'unknown gate ' + space };
+  const before = snap(state);
+  if (open === false) { delete run.gatesOpen[space]; }
+  else { run.gatesOpen[space] = String(method || 'director'); if (space === 'forest' && run.time === 'night') { /* forest bond / method lets the night road open */ } }
+  ST_note(state, open === false ? 'gate_closed' : 'gate_open', { space, method: method || (open === false ? null : 'director'), reason: reason || '' });
+  return { ok: true, space, open: open !== false, method: run.gatesOpen[space] || null, before, label: gateLabel(state, space), location: GATE_LOCATION[space] || g.location };
+}
+function ST_note(state, type, data) { const run = story(state); run.log = run.log || []; run.log.push(Object.assign({ turn: state.meta.turn, type }, data || {})); }
+
+// Fire/destruction: burnable, not-yet-found clue carriers at a location are destroyed (clue.state='destroyed').
+function destroyBurnableClues(state, loc) {
+  const destroyed = [];
+  for (const c of state.clues) {
+    if (c.location !== loc || c.found || !(c.physical && c.physical.burnable)) continue;
+    c.state = 'destroyed'; if (c.physical) c.physical.state = 'destroyed';
+    const cs = caseOf(state), sc = cs.clues.find(x => x.id === c.id); if (sc) { sc.state = 'destroyed'; sc.physical = Object.assign({}, sc.physical, { state: 'destroyed' }); }
+    destroyed.push(c.id);
+  }
+  if (destroyed.length) { const run = story(state); run.destroyed = Array.from(new Set((run.destroyed || []).concat(destroyed))); }
+  return destroyed;
+}
+
 module.exports = {
+  setGate, destroyBurnableClues, ST_note,
   buildWorldStory, story, caseOf, syncRunFromState, syncClueState, snap, diffEvents, onTurnStart, afterTurn,
   currentGateSpace, searchSpaceFilter, searchAccessible, afterSearch, gateHint, prepGate, attemptGate, runErrand,
   storySocial, readOmen, accuse, markSolved, onNpcConfess, syncMysteryToStory, syncClueTextToStory, publicStory,

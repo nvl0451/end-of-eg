@@ -1,0 +1,60 @@
+{
+  "scenario": "greeting_bram",
+  "title": "Bram greets the stranger and returns to the bar",
+  "observation": {
+    "self": {
+      "id": "bram",
+      "name": "Bram",
+      "zone": "bar",
+      "posture": "stand",
+      "action": "tending the bar"
+    },
+    "scene": {
+      "venue": "tavern",
+      "timeOfDay": "night",
+      "anchors": [
+        "bar_front_2",
+        "tableA_side"
+      ],
+      "visible": [
+        {
+          "id": "player",
+          "name": "The stranger",
+          "role": "player",
+          "zone": "bar",
+          "dist": 2.1
+        }
+      ],
+      "fire": null
+    },
+    "availableActions": [
+      "work",
+      "talk",
+      "idle"
+    ],
+    "availableVerbs": [
+      "say",
+      "go_to",
+      "act",
+      "wait"
+    ],
+    "percepts": [
+      {
+        "t": 4,
+        "kind": "sight",
+        "summary": "The stranger walks in."
+      }
+    ],
+    "lastSeq": 4
+  },
+  "expect": {
+    "steps": [
+      "go_to",
+      "say",
+      "act",
+      "wait"
+    ],
+    "speechIncludes": "",
+    "intentIncludes": "greet"
+  }
+}
