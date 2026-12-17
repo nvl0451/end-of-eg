@@ -107,9 +107,11 @@ const RENDER_W = 1280, RENDER_H = 720, FOV = 56 * Math.PI / 180;
 const GRADES = ['neutral', 'warm', 'cold', 'blood', 'ash'];
 const WEATHERS = ['clear', 'rain', 'storm', 'fog', 'snow'];
 const LAB_IDS = ['mira', 'bram'];
+const SIM_IDS = ['mira', 'bram', 'igan', 'elyra'];
+const PIT_CX = -0.25, PIT_CZ = 0.25;
 const LAB_SPOTS = { mira: { x: -1.2, z: 2.2, yaw: 7 }, bram: { x: 1.2, z: 2.2, yaw: -7 } };
 const LAB_HOME = { target: [0.3, 1.08, 1.3], dist: 5.9, yaw: 0.02, pitch: 0.06 };
-const BUILD_ACTORS = [{ id: 'mira', mood: 'calm' }, { id: 'bram', mood: 'calm' }];
+const BUILD_ACTORS = [{ id: 'mira', mood: 'calm' }, { id: 'bram', mood: 'calm' }, { id: 'igan', mood: 'calm' }, { id: 'elyra', mood: 'calm' }];
 const ACTION_GROUP_ORDER = ['Ambient', 'Social', 'Work', 'Movement', 'Combat', 'Fun', 'States'];
 
 const GFX = window.EGGraphics;
@@ -146,7 +148,8 @@ const S = {
   ready: false, running: false, raf: 0, lastTs: 0, t: 0, labClock: 0, fps: 0, fpsAcc: 0, fpsN: 0, fpsAt: 0, lastFilter: '', renderCam: null,
   cam: null, home: null, camAnim: null, focusReturnAt: 0, lastVisualFocus: 'wide', sway: 1, drag: null, lastGameSession: null,
   mobile: MOBILE, fxW: RENDER_W, fxH: RENDER_H, lastHud: 0, lastHudText: '', lowFps: 0, adaptStage: 0, readyAt: 0,
-  lab: { active: false, actor: 'mira', mode: 'center', current: { mira: 'idle', bram: 'idle' }, timers: { mira: 0, bram: 0 }, rage: { mira: false, bram: false } },
+  sim: null, simFireSmoke: 0, lastFireSmoke: 0, fireVisuals: [], paintedOrig: null, paintedK: {}, lastSimHudAt: 0, paintAcc: 0, barkNext: 0, barks: [],
+  lab: { active: false, actor: 'mira', mode: 'center', venue: 'tavern', current: { mira: 'idle', bram: 'idle' }, timers: { mira: 0, bram: 0 }, rage: { mira: false, bram: false } },
   game: { active: false, tavern: false, view: null, actors: [] },
   fx: FX,
 };
@@ -210,7 +213,8 @@ function createDom() {
     <aside class="eg-lab-panel">
       <div class="eg-lab-section">
         <div class="eg-lab-row"><span>Actor</span><div class="eg-seg" id="eg-lab-actors"><button type="button" data-actor="mira" class="on">Mira</button><button type="button" data-actor="bram">Bram</button><button type="button" data-actor="both">Both</button></div></div>
-        <div class="eg-lab-row"><span>Mode</span><div class="eg-seg" id="eg-lab-modes"><button type="button" data-mode="center" class="on">Stage center</button><button type="button" data-mode="ambient">Ambient patrol</button></div></div>
+        <div class="eg-lab-row"><span>Mode</span><div class="eg-seg" id="eg-lab-modes"><button type="button" data-mode="center" class="on">Stage center</button><button type="button" data-mode="ambient">Living sim</button></div></div>
+        <div class="eg-lab-row"><span>Venue</span><div class="eg-seg" id="eg-lab-venues"><button type="button" data-venue="tavern" class="on">Tavern</button><button type="button" data-venue="fight_club">Fight club</button></div></div>
         <div class="eg-lab-row"><span>Preview</span><div class="eg-seg" id="eg-lab-view"><button type="button" data-view="room" class="on">Tavern</button><button type="button" data-view="studio">Isolated black</button></div></div>
         <div class="eg-lab-current" id="eg-lab-current">Loading the room…</div>
       </div>
@@ -232,6 +236,7 @@ function createDom() {
           <button type="button" class="eg-fx-btn big" data-fx="fogbank">Fog bank</button>
           <button type="button" class="eg-fx-btn big" data-fx="dust">Dust burst</button>
           <button type="button" class="eg-fx-btn big warn" data-fx="fire">Fire starts</button>
+          <button type="button" class="eg-fx-btn big" data-fx="resetworld">Reset scene</button>
           <button type="button" class="eg-fx-btn big warn" data-fx="chand">Drop chandelier</button>
           <button type="button" class="eg-fx-btn big" data-fx="chandreset">Reset chandelier</button>
           <button type="button" class="eg-fx-btn big" data-fx="shake">Shake camera</button>
@@ -496,11 +501,12 @@ function loadClassicScript(src) {
 // The Ink Studio bundle (15 MB) and the imported cast meshes (1.7 MB) are loaded off the start-screen critical path.
 // They are fetched after first paint / before the Lab or the tavern needs them, instead of parsing up front.
 function ensureSceneScripts() {
-  const scriptsReady = typeof window.makeBuilder === 'function' && window.EGInkCast;
+  const scriptsReady = typeof window.makeBuilder === 'function' && window.EGInkCast && window.EGLiving;
   const mod = ensureRendererModule();
   if (scriptsReady) return mod.then(() => {});
   if (!sceneScriptsPromise) {
     sceneScriptsPromise = (async () => {
+      if (!window.EGLiving) await loadClassicScript('/scene/living.js');
       if (typeof window.makeBuilder !== 'function') await loadClassicScript('/ink/dist/ink-studio.browser.js');
       if (!window.EGInkCast) await loadClassicScript(MOBILE ? '/scene/ink_cast_lod.js' : '/scene/ink_cast.js');
       await mod;
@@ -557,29 +563,39 @@ async function ensureWorld() {
 function setupGameScene(resetCamera = true) {
   if (!S.world || S.lab.active) return;
   S.world.clearActorOverrides();
-  const actors = [];
-  const chars = (S.game.view && S.game.view.characters) || [];
-  for (const id of LAB_IDS) {
-    const c = chars.find(x => x.id === id);
-    if (c && c.status === 'alive' && c.location === 'tavern' && !c.hidden) {
-      const mood = ['enraged', 'hunting', 'fighting', 'retaliator', 'provoked', 'calm'].includes(c.mode) ? c.mode : 'calm';
-      actors.push({ id, mood });
-    }
-  }
-  S.game.actors = actors;
-  S.world.direct(actors);
+  const sim = ensureSim();
+  if (sim) { sim.resume(); syncSimEnvFromView(S.game.view); }
+  refreshActors();
   if (resetCamera) setCameraHome(gameHomeCam());
 }
 
 function setupLabScene() {
   if (!S.world) return;
   S.world.clearActorOverrides();
-  S.world.direct([{ id: 'mira', mood: 'calm' }, { id: 'bram', mood: 'calm' }]);
-  for (const id of LAB_IDS) {
-    const spot = LAB_SPOTS[id];
-    S.world.setActorOverride(id, { x: spot.x, z: spot.z, yaw: spot.yaw, mode: S.lab.current[id] || 'idle' });
+  if (S.isolated) {
+    S.world.direct([{ id: 'mira', mood: 'calm' }, { id: 'bram', mood: 'calm' }]);
+    for (const id of LAB_IDS) { const spot = LAB_SPOTS[id]; S.world.setActorOverride(id, { x: spot.x, z: spot.z, yaw: spot.yaw, mode: S.lab.current[id] || 'idle' }); }
+    setCameraHome(labHomeCam());
+    return;
   }
-  setCameraHome(labHomeCam());
+  const sim = ensureSim();
+  if (sim) {
+    for (const id of SIM_IDS) sim.setActorActive(id, true);
+    if (S.lab.mode === 'ambient') {
+      sim.resume();
+      refreshActors();
+      setCameraHome(venueHomeCam(sim.venueId));
+    } else {
+      sim.pause();
+      S.world.direct(LAB_IDS.map(id => ({ id, mood: 'calm' })));
+      for (const id of LAB_IDS) { const spot = LAB_SPOTS[id]; S.world.setActorOverride(id, { x: spot.x, z: spot.z, yaw: spot.yaw, mode: S.lab.current[id] || 'idle' }); }
+      setCameraHome(labHomeCam());
+    }
+  } else {
+    S.world.direct([{ id: 'mira', mood: 'calm' }, { id: 'bram', mood: 'calm' }]);
+    for (const id of LAB_IDS) { const spot = LAB_SPOTS[id]; S.world.setActorOverride(id, { x: spot.x, z: spot.z, yaw: spot.yaw, mode: S.lab.current[id] || 'idle' }); }
+    setCameraHome(labHomeCam());
+  }
 }
 
 // ================================================================ actor lab state
@@ -603,12 +619,19 @@ function applyLabAction(id, name) {
 function setLabMode(mode, silent = false) {
   S.lab.mode = mode === 'ambient' ? 'ambient' : 'center';
   if (!S.world) { if (!silent) updateLabUI(); return; }
+  const sim = ensureSim();
   if (S.lab.mode === 'ambient') {
+    S.isolated = S.isolated && S.world === S.studioWorld;
+    if (S.isolated) { if (S.mainWorld) S.world = S.mainWorld; if (S.fxCanvas) S.fxCanvas.style.display = ''; }
     S.world.clearActorOverrides();
     S.lab.timers.mira = 0; S.lab.timers.bram = 0;
-    S.world.direct([{ id: 'mira', mood: 'calm' }, { id: 'bram', mood: 'calm' }]);
+    if (sim) { for (const id of SIM_IDS) sim.setActorActive(id, true); sim.resume(); }
+    refreshActors();
+    setCameraHome(sim && !S.isolated ? venueHomeCam(sim.venueId) : labHomeCam());
   } else {
-    S.world.direct([{ id: 'mira', mood: 'calm' }, { id: 'bram', mood: 'calm' }]);
+    if (sim) sim.pause();
+    S.world.clearActorOverrides();
+    S.world.direct(LAB_IDS.map(id => ({ id, mood: 'calm' })));
     for (const id of LAB_IDS) {
       if (!S.lab.current[id]) S.lab.current[id] = 'idle';
       const spot = LAB_SPOTS[id];
@@ -618,6 +641,372 @@ function setLabMode(mode, silent = false) {
     }
   }
   if (!silent) updateLabUI();
+}
+
+// ================================================================ living simulation integration
+function ensureSim() {
+  if (S.sim || !S.world) return S.sim;
+  const L = window.EGLiving; const w = S.world;
+  if (!L || !w.livingScene) return null;
+  S.sim = L.createSim({ actions: (window.EGCast && window.EGCast.DEFAULT_ACTIONS) || null, scene: w.livingScene, seed: 20261217 });
+  w.living = S.sim;
+  if (w.stageFx) w.stageFx.parts = S.sim.parts;
+  return S.sim;
+}
+function venueHomeCam(venue) {
+  const sim = S.sim;
+  const v = sim && sim.scene && sim.scene.venues && sim.scene.venues[venue];
+  if (v && v.camera) return { target: v.camera.target.slice(), dist: v.camera.dist, yaw: v.camera.yaw, pitch: v.camera.pitch };
+  return labHomeCam();
+}
+function syncSimEnvFromView(view) {
+  const sim = S.sim; if (!sim || !view || !view.visual) return;
+  const v = view.visual;
+  if (v.timeOfDay) sim.setTimeOfDay(v.timeOfDay);
+  if (v.weather && v.weather.type) sim.setWeather(v.weather.type, v.weather.intensity);
+}
+function simRunning() {
+  if (!S.sim || S.isolated) return false;
+  if (S.lab.active) return S.lab.mode === 'ambient' && S.world === S.mainWorld;
+  return !!(S.game.active && S.game.tavern);
+}
+function refreshActors() {
+  const w = S.world; if (!w || !w.direct || S.isolated) return;
+  if (S.lab.active) {
+    if (S.lab.mode === 'center') { w.direct(LAB_IDS.map(id => ({ id, mood: 'calm' }))); return; }
+    const sim = ensureSim(); if (!sim) return;
+    w.direct(sim.activeActors().map(a => ({ id: a.id, mood: 'calm' })));
+    return;
+  }
+  if (S.game.active && S.game.tavern) {
+    const sim = ensureSim();
+    const chars = (S.game.view && S.game.view.characters) || [];
+    const allIn = !!(sim && sim.venueId !== 'tavern');
+    const actors = [];
+    for (const id of SIM_IDS) {
+      const c = chars.find(x => x.id === id);
+      const on = allIn || !!(c && c.status === 'alive' && c.location === 'tavern' && !c.hidden);
+      if (sim) sim.setActorActive(id, on);
+      const out = !!(sim && sim.actors.get(id) && sim.actors.get(id).outside);
+      if (on && !out) actors.push({ id, mood: c && ['enraged', 'hunting', 'fighting', 'retaliator', 'provoked', 'calm'].includes(c.mode) ? c.mode : 'calm' });
+    }
+    S.game.actors = actors;
+    w.direct(actors);
+  }
+}
+function resetSceneState(silent, venue) {
+  const sim = S.sim;
+  if (sim) {
+    if (venue && sim.venueId !== venue && sim.scene.venues && sim.scene.venues[venue]) sim.setVenue(venue);
+    else sim.reset();
+    sim.drainEvents();
+  }
+  if (S.lastFireSmoke > 0 && FX.T.smoke <= S.lastFireSmoke + 0.03) FX.T.smoke = 0;
+  S.simFireSmoke = 0; S.lastFireSmoke = 0; S.barks.length = 0; S.barkNext = 0; S.paintAcc = 0;
+  if (S.mainWorld && S.mainWorld.resetChandelier) S.mainWorld.resetChandelier();
+  FX.chandelierDropped = false; FX.T.chandelier = 1;
+  restorePaintedFaces(true);
+  if (!silent) notify('Scene reset');
+}
+
+// ---- painted face burning (runtime SpriteSurface atlas repaint)
+function ensurePaintedOrig(w) {
+  if (!w || !w.atlas || !w.paintedFaces) return null;
+  if (S.paintedOrig && S.paintedOrig._atlas === w.atlas) return S.paintedOrig;
+  const atlas = w.atlas, orig = { _atlas: atlas };
+  for (const id of Object.keys(w.paintedFaces)) {
+    const r = w.paintedFaces[id].region; if (!r) continue;
+    const buf = new Uint8Array(r.width * r.height * 4);
+    for (let row = 0; row < r.height; row++) {
+      const s = ((r.y + row) * atlas.width + r.x) * 4;
+      buf.set(atlas.pixels.subarray(s, s + r.width * 4), row * r.width * 4);
+    }
+    orig[id] = buf;
+  }
+  S.paintedOrig = orig;
+  return orig;
+}
+function paintBurnFace(id, k, force) {
+  const w = S.mainWorld || S.world; if (!w || !w.atlas || !w.paintedFaces || !w.paintedFaces[id]) return;
+  const SS = (typeof SpriteSurface !== 'undefined' ? SpriteSurface : window.SpriteSurface);
+  if (!SS || typeof SS.update !== 'function') return;
+  const orig = ensurePaintedOrig(w); if (!orig) return;
+  const info = w.paintedFaces[id], reg = info.region, buf = orig[id]; if (!reg || !buf) return;
+  const kind = info.kind || 'cloth';
+  k = clamp(num(k, 0), 0, 1);
+  if (!force && S.paintedK[id] !== undefined && Math.abs(S.paintedK[id] - k) < 0.03) return;
+  S.paintedK[id] = k;
+  const W = reg.width, H = reg.height, need = W * H * 4;
+  if (!S.paintBuf || S.paintBuf.length < need) S.paintBuf = new Uint8Array(Math.max(need, 65536));
+  const rgba = S.paintBuf.subarray(0, need);
+  if (k <= 0.001) rgba.set(buf);
+  else {
+    const seed = id.length * 37 + id.charCodeAt(0) * 11 + id.charCodeAt(id.length - 1) * 3;
+    const line = 1 - k;
+    for (let y = 0; y < H; y++) {
+      const v = (y + 0.5) / H;
+      for (let x = 0; x < W; x++) {
+        const o = (y * W + x) * 4, a0 = buf[o + 3];
+        if (a0 === 0) continue;
+        const n = Math.sin(x * 12.9898 + y * 78.233 + seed) * 43758.5453, rnd = n - Math.floor(n);
+        const edge = 0.055 * Math.sin(x * 0.7 + seed) + 0.07 * (rnd - 0.5);
+        const d = v - (line + edge);
+        if (d <= 0) { rgba[o] = buf[o]; rgba[o + 1] = buf[o + 1]; rgba[o + 2] = buf[o + 2]; rgba[o + 3] = a0; continue; }
+        const hot = d < 0.045 ? 1 - d / 0.045 : 0;
+        const base = (buf[o] * 0.22 + buf[o + 1] * 0.2 + buf[o + 2] * 0.16);
+        let cr = 18 + base * 0.35, cg = 13 + base * 0.28, cb = 10 + base * 0.22;
+        if (hot > 0) { cr += 170 * hot * rnd; cg += 66 * hot * rnd; cb += 18 * hot * rnd; }
+        if (rnd < 0.08) { cr *= 0.5; cg *= 0.5; cb *= 0.5; }
+        rgba[o] = Math.min(255, cr); rgba[o + 1] = Math.min(255, cg); rgba[o + 2] = Math.min(255, cb);
+        let al = a0;
+        if (kind === 'cloth') {
+          const holeLine = line + 0.15 + 0.16 * rnd;
+          if (v > holeLine) al = rnd < 0.13 + 0.1 * Math.sin(x * 1.3 + seed) ? 255 : 0;
+        } else {
+          if (rnd < 0.05) al = 0; // charred gaps in the burnt door
+        }
+        rgba[o + 3] = al;
+      }
+    }
+  }
+  try { SS.update(w.atlas, { x: reg.x, y: reg.y, width: W, height: H }, { w: W, h: H, rgba }); } catch (e) { /* ignore */ }
+}
+function restorePaintedFaces(force) {
+  const w = S.mainWorld || S.world; if (!w || !w.paintedFaces) return;
+  S.paintedK = {};
+  for (const id of Object.keys(w.paintedFaces)) paintBurnFace(id, 0, true);
+}
+function syncPaintedBurn() {
+  const sim = S.sim; if (!sim) return;
+  const w = S.mainWorld || S.world; if (!w || !w.paintedFaces) return;
+  for (const o of sim.objectList) {
+    if (!o.face) continue;
+    const k = o.state === 'intact' ? 0 : o.state === 'charred' ? 1 : clamp(o.t / o.fuel, 0, 1);
+    const prev = S.paintedK[o.id];
+    if (prev === undefined || Math.abs(prev - k) >= 0.03 || (k === 1 && prev !== 1) || (k === 0 && prev !== 0)) paintBurnFace(o.id, k, false);
+  }
+}
+function startFire() {
+  const sim = ensureSim();
+  if (sim) {
+    if (S.lab.active) {
+      if (S.isolated) setLabIsolated(false);
+      if (S.lab.mode !== 'ambient') setLabMode('ambient', true);
+      for (const id of SIM_IDS) sim.setActorActive(id, true);
+      sim.resume();
+      refreshActors();
+    }
+    sim.igniteFire();
+  } else spawnFireBurst();
+  FX.flash = Math.max(FX.flash, 0.16); FX.flashColor = '#ffb05a'; addShake(0.28);
+  notify('Fire catches in the rafters!');
+}
+function resetScene() {
+  const sim = ensureSim();
+  resetSceneState(true);
+  FX.T.smoke = 0; FX.T.hearth = 1; FX.T.chandelier = 1; FX.particles.length = 0;
+  if (sim) {
+    if (S.lab.active) { for (const id of SIM_IDS) sim.setActorActive(id, true); if (S.lab.mode === 'ambient') sim.resume(); }
+    else if (S.game.active && S.game.tavern) { sim.resume(); syncSimEnvFromView(S.game.view); }
+  }
+  refreshActors();
+  if (S.lab.active && S.world) setCameraHome(venueHomeCam(sim ? sim.venueId : 'tavern'));
+  updateLabUI();
+  notify('Scene reset');
+}
+function setVenue(id) {
+  const sim = ensureSim(); if (!sim) return;
+  const vid = sim.setVenue(id);
+  sim.drainEvents();
+  S.lab.venue = vid;
+  if (S.lab.active) {
+    if (S.isolated) setLabIsolated(false);
+    for (const cid of SIM_IDS) sim.setActorActive(cid, true);
+    if (S.lab.mode !== 'ambient') { S.lab.mode = 'ambient'; if (S.world) S.world.clearActorOverrides(); }
+    sim.resume();
+  }
+  S.simFireSmoke = 0; S.lastFireSmoke = 0; S.paintAcc = 0;
+  if (S.mainWorld && S.mainWorld.resetChandelier) S.mainWorld.resetChandelier();
+  FX.chandelierDropped = false; FX.T.chandelier = 1; FX.T.smoke = 0; FX.T.hearth = 1; FX.particles.length = 0;
+  restorePaintedFaces(true);
+  refreshActors();
+  if (S.lab.active) { setCameraHome(venueHomeCam(vid)); updateLabUI(); }
+  notify(vid === 'fight_club' ? 'The Gilded Ram becomes a fight club' : 'The Gilded Ram is a tavern again');
+  return vid;
+}
+function showBark(ev) {
+  if (S.lab.active) { notify(ev.name + ': ' + ev.text); return; }
+  const q = S.barks;
+  q.push({ id: ev.actor, name: ev.name, line: ev.text });
+  if (q.length > 5) q.shift();
+}
+function handleSimEvent(ev) {
+  if (!ev) return;
+  if (ev.type === 'say') { showBark(ev); return; }
+  if (ev.type === 'actor.escape') {
+    refreshActors();
+    if (S.lab.active) notify(ev.name + (ev.via === 'window' ? ' leaps out of the gothic window!' : ' bursts out through the front door!'));
+    return;
+  }
+  if (ev.type === 'object.ignite') {
+    const p = (typeof ev.x === 'number') ? projectWorld(ev.x, ev.y, ev.z) : null;
+    if (p) { spawnBurst(p.x, p.y, 12, 'spark', 0.95); spawnBurst(p.x, p.y, 5, 'dust', 0.6); }
+    addShake(0.1);
+    if (S.lab.active && (ev.id === 'front-door' || ev.id === 'tapestry' || ev.id.indexOf('banner') === 0 || ev.id === 'gallery-banner')) notify('Fire catches: ' + ev.label);
+    return;
+  }
+  if (ev.type === 'match.phase') {
+    if (S.lab.active) {
+      const nm = id => { const a = S.sim && S.sim.actors.get(id); return a ? a.name : id; };
+      if (ev.phase === 'call') notify('A fight is called in the pit');
+      else if (ev.phase === 'round') notify('The fight begins!');
+      else if (ev.phase === 'down') notify('Down! ' + nm(ev.winner) + ' wins!');
+    }
+    return;
+  }
+  if (ev.type === 'hit') { if (S.lab.active) addShake(0.12 + Math.min(0.22, (ev.dmg || 8) / 90)); return; }
+  if (ev.type === 'all.escaped') { if (S.lab.active) notify('Everyone got out!'); return; }
+  if (ev.type === 'fire.burntout') { if (S.lab.active) notify('The fire burns itself out'); return; }
+}
+function syncSimToStage(dt) {
+  const sim = S.sim; if (!sim) return;
+  const running = simRunning();
+  if (running) { if (sim.paused) sim.resume(); sim.update(dt); } else if (!sim.paused) sim.pause();
+  const evs = sim.drainEvents();
+  if (evs.length) for (const ev of evs) handleSimEvent(ev);
+  // particles + fire visuals for the overlay
+  S.fireVisuals = sim.fireVisuals ? sim.fireVisuals() : [];
+  if (running && !S.isolated && S.fireVisuals.length) {
+    for (const f of S.fireVisuals) {
+      const p = projectWorld(f.x, f.y, f.z); if (!p) continue;
+      const sc = p.s || 100;
+      if (Math.random() < dt * (3.4 * f.intensity + 1.1)) spawnSmokePuff(p.x + (Math.random() - 0.5) * sc * 0.3, p.y - sc * 0.08, Math.max(12, sc * 0.2 + Math.random() * sc * 0.22));
+      if (Math.random() < dt * (8 * f.intensity + 2)) addEmber({ x: p.x + (Math.random() - 0.5) * sc * 0.32, y: p.y - Math.random() * sc * 0.18 });
+    }
+  }
+  // fire smoke floor in the 2D overlay (kept separate from director smoke targets)
+  const target = running ? Math.max(sim.fireSmokeLevel ? sim.fireSmokeLevel() : 0, sim.fire.active ? 0.16 : 0) : 0;
+  S.simFireSmoke += (target - S.simFireSmoke) * (1 - Math.exp(-dt * 1.7));
+  if (S.simFireSmoke > 0.01) {
+    if (FX.T.smoke < S.simFireSmoke) { FX.T.smoke = S.simFireSmoke; S.lastFireSmoke = FX.T.smoke; }
+    else if (Math.abs(FX.T.smoke - S.lastFireSmoke) < 1e-6) S.lastFireSmoke = S.simFireSmoke;
+  } else if (S.lastFireSmoke > 0) {
+    if (Math.abs(FX.T.smoke - S.lastFireSmoke) < 1e-6) FX.T.smoke = 0;
+    S.lastFireSmoke = 0;
+  }
+  // painted banners/tapestry/door burn in the sprite atlas (~8 Hz repaint)
+  S.paintAcc += dt;
+  if (S.paintAcc >= 0.16) { S.paintAcc = 0; syncPaintedBurn(); }
+  // speech barks queue (game speech bubbles / lab notice)
+  if (S.barks.length && !S.lab.active && performance.now() >= S.barkNext) {
+    const api = window.__elderglenV2;
+    if (api && typeof api.speechShow === 'function') {
+      const b = S.barks.shift();
+      try { api.speechShow([{ id: b.id, name: b.name, line: b.line }], { duration: 2200 }); } catch { /* ignore */ }
+      S.barkNext = performance.now() + 1850;
+    }
+  }
+}
+function updateSimHud() {
+  if (!S.lab.active || S.lab.mode !== 'ambient' || !S.sim) return;
+  const cur = $('eg-lab-current'); if (!cur) return;
+  const sim = S.sim;
+  const bits = sim.activeActors().map(a => {
+    const act = a.outside ? 'escaped' : (a.intent || a.mode || 'idle');
+    const fear = a.fear > 0.05 ? ` <span style="color:#e08a5a">fear ${(a.fear * 100) | 0}%</span>` : '';
+    return `<b>${a.name}</b>: ${String(act).replace(/^fight:/, '')}${fear}`;
+  });
+  let nf = 0; for (const o of sim.objectList) if (o.state !== 'intact') nf++;
+  const active = sim.fire.active || sim.pending.length > 0;
+  const fireTxt = active ? ` <span style="color:#ff9a4a">· FIRE (${nf})</span>` : (sim.fire.burntOut && nf ? ' · burnt out' : '');
+  const mtxt = sim.venueId === 'fight_club' ? ` · pit: ${sim.match.phase}${sim.match.winner ? ' (' + sim.match.winner + ')' : ''}` : '';
+  cur.innerHTML = `<b>${sim.venueId === 'fight_club' ? 'Fight club' : 'Living tavern'}</b>${fireTxt}${mtxt}<br>${bits.join(' · ')}`;
+  const st = $('eg-lab-status');
+  if (st) st.textContent = `${sim.venueId === 'fight_club' ? 'Fight club' : 'Living sim'} · splats ${S.worldCount ? S.worldCount.toLocaleString('en-US') : '…'} · ${S.fps ? S.fps.toFixed(0) + ' fps' : 'loading…'}`;
+}
+function pixelFlame(ctx, cx, baseY, w, h, t, seed) {
+  const S = Math.max(2, Math.round(w / 10));
+  const cols = ['#7e3710', '#b95614', '#ea7c1e', '#ffa63a', '#ffd06e', '#fff0c0'];
+  const tongues = [[0, 1.0, 1.0], [-0.62, 0.62, 0.8], [0.6, 0.66, 0.82], [-1.08, 0.4, 0.62], [1.05, 0.42, 0.64]];
+  for (let j = 0; j < tongues.length; j++) {
+    const off = tongues[j][0], hgt = tongues[j][1], wd = tongues[j][2];
+    const flick = 0.84 + 0.16 * Math.sin(t * (7.3 + j * 1.1) + seed + j * 1.9);
+    const hh = h * hgt * flick, ww = Math.max(S * 2, w * wd * 0.44);
+    const bx = cx + off * w * 0.52;
+    const steps = Math.max(4, Math.round(hh / (S * 2.2)));
+    for (let k = 0; k < steps; k++) {
+      const u = k / steps;
+      const sway = Math.sin(t * (5.2 + j * 0.5) + seed * 1.7 + u * 3.4 + j) * ww * 0.4 * u;
+      const f2 = 0.5 + 0.5 * Math.sin(t * (11 + j) + seed + k * 1.4 + j * 2.3);
+      const lvl = Math.max(0, Math.min(5, Math.floor((1 - u) * 5.0 + (f2 - 0.5) * 1.1 + (j === 0 ? 1.2 : 0))));
+      const rows = Math.max(1, Math.round(ww * (1 - u * 0.9) / S) - (k > steps * 0.72 && ((k + j) & 1) ? 1 : 0));
+      const wpx = Math.max(S, rows * S), hpx = Math.ceil(S * 1.5);
+      ctx.fillStyle = cols[Math.min(5, Math.max(0, lvl))];
+      ctx.fillRect(Math.round((bx + sway) / S) * S - wpx / 2, Math.round((baseY - (k + 1) * (hh / steps)) / S) * S, wpx, hpx);
+    }
+  }
+}
+function drawSimWorldFx(ctx, t) {
+  const sim = S.sim; if (!sim || S.isolated) return;
+  // fight-club ring chalked on the floor
+  if (sim.venueId === 'fight_club') {
+    ctx.save(); ctx.globalCompositeOperation = 'screen';
+    for (const [rad, al, lw] of [[1.32, 0.42, 2.4], [1.46, 0.2, 1.4]]) {
+      ctx.beginPath(); let started = false;
+      for (let i = 0; i <= 36; i++) {
+        const a = i / 36 * TAU, p = projectWorld(PIT_CX + Math.cos(a) * rad, 0.06, PIT_CZ + Math.sin(a) * rad);
+        if (!p) { started = false; continue; }
+        if (!started) { ctx.moveTo(p.x, p.y); started = true; } else ctx.lineTo(p.x, p.y);
+      }
+      ctx.strokeStyle = `rgba(255,224,170,${al})`; ctx.lineWidth = lw; ctx.stroke();
+    }
+    ctx.restore();
+  }
+  // charred wreckage patches
+  const chars = sim.charredVisuals ? sim.charredVisuals() : [];
+  if (chars.length) {
+    ctx.save();
+    for (const c of chars) {
+      const hx = c.hx || c.radius * 0.8, hz = c.hz || c.radius * 0.5, corners = [];
+      for (const [fx, fz] of [[-0.95, -0.9], [0.92, -0.86], [0.96, 0.9], [-0.9, 0.94]]) { const p = projectWorld(c.x + fx * hx, 0.05, c.z + fz * hz); if (p) corners.push(p); }
+      if (corners.length === 4) {
+        ctx.fillStyle = c.kind === 'runner' ? 'rgba(13,9,7,0.78)' : 'rgba(18,12,10,0.86)';
+        ctx.beginPath(); ctx.moveTo(corners[0].x, corners[0].y); for (let i = 1; i < 4; i++) ctx.lineTo(corners[i].x, corners[i].y); ctx.closePath(); ctx.fill();
+        // a soot rim
+        ctx.strokeStyle = 'rgba(46,28,18,0.5)'; ctx.lineWidth = 3; ctx.stroke();
+        const p = projectWorld(c.x, 0.08, c.z);
+        if (p) { ctx.globalCompositeOperation = 'screen'; drawRadial(ctx, p.x, p.y, (p.s || 100) * Math.max(hx, hz) * 0.55, 0.2 + 0.07 * Math.sin(t * 3.1 + c.x), 'a', [[0, '255,120,50', 1], [0.5, '180,60,20', 0.4], [1, '80,20,10', 0]]); ctx.globalCompositeOperation = 'source-over'; }
+      }
+    }
+    ctx.restore();
+  }
+  const fires = S.fireVisuals;
+  if (!fires || !fires.length) return;
+  // soft warm glow behind the flames (screen), then crisp pixel tongues drawn opaque on top
+  ctx.save(); ctx.globalCompositeOperation = 'screen';
+  for (const f of fires) {
+    const p = projectWorld(f.x, f.y, f.z); if (!p) continue;
+    const inten = clamp(f.intensity, 0.1, 1.1);
+    lightGlow(ctx, p, '255,120,42', 0.26 * inten, 150 + 120 * f.radius);
+  }
+  ctx.restore();
+  ctx.save();
+  for (const f of fires) {
+    const p = projectWorld(f.x, f.y, f.z); if (!p) continue;
+    const sc = p.s || 100, inten = clamp(f.intensity, 0.1, 1.1);
+    const tall = f.kind === 'cloth' || f.kind === 'door';
+    const baseY = p.y + (tall ? sc * f.radius * 0.35 : 0);
+    const wpx = sc * (f.kind === 'runner' ? 0.34 : (tall ? 0.42 : 0.36 + 0.3 * f.radius));
+    const hpx = sc * (tall ? 0.55 + 0.35 * inten : 0.38 + 0.36 * inten) * (0.72 + 0.28 * inten);
+    const seed = f.x * 3.1 + f.z * 5.7;
+    const clusters = f.kind === 'runner' ? 2 : f.kind === 'furniture' ? 3 : 1;
+    for (let c = 0; c < clusters; c++) {
+      const mid = Math.floor(clusters / 2);
+      const ox = clusters === 1 ? 0 : (c / (clusters - 1) - 0.5) * sc * f.radius * (f.kind === 'runner' ? 0.95 : 0.8);
+      pixelFlame(ctx, p.x + ox, baseY, wpx * (c === mid ? 1 : 0.72), hpx * (c === mid ? 1 : 0.74), t, seed + c * 2.3);
+    }
+  }
+  ctx.restore();
 }
 function applyRage() {
   for (const w of [S.mainWorld, S.studioWorld]) if (w && typeof w.setForceMark === 'function') for (const id of LAB_IDS) w.setForceMark(id, !!S.lab.rage[id]);
@@ -714,7 +1103,7 @@ function syncGame(view) {
   // New session: reset transient staging before applying the first view visual.
   const sid = view.sessionId || (view.meta && view.meta.sessionId) || null;
   const newSession = !!(sid && sid !== S.lastGameSession);
-  if (newSession) { S.lastGameSession = sid; resetFx(true); closeSceneFrame(true); resetChandelierFx(true); }
+  if (newSession) { S.lastGameSession = sid; resetFx(true); closeSceneFrame(true); resetChandelierFx(true); if (S.world === S.mainWorld && S.sim) resetSceneState(true, 'tavern'); }
   const entered = newSession || !prevTavern;
   const gm = S.gameMount || (createDom(), S.gameMount);
   if (wrap) wrap.classList.add('tavern-live');
@@ -750,7 +1139,9 @@ function openLab() {
   resetChandelierFx(true);
   S.lab.actor = S.lab.actor || 'mira';
   S.lab.mode = 'center';
+  S.lab.venue = 'tavern';
   for (const id of LAB_IDS) { S.lab.current[id] = 'idle'; S.lab.timers[id] = 0; }
+  if (S.world && S.world === S.mainWorld) { ensureSim(); resetSceneState(true, 'tavern'); }
   updateLabUI();
   if (S.world) {
     setupLabScene();
@@ -771,6 +1162,9 @@ function closeLab() {
   S.lab.active = false;
   S.labEl.classList.add('hidden');
   S.labEl.classList.remove('building');
+  if (S.isolated) { S.isolated = false; if (S.mainWorld) S.world = S.mainWorld; if (S.fxCanvas) S.fxCanvas.style.display = ''; }
+  if (S.world && S.world === S.mainWorld && S.sim) resetSceneState(true, 'tavern');
+  S.barks.length = 0; S.barkNext = 0;
   if (S.game.active && S.game.tavern) {
     const wrap = $('stage-wrap'); if (wrap) wrap.classList.add('tavern-live');
     const gm = S.gameMount; if (gm) { mountRig(gm); gm.classList.remove('hidden'); }
@@ -806,6 +1200,7 @@ function triggerChandelierFall() {
   FX.chandelierDropped = true;
   FX.T.chandelier = 0.08;
   S.world.dropChandelier();
+  if (S.sim) S.sim.stimulus({ type: 'chandelier_fall' });
   notify('The chandelier is falling!');
 }
 function onChandelierImpact() {
@@ -813,6 +1208,7 @@ function onChandelierImpact() {
   FX.flash = Math.max(FX.flash, 0.28); FX.flashColor = '#ffcf8a';
   FX.T.dust = Math.max(FX.T.dust, 0.5);
   FX.T.chandelier = 0;
+  if (S.sim) S.sim.stimulus({ type: 'shake', intensity: 0.9 });
   const p = projectWorld(2.62, 0.35, 0.95);
   if (p) spawnBurst(p.x, p.y, 34, 'dust', 1.5);
   if (p) spawnBurst(p.x, p.y, 18, 'spark', 1.1);
@@ -896,6 +1292,12 @@ function applyCue(c) {
     } else if (/lamp|lantern|candle/.test(prop)) {
       if (/douse|out|extinguish/.test(mode)) t.lamps = 0.08;
       else if (/ignite|light|burn/.test(mode)) t.lamps = 1;
+    } else if (/ignite|burn|catch|light/.test(mode) && S.sim && (/banner|tapestry|curtain|runner|table|door|barrel|crate|cloth/.test(prop) || (S.sim.objects && S.sim.objects[prop]))) {
+      ensureSim();
+      if (S.sim && S.sim.venueId) {
+        if (S.lab.active && S.lab.mode !== 'ambient') setLabMode('ambient', true);
+        if (S.sim.igniteObject(prop)) notify('Fire catches: ' + cap(prop));
+      }
     } else if (/drop|break|dropped|broken/.test(mode)) {
       addShake(0.35); notify(cap(prop || 'Something') + ' hits the floor');
       const p = projectWorld(0.6, 0.5, 0.4); if (p) spawnBurst(p.x, p.y, 12, 'dust', 0.9);
@@ -928,13 +1330,13 @@ function applyCue(c) {
   } else if (type === 'COLOR') {
     if (GRADES.includes(c.grade)) t.grade = c.grade;
   } else if (type === 'FIRE' || type === 'FIRE_STARTS') {
-    t.hearth = 1; t.smoke = Math.min(1, Math.max(t.smoke, 0.35));
-    FX.flash = Math.max(FX.flash, 0.18); FX.flashColor = '#ffb05a'; addShake(0.3);
-    spawnFireBurst(); notify('Fire catches in the rafters!');
+    startFire();
   } else if (type === 'SHAKE') {
     addShake(num(c.intensity, 0.5));
+    if (S.sim) S.sim.stimulus({ type: 'shake', intensity: num(c.intensity, 0.5) });
   } else if (type === 'STRIKE') {
     addShake(0.75); FX.flash = Math.max(FX.flash, 0.28); FX.flashColor = '#ffd9a0';
+    if (S.sim) S.sim.stimulus({ type: 'shake', intensity: 0.75 });
   } else if (type === 'FOCUS') {
     if (c.target) focusCamera(String(c.target), 0.85, 2.6);
   } else if (type === 'SCENE_FRAME') {
@@ -949,7 +1351,9 @@ function applyCue(c) {
     notify('A rumour ripples through the room');
   } else if (type === 'ALERT' || type === 'PATROL') {
     notify('The watch is moving');
-  } else if (type === 'CHAPTER_CARD' || type === 'SAY' || type === 'SPEECH' || type === 'MOVE' || type === 'SCENE') {
+  } else if (type === 'SAY' || type === 'SPEECH') {
+    if (S.sim) S.sim.stimulus({ type: 'say', actor: c.actor || c.speaker || c.id, text: c.text || c.line || '' });
+  } else if (type === 'CHAPTER_CARD' || type === 'MOVE' || type === 'SCENE') {
     // handled by the surrounding v2 UI / location sync
   }
 }
@@ -959,6 +1363,7 @@ function applyVisual(v, cues) {
   if (S.lab.active) return;
   if (!S.game.active || !S.game.tavern) return;
   applyVisualState(v);
+  if (S.sim && v) { if (v.timeOfDay) S.sim.setTimeOfDay(v.timeOfDay); if (v.weather && v.weather.type) S.sim.setWeather(v.weather.type, v.weather.intensity); }
   if (Array.isArray(cues)) for (const c of cues) applyCue(c);
 }
 
@@ -1153,6 +1558,7 @@ function renderFxOverlay(dt, renderCam) {
   lightGlow(ctx, projectWorld(-5.2, 3.0, -3.0), '130,200,230', 0.25 * moonOn, 220);
   lightGlow(ctx, projectWorld(-4.6, 0.25, -2.5), '110,175,210', 0.15 * moonOn, 200);
   if (C.weather === 'storm' && C.weatherInt > 0.1) lightGlow(ctx, projectWorld(-5.2, 3.0, -3.0), '190,220,255', 0.22 * C.weatherInt * (0.5 + 0.5 * Math.sin(t * 2.1)), 260);
+  drawSimWorldFx(ctx, t);
   ctx.globalCompositeOperation = 'source-over';
 
   // ---- fog / smoke / dust / spark particles (pre-rendered radial sprites; no gradient objects per frame)
@@ -1385,6 +1791,8 @@ function tick(now) {
     adaptQuality(S.fps);
   }
   if (S.lab.active) updateLabTimers();
+  if (S.sim && !S.isolated) syncSimToStage(dt);
+  if (S.lab.active && S.lab.mode === 'ambient' && S.t - S.lastSimHudAt > 0.25) { S.lastSimHudAt = S.t; updateSimHud(); }
   if (S.world && S.renderer) {
     try {
       let changedRows;
@@ -1434,6 +1842,7 @@ function bindLabEvents(lab) {
     setLabMode(b.dataset.mode);
     for (const x of lab.querySelectorAll('#eg-lab-modes button')) x.classList.toggle('on', x.dataset.mode === S.lab.mode);
   });
+  for (const b of lab.querySelectorAll('#eg-lab-venues button')) b.addEventListener('click', () => { setVenue(b.dataset.venue); });
   $('eg-lab-random').addEventListener('click', () => {
     const names = Object.keys((window.EGCast && window.EGCast.DEFAULT_ACTIONS) || {});
     if (!names.length) return;
@@ -1504,7 +1913,8 @@ function labFx(name) {
   if (name === 'smoke') { T.smoke = Math.min(1, Math.max(0.45, T.smoke + 0.35)); notify('Smoke curls through the room'); }
   else if (name === 'fogbank') { T.fog = Math.min(1, Math.max(0.45, T.fog + 0.35)); notify('Fog rolls in'); }
   else if (name === 'dust') { T.dust = 0.75; const p = projectWorld(0.6, 1.2, 0.2); if (p) spawnBurst(p.x, p.y, 26, 'dust', 1.0); notify('Dust fills the air'); }
-  else if (name === 'fire') { applyCue({ type: 'FIRE' }); }
+  else if (name === 'fire') { startFire(); }
+  else if (name === 'resetworld') { resetScene(); }
   else if (name === 'chand') { if (S.lab.active) focusCamera('chandelier', 0.65, 4.4); triggerChandelierFall(); }
   else if (name === 'chandreset') { resetChandelierFx(); }
   else if (name === 'shake') { addShake(0.85); notify('The room shudders'); }
@@ -1529,16 +1939,18 @@ function updateLabUI() {
   const cur = $('eg-lab-current');
   if (cur) {
     const labelOf = n => { const d = actionDef(n); return d ? (d.label || n) : n; };
-    if (S.lab.mode === 'ambient') cur.innerHTML = `<b>Ambient choreography</b> — Mira serves the tables, Bram minds the bar.<br>Pick any action or “Stage center” to place both actors on stage.`;
+    if (S.lab.mode === 'ambient') cur.innerHTML = `<b>Living simulation</b> — Mira &amp; Bram keep the tavern, guests mingle, the room reacts to fire. Pick “Stage center” to pose actors.`;
     else cur.innerHTML = `<b>Mira:</b> ${labelOf(S.lab.current.mira)} &nbsp;·&nbsp; <b>Bram:</b> ${labelOf(S.lab.current.bram)}<br><span style="color:#8fa09b">${Object.keys((G && G.DEFAULT_ACTIONS) || {}).length} actions · one-shot marked with a dot</span>`;
   }
   const slMap = { ambient: ['eg-sl-ambient', FX.T.ambient], smoke: ['eg-sl-smoke', FX.T.smoke], fog: ['eg-sl-fog', FX.T.fog], hearth: ['eg-sl-hearth', FX.T.hearth], lamps: ['eg-sl-lamps', FX.T.lamps], moon: ['eg-sl-moon', FX.T.moon] };
   for (const [key, [id, val]] of Object.entries(slMap)) { const el = $(id); if (el && document.activeElement !== el) el.value = String(clamp(val, 0, 1)); }
   for (const b of document.querySelectorAll('#eg-lab-modes button')) b.classList.toggle('on', b.dataset.mode === S.lab.mode);
+  const curVenue = S.sim ? S.sim.venueId : (S.lab.venue || 'tavern');
+  for (const b of document.querySelectorAll('#eg-lab-venues button')) b.classList.toggle('on', b.dataset.venue === curVenue);
   for (const b of document.querySelectorAll('#eg-lab-view button')) b.classList.toggle('on', (b.dataset.view === 'studio') === !!S.isolated);
   const rb = $('eg-lab-rage');
   if (rb) { const ids = S.lab.actor === 'both' ? LAB_IDS : [S.lab.actor], on = ids.some(id => S.lab.rage[id]); rb.classList.toggle('on', on); rb.setAttribute('aria-pressed', on ? 'true' : 'false'); }
-  const st = $('eg-lab-status'); if (st && S.lab.active) st.textContent = `${S.lab.mode === 'ambient' ? 'Ambient choreography' : 'Stage center'} · splats ${S.worldCount ? S.worldCount.toLocaleString('en-US') : '…'} · ${S.fps ? S.fps.toFixed(0) + ' fps' : 'loading…'}`;
+  const st = $('eg-lab-status'); if (st && S.lab.active) st.textContent = `${S.lab.mode === 'ambient' ? (curVenue === 'fight_club' ? 'Fight club' : 'Living sim') : 'Stage center'} · splats ${S.worldCount ? S.worldCount.toLocaleString('en-US') : '…'} · ${S.fps ? S.fps.toFixed(0) + ' fps' : 'loading…'}`;
 }
 
 // ================================================================ boot & public API
@@ -1558,8 +1970,19 @@ window.EGTavernStage = {
     ready: S.ready, running: S.running, lab: { ...S.lab }, game: { active: S.game.active, tavern: S.game.tavern, actors: S.game.actors }, worldCount: S.worldCount,
     splats: S.world && S.world.count, fps: +S.fps.toFixed(1), t: +S.t.toFixed(2), fxTarget: { ...FX.T }, fxCur: { ...FX.C },
     chand: S.world && S.world.stageFx ? { ...S.world.stageFx.chand } : null, actions: Object.keys((window.EGCast && window.EGCast.DEFAULT_ACTIONS) || {}),
-    camera: S.cam ? cloneCam(S.cam) : null, sceneFrame: FX.sceneFrame
+    camera: S.cam ? cloneCam(S.cam) : null, sceneFrame: FX.sceneFrame,
+    sim: S.sim ? S.sim.snapshot() : null
   }),
+  // living sim / owner / LLM steering API
+  sim: () => S.sim,
+  simSnapshot: () => (S.sim ? S.sim.snapshot() : null),
+  simObserve: id => (S.sim ? S.sim.observe(id) : null),
+  simSteer: (id, cmd) => (S.sim ? S.sim.steer(id, cmd) : false),
+  simRelease: id => (S.sim ? S.sim.release(id) : false),
+  simStimulus: ev => (S.sim ? S.sim.stimulus(ev) : false),
+  setVenue: id => setVenue(id),
+  resetScene: () => resetScene(),
+  startFire: () => startFire(),
   // lab/test hooks
   labAction: (actor, name) => { S.lab.actor = actor || 'mira'; chooseLabAction(name); },
   labBoth: name => { S.lab.actor = 'both'; chooseLabAction(name); },

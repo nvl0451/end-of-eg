@@ -65,6 +65,11 @@
         S[fn] = (...a) => { const o = a[oi] ? { ...a[oi] } : {}; o.res = (o.res !== undefined ? o.res : (S.res || 0.09)) * spacingScale; a[oi] = o; return orig(...a); };
       }
       const withCastSpacing = fn => { const prev = spacingScale; spacingScale = DS; try { return fn(); } finally { spacingScale = prev; } };
+      // Living simulation scene data (see living.js): object tags / painted faces feed the burnable + movable set.
+      const LSim = root.EGLiving || null;
+      const LS = LSim ? LSim.DEFAULT_SCENE : null;
+      const extraTags = {};
+      const markRange = (name, fn) => { const a = B.count(); fn(); extraTags[name] = [a, B.count()]; };
       S.sun = V.norm([-0.35, 0.85, 0.42]); S.sunK = 0.045; S.amb = 0.08; S.sky = 0.04; S.aoK = 0.3;
       // Baked shadow march budget: a short march is indistinguishable at 640×360 art scale and keeps baking fast.
       S.shSteps = 4; S.shLen = 6;
@@ -224,6 +229,7 @@
       //  PAINTED FACES (SpriteSurface): crest, banners, tapestry, windows, door, doorway
       // ================================================================
       const atlas = SSurf ? SSurf.make(1024) : null;
+      const paintedFaces = {};
       const col = i => ENV[i];
       const bx = (x, y, w, h) => x >= 0 && y >= 0 && x < w && y < h;
       // tiny 3x5 pixel font for heraldic ribbons
@@ -341,7 +347,8 @@
       for (const sd of [-1, 1]) {
         const reg = atlas ? atlas.reserve(28, 99, bannerPaint(sd + 2)) : null;
         const bw = 28 / HK, bh = 99 / HK;
-        if (reg) atlas.faceRegion([HX + sd * 1.63 - bw / 2, 5.78 - bh, CHZ + 0.155], [bw, 0, 0], [0, bh, 0], reg, { id: sd < 0 ? 'banner-L' : 'banner-R' });
+        const fid = sd < 0 ? 'banner-L' : 'banner-R';
+        if (reg) { atlas.faceRegion([HX + sd * 1.63 - bw / 2, 5.78 - bh, CHZ + 0.155], [bw, 0, 0], [0, bh, 0], reg, { id: fid }); paintedFaces[fid] = { region: reg, kind: 'cloth' }; }
       }
 
       // ---- gothic window on the left wall
@@ -440,7 +447,7 @@
         if (y > 111) c = hs(x, y, 37) > 0.35 ? 5 : 6;
         return col(c);
       }) : null;
-      if (doorReg) atlas.faceRegion([-4.2 - 0.5, 0.03, ZB + 0.17], [1.0, 0, 0], [0, 120 / 64, 0], doorReg, { id: 'front-door' });
+      if (doorReg) { atlas.faceRegion([-4.2 - 0.5, 0.03, ZB + 0.17], [1.0, 0, 0], [0, 120 / 64, 0], doorReg, { id: 'front-door' }); paintedFaces['front-door'] = { region: doorReg, kind: 'door' }; }
       S.box([-4.2, 2.04, ZB + 0.1], [0.66, 0.09, 0.12], oakDark, { res: 0.03, rd: 0.03, tag: 'doorframe' });
       for (const s of [-1, 1]) S.box([-4.2 + s * 0.58, 1.06, ZB + 0.08], [0.09, 1.0, 0.12], hearthStone, { res: 0.03, rd: 0.03, tag: 'doorframe' });
 
@@ -484,7 +491,7 @@
         if (y > 68 && y < 71 && Math.abs(rx) < 16 - (y - 68) * 4) c = f > 0.45 ? 16 : 15;
         return col(c);
       }) : null;
-      if (tapReg) atlas.faceRegion([3.25 - 0.62, 3.92, ZB + 0.17], [1.24, 0, 0], [0, 82 / 56 * 1.24, 0], tapReg, { id: 'tapestry' });
+      if (tapReg) { atlas.faceRegion([3.25 - 0.62, 3.92, ZB + 0.17], [1.24, 0, 0], [0, 82 / 56 * 1.24, 0], tapReg, { id: 'tapestry' }); paintedFaces.tapestry = { region: tapReg, kind: 'cloth' }; }
       S.box([3.25, 5.76, ZB + 0.22], [0.68, 0.045, 0.045], iron, { res: 0.032, tag: 'tapestry' });
       for (const s of [-1, 1]) S.ball([3.25 + s * 0.66, 5.72, ZB + 0.22], [0.055, 0.055, 0.055], brass, { res: 0.026 });
 
@@ -514,7 +521,7 @@
         if (rr < 6) { if (Math.abs(dx) < 1.1 && dy > -4 && dy < 4) c = 16; if (dy < 1 && Math.abs(Math.abs(dx) - 3.2) < 1.1 && dy > -3) c = 15; if (dy > 2 && Math.abs(dx) < 2) c = 13; }
         return col(c);
       }) : null;
-      if (gbReg) atlas.faceRegion([-4.05 - 0.3, GY - 0.56, GZ + 0.13], [0.6, 0, 0], [0, 68 / 28 * 0.6, 0], gbReg, { id: 'gallery-banner' });
+      if (gbReg) { atlas.faceRegion([-4.05 - 0.3, GY - 0.56, GZ + 0.13], [0.6, 0, 0], [0, 68 / 28 * 0.6, 0], gbReg, { id: 'gallery-banner' }); paintedFaces['gallery-banner'] = { region: gbReg, kind: 'cloth' }; }
 
       // ================================================================
       //  LEFT WALL WAINSCOT & BACK WALL WAINSCOT
@@ -583,9 +590,9 @@
       dishCandle(BX - 0.12, -1.25, TOPY, 0.24); S.lathe([BX + 0.14, TOPY, -2.8], 0.03, [0.14, 0.11], pewter, { res: 0.024 }); S.lathe([BX + 0.14, TOPY + 0.03, -2.8], 0.22, [0.03, 0.024], bone, { res: 0.022 }); S.ball([BX + 0.14, TOPY + 0.315, -2.8], [0.03, 0.06, 0.03], EM_CANDLE, { res: 0.018, ghost: true, objectId: 'candle-flame' });
       S.box([BX + 0.1, TOPY + 0.03, 0.52], [0.13, 0.045, 0.19], redC, { res: 0.022, ax: B.frame(0.22, 0, 0) }); S.box([BX + 0.02, TOPY + 0.06, 0.76], [0.12, 0.014, 0.07], bone, { res: 0.02, ax: B.frame(0.22, 0, 0) });
       for (let i = 0; i < 6; i++) S.ball([BX - 0.14 + ((i * 0.07) % 0.24), TOPY + 0.02, -0.72 + ((i * 0.13) % 0.2)], [0.028, 0.012, 0.028], gold, { res: 0.02, ghost: true });
-      // barrels by the bar
-      S.barrel({ at: [4.85, 0, 1.8], h: 1.12, r: 0.46, mat: Object.assign(PIX.planks({ r: WOOD_W, width: 3, along: 'y', seed: 85 }), { rf: rf(WOOD_W, WOOD_C) }), hoop: iron, lid: oakDark });
-      S.barrel({ at: [4.45, 0, 2.55], h: 0.98, r: 0.42, mat: Object.assign(PIX.planks({ r: WOOD_W, width: 3, along: 'y', seed: 86 }), { rf: rf(WOOD_W, WOOD_C) }), hoop: iron, lid: oakDark });
+      // barrels by the bar (tagged so the living sim can move / burn them as one splat part)
+      markRange('barrelR1', () => S.barrel({ at: [4.85, 0, 1.8], h: 1.12, r: 0.46, mat: Object.assign(PIX.planks({ r: WOOD_W, width: 3, along: 'y', seed: 85 }), { rf: rf(WOOD_W, WOOD_C) }), hoop: iron, lid: oakDark }));
+      markRange('barrelR2', () => S.barrel({ at: [4.45, 0, 2.55], h: 0.98, r: 0.42, mat: Object.assign(PIX.planks({ r: WOOD_W, width: 3, along: 'y', seed: 86 }), { rf: rf(WOOD_W, WOOD_C) }), hoop: iron, lid: oakDark }));
 
       // hanging lanterns: by the front door and on the gallery post
       const hangLantern = (x, y, z, arm) => {
@@ -638,35 +645,51 @@
       // ================================================================
       //  TABLES, BENCHES, RUNNER, CLUTTER, FOREGROUND PROPS
       // ================================================================
-      const tableTop = (cx, cz, hl, hd, seed2) => S.box([cx, 0.87, cz], [hl, 0.06, hd], tablePlanks(seed2), { res: 0.03, rd: 0.028, tag: 'table' });
-      const tableBase = (cx, cz, hl, hd) => {
-        for (const s of [-1, 1]) { const tx = cx + s * (hl - 0.32); S.box([tx, 0.42, cz], [0.085, 0.42, hd * 0.78], oakDark, { res: 0.028, tag: 'table' }); S.box([tx, 0.05, cz], [0.15, 0.05, hd * 1.0], oakDark, { res: 0.03, tag: 'table' }); S.box([tx, 0.84, cz], [0.11, 0.055, hd * 0.94], oakDark, { res: 0.028, tag: 'table' }); S.box([tx, 0.6, cz], [0.035, 0.035, hd * 0.82], oakDark, { res: 0.026, tag: 'table' }); }
-        S.tube([[cx - hl + 0.45, 0.34, cz], [cx + hl - 0.45, 0.34, cz]], 0.042, 0.042, oakDark, { res: 0.028, tag: 'table' });
+      const tableTop = (cx, cz, hl, hd, seed2, tg) => S.box([cx, 0.87, cz], [hl, 0.06, hd], tablePlanks(seed2), { res: 0.03, rd: 0.028, tag: tg || 'table' });
+      const tableBase = (cx, cz, hl, hd, tg) => {
+        for (const s of [-1, 1]) { const tx = cx + s * (hl - 0.32); S.box([tx, 0.42, cz], [0.085, 0.42, hd * 0.78], oakDark, { res: 0.028, tag: tg || 'table' }); S.box([tx, 0.05, cz], [0.15, 0.05, hd * 1.0], oakDark, { res: 0.03, tag: tg || 'table' }); S.box([tx, 0.84, cz], [0.11, 0.055, hd * 0.94], oakDark, { res: 0.028, tag: tg || 'table' }); S.box([tx, 0.6, cz], [0.035, 0.035, hd * 0.82], oakDark, { res: 0.026, tag: tg || 'table' }); }
+        S.tube([[cx - hl + 0.45, 0.34, cz], [cx + hl - 0.45, 0.34, cz]], 0.042, 0.042, oakDark, { res: 0.028, tag: tg || 'table' });
       };
-      const bench = (cx, cz, hl, seed2) => { S.box([cx, 0.47, cz], [hl, 0.05, 0.17], tablePlanks(seed2), { res: 0.026, rd: 0.025, tag: 'bench' }); for (const s of [-1, 1]) S.box([cx + s * (hl - 0.26), 0.235, cz], [0.06, 0.23, 0.15], oakDark, { res: 0.026, tag: 'bench' }); };
-      // table A (left foreground) + benches
-      tableTop(-2.62, 0.55, 1.42, 0.48, 91); tableBase(-2.62, 0.55, 1.42, 0.48); bench(-2.62, 1.34, 1.38, 92); bench(-2.62, -0.24, 1.38, 93);
-      dishCandle(-3.05, 0.42, 0.93, 0.25); dishCandle(-2.2, 0.72, 0.93, 0.15);
-      mug(-2.36, 0.74, 0.93, 1.12); mug(-1.62, 0.36, 0.93, 1.0); jug(-1.86, 0.76, 0.93, 1.15); bottle(-3.42, 0.74, 0.93, 0.32, glassG);
-      S.box([-1.42, 0.94, 0.64], [0.16, 0.014, 0.11], bone, { res: 0.022, ax: B.frame(0.5, 0, 0) });
-      for (const [ox, oz] of [[-0.05, 0.0], [0.03, -0.05], [-0.02, 0.07]]) S.box([-2.26 + ox, 0.95, 0.34 + oz], [0.028, 0.028, 0.028], { r: [12, 13, 14] }, { res: 0.02, ghost: true, ax: B.frame(0.4, 0, 0.3) }); // bread
-      for (let i = 0; i < 5; i++) S.ball([-2.75 + ((i * 0.06) % 0.22), 0.94, 0.26 + ((i * 0.1) % 0.12)], [0.026, 0.012, 0.026], gold, { res: 0.02, ghost: true });
-      S.ball([-3.24, 0.99, 0.36], [0.14, 0.05, 0.085], { r: [11, 12, 13] }, { res: 0.024 });
-      // table B (right foreground) + benches
-      tableTop(1.55, 1.5, 0.98, 0.44, 95); tableBase(1.55, 1.5, 0.98, 0.44); bench(1.55, 2.22, 0.95, 96); bench(1.55, 0.78, 0.95, 97);
-      dishCandle(1.28, 1.42, 0.93, 0.26); mug(1.9, 1.66, 0.93, 1.1); mug(2.2, 1.34, 0.93, 1.0); jug(1.7, 1.28, 0.93, 1.12); bottle(2.34, 1.62, 0.93, 0.3, glassA);
-      S.lathe([1.02, 0.93, 1.72], 0.02, [0.13, 0.11], pewter, { res: 0.022, ghost: true });
-      S.ball([1.02, 0.99, 1.72], [0.09, 0.05, 0.07], { r: [11, 12, 13] }, { res: 0.022 });
-      // crimson runner with gold borders and woven bands, from the foreground to the hearth
+      const bench = (cx, cz, hl, seed2, tg) => { S.box([cx, 0.47, cz], [hl, 0.05, 0.17], tablePlanks(seed2), { res: 0.026, rd: 0.025, tag: tg || 'bench' }); for (const s of [-1, 1]) S.box([cx + s * (hl - 0.26), 0.235, cz], [0.06, 0.23, 0.15], oakDark, { res: 0.026, tag: tg || 'bench' }); };
+      // table A (left foreground) + benches + its clutter (one burnable/movable splat part)
+      markRange('tableA', () => {
+        tableTop(-2.62, 0.55, 1.42, 0.48, 91, 'tableA'); tableBase(-2.62, 0.55, 1.42, 0.48, 'tableA'); bench(-2.62, 1.34, 1.38, 92, 'tableA'); bench(-2.62, -0.24, 1.38, 93, 'tableA');
+        dishCandle(-3.05, 0.42, 0.93, 0.25); dishCandle(-2.2, 0.72, 0.93, 0.15);
+        mug(-2.36, 0.74, 0.93, 1.12); mug(-1.62, 0.36, 0.93, 1.0); jug(-1.86, 0.76, 0.93, 1.15); bottle(-3.42, 0.74, 0.93, 0.32, glassG);
+        S.box([-1.42, 0.94, 0.64], [0.16, 0.014, 0.11], bone, { res: 0.022, ax: B.frame(0.5, 0, 0) });
+        for (const [ox, oz] of [[-0.05, 0.0], [0.03, -0.05], [-0.02, 0.07]]) S.box([-2.26 + ox, 0.95, 0.34 + oz], [0.028, 0.028, 0.028], { r: [12, 13, 14] }, { res: 0.02, ghost: true, ax: B.frame(0.4, 0, 0.3) }); // bread
+        for (let i = 0; i < 5; i++) S.ball([-2.75 + ((i * 0.06) % 0.22), 0.94, 0.26 + ((i * 0.1) % 0.12)], [0.026, 0.012, 0.026], gold, { res: 0.02, ghost: true });
+        S.ball([-3.24, 0.99, 0.36], [0.14, 0.05, 0.085], { r: [11, 12, 13] }, { res: 0.024 });
+      });
+      // table B (right foreground) + benches + clutter
+      markRange('tableB', () => {
+        tableTop(1.55, 1.5, 0.98, 0.44, 95, 'tableB'); tableBase(1.55, 1.5, 0.98, 0.44, 'tableB'); bench(1.55, 2.22, 0.95, 96, 'tableB'); bench(1.55, 0.78, 0.95, 97, 'tableB');
+        dishCandle(1.28, 1.42, 0.93, 0.26); mug(1.9, 1.66, 0.93, 1.1); mug(2.2, 1.34, 0.93, 1.0); jug(1.7, 1.28, 0.93, 1.12); bottle(2.34, 1.62, 0.93, 0.3, glassA);
+        S.lathe([1.02, 0.93, 1.72], 0.02, [0.13, 0.11], pewter, { res: 0.022, ghost: true });
+        S.ball([1.02, 0.99, 1.72], [0.09, 0.05, 0.07], { r: [11, 12, 13] }, { res: 0.022 });
+      });
+      // crimson runner with gold borders and woven bands, from the foreground to the hearth — split into 4 burnable segments
       const RY = 0.07;
-      S.box([-0.1, RY - 0.025, 0.01], [0.5, 0.025, 2.54], { r: [0, 1, 8, 18, 19, 20] }, { res: 0.036, rd: 0.02, tag: 'runner' });
-      for (const s of [-1, 1]) { S.box([-0.1 + s * 0.445, RY + 0.006, 0.01], [0.03, 0.014, 2.51], { r: [8, 9, 10, 15, 16] }, { res: 0.026, ghost: true }); S.box([-0.1 + s * 0.52, RY - 0.008, 0.01], [0.02, 0.02, 2.54], { r: [8, 9, 18] }, { res: 0.026, tag: 'runner' }); }
-      for (const zz of [-1.95, -1.15, -0.35, 0.45, 1.25, 2.05]) S.box([-0.1, RY + 0.004, zz], [0.39, 0.012, 0.03], { r: [8, 9, 15] }, { res: 0.024, ghost: true });
-      for (const zz of [-1.55, -0.75, 0.05, 0.85, 1.65, 2.32]) S.box([-0.1, RY + 0.006, zz], [0.1, 0.012, 0.1], { r: [8, 9, 10, 15, 16] }, { res: 0.024, ghost: true, ax: B.frame(0.785, 0, 0) });
+      const RUN_SEG = [
+        { z: -1.895, half: 0.63, bands: [-1.95], diams: [-1.55] },
+        { z: -0.635, half: 0.63, bands: [-1.15, -0.35], diams: [-0.75] },
+        { z: 0.625, half: 0.63, bands: [0.45, 1.25], diams: [0.05, 0.85] },
+        { z: 1.885, half: 0.63, bands: [2.05], diams: [1.65, 2.32] }
+      ];
+      RUN_SEG.forEach((sg, si) => {
+        const tg = 'runner' + (si + 1);
+        S.box([-0.1, RY - 0.025, sg.z], [0.5, 0.025, sg.half], { r: [0, 1, 8, 18, 19, 20] }, { res: 0.036, rd: 0.02, tag: tg });
+        for (const s of [-1, 1]) {
+          S.box([-0.1 + s * 0.445, RY + 0.006, sg.z], [0.03, 0.014, sg.half - 0.02], { r: [8, 9, 10, 15, 16] }, { res: 0.026, ghost: true, tag: tg });
+          S.box([-0.1 + s * 0.52, RY - 0.008, sg.z], [0.02, 0.02, sg.half], { r: [8, 9, 18] }, { res: 0.026, tag: tg });
+        }
+        for (const zz of sg.bands) S.box([-0.1, RY + 0.004, zz], [0.39, 0.012, 0.03], { r: [8, 9, 15] }, { res: 0.024, ghost: true, tag: tg });
+        for (const zz of sg.diams) S.box([-0.1, RY + 0.006, zz], [0.1, 0.012, 0.1], { r: [8, 9, 10, 15, 16] }, { res: 0.024, ghost: true, ax: B.frame(0.785, 0, 0), tag: tg });
+      });
       // foreground barrels and crates
-      S.barrel({ at: [-4.75, 0, 2.75], h: 1.22, r: 0.48, mat: Object.assign(PIX.planks({ r: WOOD_W, width: 3, along: 'y', seed: 101 }), { rf: rf(WOOD_W, WOOD_C) }), hoop: iron, lid: oakDark });
-      S.crate({ at: [-3.95, 0, 3.1], size: [0.32, 0.3, 0.3], mat: Object.assign(PIX.planks({ r: WOOD_W, width: 4, along: 'x', seed: 102 }), { rf: rf(WOOD_W, WOOD_C) }), edge: oakDark });
-      S.crate({ at: [4.1, 0, 2.75], size: [0.34, 0.32, 0.34], mat: Object.assign(PIX.planks({ r: WOOD_W, width: 4, along: 'z', seed: 103 }), { rf: rf(WOOD_W, WOOD_C) }), edge: oakDark });
+      markRange('barrelL', () => S.barrel({ at: [-4.75, 0, 2.75], h: 1.22, r: 0.48, mat: Object.assign(PIX.planks({ r: WOOD_W, width: 3, along: 'y', seed: 101 }), { rf: rf(WOOD_W, WOOD_C) }), hoop: iron, lid: oakDark }));
+      markRange('crateL', () => S.crate({ at: [-3.95, 0, 3.1], size: [0.32, 0.3, 0.3], mat: Object.assign(PIX.planks({ r: WOOD_W, width: 4, along: 'x', seed: 102 }), { rf: rf(WOOD_W, WOOD_C) }), edge: oakDark }));
+      markRange('crateR', () => S.crate({ at: [4.1, 0, 2.75], size: [0.34, 0.32, 0.34], mat: Object.assign(PIX.planks({ r: WOOD_W, width: 4, along: 'z', seed: 103 }), { rf: rf(WOOD_W, WOOD_C) }), edge: oakDark }));
       // straw tufts near the door
       for (let i = 0; i < 14; i++) S.box([-4.0 + hs(i, 3, 1) * 1.2, 0.045, -3.4 + hs(i, 4, 1) * 0.9], [0.09, 0.012, 0.018], { r: [11, 12, 13, 14] }, { res: 0.02, ghost: true, ax: B.frame(i * 1.3, 0, 0) });
 
@@ -692,17 +715,19 @@
         for (const id of ALL_IDS) { if (id === 'mira' || id === 'bram' || !wanted.has(id)) continue; const r = G.restFor(id); withCastSpacing(() => G.sculptPerson(S, B, id, lookOf(id), r[0], r[1], r[2])); }
       }
       const tags = K.deform.tags(S);   // wrap S.emit BEFORE baking so every tagged part is recorded
+      for (const name of Object.keys(extraTags)) { const rg = extraTags[name], arr = new Array(rg[1] - rg[0]); for (let i = rg[0]; i < rg[1]; i++) arr[i - rg[0]] = i; if (arr.length) tags[name] = arr; }
       if (inkTags) Object.assign(tags, inkTags);
       S.bake();
 
       // Runtime staging state read by the animation loop. The v2 stage director writes here; no rebake is needed.
       // hearth/candles/moon = 0..1 light levels; chand holds the falling-chandelier animation state.
+      const finishedAtlas = atlas ? atlas.finish() : null;
       const W = B.finish({
         cam: { target: [-0.05, 1.82, -1.85], dist: 6.9, yaw: -0.2, pitch: 0.09, sway: 0, fov: 56 * DEG },
         detail: HK, radius: 10.5, dither: 0.34,
         look: { pixel: true },
         ...(inkActors ? { meshes: Object.values(inkActors).flatMap(a => a.meshes || [a.mesh]) } : {}),
-        ...(atlas ? { spriteSurfaces: atlas.finish() } : {}),
+        ...(finishedAtlas ? { spriteSurfaces: finishedAtlas } : {}),
         atmosphere: [
           K.atmosphere.fog({ top: 6.8, bottom: 0.0, density: 0.008, color: '#0a1424', near: 8, far: 20 }),
           K.atmosphere.shaft({ from: [-5.2, 4.1, WZ1], to: [-2.4, 0.05, WZ1 - 0.9], radius: 0.7, density: 0.17, color: '#7fb2c8' })
@@ -738,6 +763,12 @@
       W.clearActorOverrides = () => { for (const id of Object.keys(W.actorOverride)) delete W.actorOverride[id]; };
       W.dropChandelier = () => { const c = W.stageFx.chand; c.falling = true; c.fallen = false; c.t = 0; c.impact = false; W.stageFx.chandelier = 0.15; };
       W.resetChandelier = () => { const c = W.stageFx.chand; c.falling = false; c.fallen = false; c.t = 0; c.impact = false; W.stageFx.chandelier = 1; };
+      // Living simulation hooks: atlas + painted face regions (runtime burn repaint), scene config, extraPose part poses,
+      // and the choreo delegate (set by the stage once the sim exists).
+      W.atlas = finishedAtlas;
+      W.paintedFaces = paintedFaces;
+      W.livingScene = LS || null;
+      W.stageFx.parts = {};
 
       // ================================================================
       //  CAST CHOREOGRAPHY — Mira waits the tables; Bram minds the bar
@@ -781,6 +812,8 @@
           // Animation Lab / Director override: park an actor at a chosen mark and play an explicit action.
           const ov = W.actorOverride && W.actorOverride[id];
           if (ov) return { x: ov.x == null ? 0 : ov.x, z: ov.z == null ? 1.4 : ov.z, yaw: ov.yaw || 0, mode: ov.mode || 'idle', walking: !!ov.walking, speed: ov.speed || 0.62 };
+          // Living simulation delegates all autonomous actors (routine, panic, escape, fight club, LLM steering).
+          if (W.living && typeof W.living.choreo === 'function') { const c = W.living.choreo(state, id, info, t); if (c) return c; }
           if (id === 'mira') { const p = patrol(MIRA_PATH, t, 0.4, 0.6); return { x: p.x, z: p.z, yaw: p.yaw, speed: p.speed, mode: p.walking ? 'walk' : (p.mode || 'serve'), walking: p.walking }; }
           if (id === 'bram') { const p = patrol(BRAM_PATH, t, 1.6, 0.5); return { x: p.x, z: p.z, yaw: p.yaw, speed: p.speed, mode: p.walking ? 'walk' : (p.mode || 'idle'), walking: p.walking }; }
           let slot = spot[id];
@@ -790,14 +823,31 @@
         };
         G.attachCast(W, K, tags, {
           playerSpot: [0.4, 3.0], choreo, objects, rigs: G.INK_RIGS, inkActors,
-          extraParts: {
-            flame: { tag: 'flame', pivot: [HX, 0.42, -3.62] },
-            chand: { tag: 'chand', pivot: [CX, CY, CZ] },
-            chandchain: { tag: 'chandchain', pivot: [CX, 6.25, CZ] }
-          },
+          extraParts: (() => {
+            const ep = {
+              flame: { tag: 'flame', pivot: [HX, 0.42, -3.62] },
+              chand: { tag: 'chand', pivot: [CX, CY, CZ] },
+              chandchain: { tag: 'chandchain', pivot: [CX, 6.25, CZ] }
+            };
+            if (LS && LS.extraParts) for (const name of Object.keys(LS.extraParts)) { const d = LS.extraParts[name]; ep[name] = { tag: d.tag, pivot: d.pivot.slice() }; }
+            return ep;
+          })(),
           extraPose(p, t, dt) {
             const fx = W.stageFx || {};
             const step = Number.isFinite(dt) ? Math.max(0, Math.min(dt, 0.1)) : 0.016;
+            // Living sim scene parts: burnable / movable furniture & runner segments (layout offsets, collapse, hide).
+            const parts = fx.parts;
+            if (parts) for (const name in parts) {
+              const q = parts[name]; if (!q) continue;
+              const po = {};
+              if (q.show === 0) po.show = 0;
+              else {
+                if (q.pos) po.pos = q.pos;
+                if (q.rot) po.rot = q.rot;
+                if (q.scale) po.scale = q.scale;
+              }
+              p.pose['scene.' + name] = po;
+            }
             const hearth = fx.hearth == null ? 1 : fx.hearth;
             const flick = 0.82 + 0.18 * Math.sin(t * 10.5) + 0.12 * Math.sin(t * 16.7 + 1);
             const h = Math.max(0.12, hearth);

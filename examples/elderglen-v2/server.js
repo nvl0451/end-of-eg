@@ -225,7 +225,7 @@ if (require.main === module) {
     // Warm the gzip cache for the big scripts/UI on startup so the first phone request does not wait on compression.
     const warm = [
       path.join(REPO_ROOT, 'dist', 'ink-studio.browser.js'), path.join(PUBLIC, 'scene', 'ink_cast.js'), path.join(PUBLIC, 'scene', 'ink_cast_lod.js'),
-      path.join(PUBLIC, 'scene', 'cast.js'), path.join(PUBLIC, 'scene', 'tavern-stage.js'), path.join(PUBLIC, 'scene', 'tavern.js'),
+      path.join(PUBLIC, 'scene', 'cast.js'), path.join(PUBLIC, 'scene', 'living.js'), path.join(PUBLIC, 'scene', 'tavern-stage.js'), path.join(PUBLIC, 'scene', 'tavern.js'),
       path.join(PUBLIC, 'app.js'), path.join(PUBLIC, 'style.css'), path.join(PUBLIC, 'index.html'), path.join(PUBLIC, 'scene', 'tavern-stage.css')
     ];
     let wi = 0;

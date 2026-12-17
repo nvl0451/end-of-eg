@@ -1019,3 +1019,183 @@ agents; later the LLM ("Элмка") can take the wheel. Points to talk through:
    - Determinism: seeded simulation per session (reproducible) vs lively randomness with time-of-day schedule?
    - Any acceptance criteria the user has in mind (e.g. specific scenarios: Mira serves Bram's drinks, Bram cleans
      tankards and warms by the fire, both react to chandelier drop/storm/player entering, etc.).
+
+## 6. Living character simulation (pre-LLM autonomous agents) — implemented
+
+Status: vertical slice shipped on top of the handoff above. The Gilded Ram now runs a deterministic world kernel
+with autonomous agents, progressive fire/destruction, venue profiles (tavern / fight club) and a steering/observation
+API for the future LLM (Elmka); characters keep living when nothing steers them.
+
+### Files
+- `public/scene/living.js` (new, UMD classic script + Node `require`): pure world kernel. No DOM/WebGL.
+  Exports `EGLiving.createSim({ actions, scene, seed })`, `DEFAULT_SCENE`, `makeActions`. Loaded before
+  `tavern.js` in `index.html` (and lazily by `ensureSceneScripts` if missing).
+- `public/scene/tavern.js`: tags the burnable/movable scene parts as splat puppet parts, records atlas painted-face
+  regions, exposes `W.atlas`, `W.paintedFaces`, `W.livingScene`, `W.stageFx.parts`; `choreo` delegates to
+  `W.living.choreo(...)`; `extraPose` applies `stageFx.parts` poses (`pos/rot/scale/show`) for scene objects.
+- `public/scene/tavern-stage.js`: owns the sim instance, ticks it, syncs env/cues/events, renders fire/ash/ring in
+  the 2D FX overlay, repaints burning painted faces through `SpriteSurface.update`, Lab UI + public API.
+- `public/index.html`, `server.js` (warm gzip list): load `/scene/living.js`.
+- `tools/test-living.cjs`: 8 pure-Node scenario tests (`node tools/test-living.cjs`).
+- `BUILD_ACTORS` in `tavern-stage.js` now builds `mira, bram, igan, elyra` (igan/elyra are splat cast from the
+  existing `EGCast.sculptPerson` looks, no new models). Desktop splats 142,635 → 144,989 (+1.6%); phone (640×360
+  low) 31,551 → 33,636 (+2,085); phone stays 60 fps across center / routine / fire / club runs.
+
+### World kernel (`living.js`)
+- **Scene data (`DEFAULT_SCENE`)**: bounds `x[-5.3,5.3] z[-4.5,5.1]`, nav cell 0.2 + agent radius 0.2; collider
+  rects matching tavern.js geometry (hearth, table A/B incl. benches, bar, hutch, barrels, crates); anchors with
+  facing yaw (bar serve/back spots, table serve/front/back, hearth 1-3, window, center stage/open, door/window exit,
+  fight-club pit/referee/ring spots); actor traits/start spots; 17 burnable objects + fire start schedule; scene
+  `extraParts` (tags + rest pivots); venue profiles; bark banks.
+- **Navigation**: 53×48 grid, 8-dir A* with binary heap and octile heuristic, obstacle rects inflated by 0.2,
+  string-pull smoothing with supercover DDA line-of-sight (corner grazes blocked — prevents paths cutting blocked
+  cells). Dynamic blockers: burning objects stamp `fireBlocked` cells (runner segments: circle r=0.78 around
+  `[-0.1, zc]`; furniture/barrels/crates: collider rect + 0.12 pad); charred collider objects drop out of the
+  static collider set (nav rebuild) and their cells become passable again. `nav.isFree(x,z)` is the validity check
+  for anchors/approach points.
+- **Agents**: per actor `needs {energy, warmth, thirst, social, fun}` (decay rates /52, /70, /105, /270 s; warmth
+  recovers by the hearth, decays faster in rain/storm/snow/night), `workDrive` (staff duty urgency), `fear 0..1`,
+  `knownFire`, cooldowns per intent, social/steer locks, plan executor. Brain ticks at fixed 10 Hz; movement/plan
+  timers update every frame; `updatePartPoses` every 0.1 s. Deterministic seeded PRNG (mulberry32) for decisions
+  and jitter; notice times staggered by per-actor voice offset.
+- **Plan executor**: steps `goto` (path + run/walk speed, walk 0.78, run = traits.speed 2.05-2.35), `act`
+  (mode + duration; action one-shot durations come from `DEFAULT_ACTIONS`), `wait`, `face` (yaw / point / actor),
+  `say` (emits bark), `exit` (door/window). Plans carry reservations (shared anchors 1 actor each), optional social
+  lock, `onDone` need effects; `cancelPlan` / `finishPlan` release reservations + partner locks. Failed path
+  (blocked) finishes plan with `'failed'` (no onDone).
+- **Tavern routine (utility AI)**: candidate intents scored from traits × need urgency × time-of-day modifiers, with
+  cooldown + ±0.07 jitter: Mira `serve` (bar front pickup → table B/A serve spot, `serve` prop tray), Bram `barkeep`
+  (`bar_back_*`, `work`/`pour`), staff `clean` (`wipe_table`, morning weighted), all: `warm` (hearth 1-3, `idle`/
+  `arms_crossed`), `drink` (bar front/tables, `drink` + optional `toast`), `social` (approach point 0.98 m around
+  target chosen by `nav.isFree`+path; target accepts a listen/nod|laugh|shrug|shake_head/talk plan; both gain social),
+  `fun` (`juggle`/`dance`/`play_lute` at center stage/open), `window` (`idle_look`/`think`), `rest` (`sit` + yawn /
+  stretch), `wander` fallback. ~35% of talk/clean/fun plans append a bark line (`barks.talk`).
+- **Fire**: `igniteFire()` schedules start nodes `banner-L 0.1s, banner-R 0.45s, runner1 0.9s, tapestry 4.2s`.
+  Spread graph (`[target, delay after ignition]`): runner1 → runner2 4.6s, front-door 5.2s, tableA 6.6s;
+  runner2 → runner3 2.4s; runner3 → runner4 2.4s, tableB 3.2s; tableA → barrelL 6.5s, crateL 8s; tableB → crateR
+  5.5s, barrelR2 5.5s; barrelL → crateL 4.5s; barrelR2 → crateR 4.2s, barrelR1 4.5s; tapestry → gallery-banner 5.2s.
+  Fuel: cloth 6.5-9.5s, runner segs 11s, tables 23/21s, barrels 17s, crates 11s, door 13s. Intensity ramps over
+  1.4 s, falls in last 2.2 s; total fire ≈ 38-40 s to burnt out. Smoke rises slowly to cap 0.62 (decays 0.12/s).
+- **Panic & escape**: each actor notices the fire after 0.25 + voice*0.55 + rng*0.2 s → `startle` plan (turn to
+  nearest fire + `idle_look` 0.55-0.9 s), first witness shouts `fireFirst`, others `fireOther`. Fear starts 0.46,
+  grows at `(0.03 + 0.12*proximity + 0.1*fireLevel) * (1.15 - brave*0.45)` per second. Above 0.42 → emergency tick:
+  choose route: door anchor `(-4.2,-4.0)` if `front-door` still intact and A* path exists, cost = path length;
+  window anchor `(-4.8,-3.0)` cost = path length + 2.4 (door preferred unless blocked/much worse). Escape plan:
+  `goto(anchor, run, path)` → (window) `act('jump', 0.95, face -90)` → `exit`: actor becomes `outside`, emits
+  `actor.escape`, gets hidden by `W.direct` (stage) and barks. Route is re-evaluated every 0.45 s while escaping
+  (door burning mid-run diverts to the window from the current position). If neither route exists: `trapped` plan
+  (`crouch`/`kneel`, bark `trapped`), retry every 1.3 s. With the default graph + seed 12345: Mira/Elyra/Igan exit
+  through the door (~5 s after ignition), Bram (behind the bar) is diverted when the door catches fire and vaults
+  the window (~9 s). Fire during routine still evacuates all 4 (verified seeds 12345/777/4242).
+- **Reflexes / stimuli**: `sim.stimulus({type})`: `say` → nearby non-busy actors turn & `listen` ~1.4-2.2 s;
+  `shake`/`impact` → 0.5-0.75 s `idle_look` startle (not during hard steer/escape); `chandelier_fall` → actors
+  within 2.6 of impact `(2.89,0.97)` run ~0.9 m away then `crouch` 1.1 s. Wired from stage: `STRIKE`/`SHAKE`,
+  `SAY`/`SPEECH`, chandelier fall & impact, `FIRE`/`FIRE_STARTS`, `PROP ignite` for named burnables.
+- **Venue profiles**: `venues.tavern` (roles server/barkeep/guest/guest, routine=true, no layout) and
+  `venues.fight_club` (roles mira/bram=fighter, igan=referee, elyra=barker; layout moves `tableA` `dx-1.63 dz-0.25
+  rotY 90` to the left wall and `tableB` `dx+2.85 dz+2.75 rotY 90` to the right foreground; colliders overridden to
+  the moved footprints; camera `target[-0.25,1.05,0.45] dist 6.5 yaw 0.02 pitch 0.16`). `setVenue(id)` resets the
+  scene, re-applies roles, moves furniture through `sim.parts`, rebuilds colliders/nav and repositions actors (pit A/B,
+  ref spot `(0.05,-1.3)`, barker ring 5 `(-2.05,0.2)`).
+- **Fight club match FSM** (`sim.match`, runs only in fight_club, aborts on fire): `idle` → `call`: fighters walk to
+  pit A/B (`(-0.82,0.25)` / `(0.32,0.25)`, 1.14 m apart), `stretch`/`guard`, referee `arms_crossed` at ref spot,
+  barker `point`/`talk` at ring 5 → `ready` (1.5 s, both `guard` facing each other, crowd barks) → `round`: each
+  fighter when free either defends (if an incoming hit is scheduled within 0.9 s: ~40-50 % chance, `guard` 0.55-1.1 s
+  or `dodge` 0.85 s; guard reduces damage to 28 %) or attacks (`punch` 0.85 s / `kick` 1.0 s, hit lands at 42 % of the
+  clip, 9-20 + brave*5 dmg, `hit`/`stagger` reaction on the victim unless guarded); hp 100 each; barker/crowd act
+  `cheer/clap/taunt/laugh/point/offer/toast` + barks (`fightCall/fightHit/fightDown/fightWin`) → `down` at hp 0:
+  winner `cheer`/`flex`, loser `stagger`/`trip`/`kneel`, referee `point`/`help` → `over` (3 s: winner `toast`, loser
+  `kneel`, barker `toast`/`drink`) → `idle` (next call in 2.8 s). Verified: bouts cycle ~13 s each, phase sequence
+  call→ready→round→down→over→idle repeats; all yaw/positions finite.
+- **Steering / observation (LLM/owner contract)**:
+  - `sim.steer(id, cmd)` — `cmd = { x,z | anchor | steps[], face, run, mode, dur, say, priority }`; builds goto/say/
+    act steps or takes explicit `{type:'goto'|'act'|'wait'|'face'|'say'}` steps (exit filtered). Hard when priority
+    omitted or ≥ 8: replaces any plan including escape; soft (< 8) is rejected during panic. `act` dur omitted uses
+    the action's own one-shot duration (loop actions default 2.4 s). `sim.release(id)` returns to autonomy.
+  - `sim.observe(id)` → `{id,name,active,outside,role,x,z,yaw,mode,walking,intent,lastIntent,fear,knownFire,needs,
+    plan{intent,step,type},steering}`; `sim.snapshot()` → `{time,venue,paused,env,actors[],objects{state,k,intensity},
+    fire{active,level,smoke,burntOut},match{phase,winner,hp}}` — JSON-safe.
+  - `sim.stimulus(ev)`, `sim.igniteFire()`, `sim.igniteObject(idOrAlias)`, `sim.reset()`, `sim.setVenue(id)`,
+    `sim.setActorActive(id,on)`, `sim.setTimeOfDay(tod)`, `sim.setWeather(type,intensity)`, `sim.pause()/resume()`,
+    `sim.choreo(state,id,info,t)`, `sim.fireVisuals()`, `sim.charredVisuals()`, `sim.fireSmokeLevel()`,
+    `sim.drainEvents()`. Events: `say`, `fire.started`, `object.ignite`, `object.charred`, `actor.notice`,
+    `actor.escape`, `all.escaped`, `fire.burntout`, `match.phase`, `match.aborted`, `hit`, `venue.changed`, `reset`.
+  - Stage API `window.EGTavernStage`: `sim()`, `simSnapshot()`, `simObserve(id)`, `simSteer(id,cmd)`,
+    `simRelease(id)`, `simStimulus(ev)`, `setVenue(id)`, `resetScene()`, `startFire()` (+ existing lab helpers);
+    `debug()` now includes `sim` snapshot.
+- **Visuals for fire / burnables (no new models or props)**:
+  - Splat parts: `tavern.js` marks table A/B (+ benches + clutter) via `markRange` around `B.count()` splat ranges,
+    splits the runner into 4 tagged segments (`runner1..4`), and tags the 4 barrels + 2 crates the same way.
+    `K.deform.tags(S)` entries are merged with those ranges; `extraParts` from `DEFAULT_SCENE.extraParts` (pivot =
+    rest center) turn them into puppet splats (`scene.tableA`, …). `extraPose` copies `W.stageFx.parts[name]` to
+    `p.pose['scene.'+name]`. Venue layout = `pos [dx,0,dz], rot [0,ry,0]`; burning collapse: from 30 % progress
+    furniture sinks `-0.5*c²`, tilts `rx 9°, rz 6°`, squashes y to `1-0.55*c`; barrels/crates sink `-0.4*c²`, tilt
+    12°, y `1-0.6*c`; charred → `show:0`.
+  - Painted faces (banners L/R, tapestry, gallery-banner, front-door): `tavern.js` stores each `atlas.reserve`
+    region in `W.paintedFaces[id] = {region, kind:'cloth'|'door'}`; stage copies original RGBA pixels once
+    (`ensurePaintedOrig`) and repaints while burning at ~6 Hz with `SpriteSurface.update(atlas, rect, {w,h,rgba})`
+    (renderer consumes `updatesSince`): burn line rises from the bottom with raggedy noise edge, charred mix, hot
+    ember edge; cloth opens ragged transparent holes/tatters below, door chars mostly opaque with gaps. Reset
+    restores the original pixels.
+  - 2D overlay (`drawSimWorldFx` in `renderFxOverlay`): chalk ground ring (two projected circles, r 1.32/1.46) in
+    fight club; dark ash/soot quads with a faint ember glow for charred floor objects (footprints from
+    `charredVisuals`); fire = soft warm `lightGlow` (screen) + crisp pixel tongues drawn opaque via `pixelFlame`
+    (5 stepped tongues, 2-px quantised columns, palette `#7e3710 → #fff0c0`, flicker/sway seeded by object
+    position; 1-3 clusters per object: runner 2, furniture 3). Particles: embers (`addEmber`) and smoke puffs
+    spawned per burning object; `FX.T.smoke` floor from `sim.fireSmokeLevel` (cap 0.62, eased) restored to 0 after
+    burnout/reset without clobbering director smoke targets (tracks `lastFireSmoke`).
+- **Stage wiring**:
+  - `ensureSim()` creates the sim from `S.world.livingScene` + `EGCast.DEFAULT_ACTIONS` (seed 20261217) and sets
+    `world.living = sim`, `world.stageFx.parts = sim.parts`. `simRunning()` = lab ambient on mainWorld, or game
+    tavern active; paused otherwise (lab center / studio / other locations).
+  - `setupLabScene`: center mode pauses the sim and uses `actorOverride` (Mira/Bram only); ambient mode resumes the
+    sim, activates all 4 actors and directs `sim.activeActors()`; camera = venue home (`venueHomeCam`: fight-club
+    camera or labHome). `setLabMode('ambient')` leaves isolated studio first, resumes; `setLabMode('center')` pauses.
+  - `setupGameScene` / `refreshActors`: game activates `SIM_IDS` present alive & in tavern in `view.characters`
+    (mood mapping unchanged), hides outside/escaped actors; env synced from `view.visual.timeOfDay/weather`. New
+    session resets the scene; `openLab`/`closeLab` reset the sim + painted faces + chandelier and restore tavern
+    venue so sessions/lab never leak fire state.
+  - `applyVisual` syncs timeOfDay/weather to sim; `applyCue`: `FIRE`/`FIRE_STARTS` → `startFire()` (real progressive
+    fire, switches Lab to living mode, initial flash/shake/bark), `PROP ignite/burn` for named burnables →
+    `sim.igniteObject`, `STRIKE`/`SHAKE` → `sim.stimulus('shake')`, `SAY`/`SPEECH` → `sim.stimulus('say')`,
+    chandelier drop/impact → `chandelier_fall` / `shake`.
+  - Events: `say` → speech bubbles in game via `window.__elderglenV2.speechShow` (queued 1.85 s apart, max 5) or
+    lab notice; `actor.escape` → `refreshActors()` + lab notice; `object.ignite` → sparks/dust burst + notice for
+    cloth/door; `hit` → small shake; `fire.burntout`/`all.escaped`/`match.phase` → notices.
+  - Lab UI: Mode toggle now `Stage center | Living sim`; new `Venue: Tavern | Fight club` segmented row; new
+    `Reset scene` FX button (`labFx('resetworld')` → `resetScene()`); `Fire starts` calls `startFire()`; living HUD
+    (`#eg-lab-current`, refreshed 4 Hz by `updateSimHud`) shows venue, FIRE count / burnt out, pit phase/winner and
+    per-actor intent + fear %; status line shows `Living sim|Fight club · splats · fps`.
+- **Tests & verification**:
+  - `node tools/test-living.cjs` → 8/8 (routine bounds/free cells; fire spread + 4 notices + door & window escapes
+    + burnt-out; fire during routine seeds 12345/777/4242; reset restores objects/fire/actors/routine; fight club
+    roles/layout/pit clear/phase cycle/hits/barks/finite state; fight club + fire abort & evacuate + switch back;
+    steer/say/observe/release/steps; chandelier dodge + shake startle).
+  - `node --test test/*.test.js` in `examples/elderglen-v2` → 46/46 (other agent's kernel suite untouched).
+  - `mobile_interact.mjs` (390×844 iPhone DPR3, headless Chrome `--mute-audio`) → 23/23, no console errors.
+  - Phone living probe (`living_mobile.mjs`): Lab ready ~5.3-5.7 s, 33,636 splats at 640×360 low, 60 fps (0 long
+    frames, p99 16.8 ms) in center, living routine, fire (two windows), club call, club round; no horizontal
+    overflow; panel scrollable (scrollH 1956, clientH 460, mount 329 px).
+  - Desktop probes (`living_probe.mjs fire|club|burnout|all`, `living_ui.mjs`, `v2game-test.mjs`): no console
+    errors; fire screenshots at 17-47 s show banners/tapestry burning to holes, runner/table/barrel collapse,
+    ash/soot patches, burnt-out at ~t+44 s; reset restores everything; fight club shows pit ring, moved tables,
+    fighters/referee/barker, phase loop; game `applyCue({type:'FIRE'})` evacuates Mira (door) and Bram (window),
+    barks appear as speech bubbles, hotspots drop escaped actors.
+  - Desktop pacing `probe_deskperf.mjs` 1440×900 (headless ANGLE D3D11): 479/480 frames at 1280×720 native, 59.9 fps,
+    1 long frame (32.9 ms) in 8 s in Lab center; note the user's normal Chrome has ~18 background processes running,
+    which can add occasional 33 ms frames — re-measure solo before judging regressions.
+- **Tuning notes / gotchas**:
+  - Don't call `sim.drainEvents()` with `splice` per frame; empty drains return a shared array, visuals reuse
+    per-object records, `paintBurnFace` reuses `S.paintBuf` — this removed the single 100 ms hitch seen in an early
+    phone fire run.
+  - `SpriteSurface.update` works on the finished atlas object (`W.atlas` = result of `atlas.finish()`), not the
+    `SSurf.make()` builder; keep `W.paintedFaces[*].region` from `reserve` and throttle repaint (~6 Hz, k step 0.03).
+  - Burning floor `runner` segments block A* via circles r=0.78, which closes the gap between table A / fire and
+    the hearth corridor; door catching fire flips `doorBlocked()` so agents already running divert to the window.
+  - Extra actors `igan`/`elyra` are hidden when not in `W.direct`; `puppet.pose` sets `show:0` (scale 1e-4, z-99).
+  - Never create `{face: actorId}` on `act` steps (that channel is numeric yaw); use `faceTo: actorId` for dynamic
+    facing — a string yaw poisons `observe()` (`yaw.toFixed` crash).
+- **Possible next steps** (same kernel, no rework): more venue profiles (theatre, banquet, gambling den — profiles
+  are data), more routine intents (orders/deliveries, player greeting via `view.player`, schedule by timeOfDay in
+  game), `NPC_MOVE`/`NPC_ARRIVE` cue bridge to enter/leave actors, path/goal debug overlay in Lab, LLM tool adapter
+  mapping character/director outputs to `simSteer`/`simStimulus`, and extra spectators for fight club.
