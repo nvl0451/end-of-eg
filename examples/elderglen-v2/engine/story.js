@@ -23,9 +23,12 @@ function clone(o) { return JSON.parse(JSON.stringify(o)); }
 function buildWorldStory(seed, config = {}) {
   const cs = SC.generateCase(seed);
   const run = RT.createRun(seed, { case: cs, difficulty: config.difficulty });
+  const truthMask = clone(cs.truth.victim);
+  // the public murder site and the story-core case site must agree (opening, chapter title, journal, Start Agent)
+  if (cs.murder && cs.murder.placeLabel) truthMask.found_at = cs.murder.placeLabel;
   const truth = {
     killer_id: cs.truth.killer, motive: cs.truth.motive, method: cs.truth.method.label,
-    frame: cs.truth.frame, mask: clone(cs.truth.victim)
+    frame: cs.truth.frame, mask: truthMask
   };
   const clues = cs.clues.map(c => ({
     id: c.id, category: c.category, location: c.location, holder: c.sourceHolder || null,
@@ -254,13 +257,22 @@ function attemptGate(state, space, method) {
 }
 
 // Player errands: herbs/twig/cloak/coin/report/wait (same set as story mode).
-function runErrand(state, kind) {
+function runErrand(state, kind, opts = {}) {
   const run = syncRunFromState(state), r = String(kind || '').toLowerCase();
   if (run.verdict) return { ok: false, why: 'ended', text: 'The case is over.' };
   if (r === 'wait' || r === 'dawn' || r === 'dusk' || r === 'day' || r === 'night') {
-    const target = (r === 'day' || r === 'dawn') ? 'day' : (r === 'night' || r === 'dusk') ? 'night' : (run.time === 'night' ? 'day' : 'night');
+    const until = String((opts && opts.until) || '').toLowerCase();
+    const askedDay = r === 'day' || r === 'dawn' || until === 'day';
+    const askedNight = r === 'night' || r === 'dusk' || until === 'night';
+    // explicit direction wins: "wait for daylight" while it is already day stays day instead of flipping to night
+    let target;
+    if (askedDay && !askedNight) target = 'day';
+    else if (askedNight && !askedDay) target = 'night';
+    else target = run.time === 'night' ? 'day' : 'night';
     RT.setTime(run, target);
     if (state.visual) state.visual.timeOfDay = target === 'night' ? 'night' : 'morning';
+    // keep the day clock in step with the time skip so the next turn starts in the right slot
+    if (state.clocks && state.clocks.dawn) { const dc = state.clocks.dawn; dc.value = target === 'night' ? Math.max(0, Math.min(dc.max, 8)) : 0; }
     return { ok: true, kind: 'wait', time: run.time, text: `Time passes — it is now ${run.time}.` };
   }
   if (r === 'report') {

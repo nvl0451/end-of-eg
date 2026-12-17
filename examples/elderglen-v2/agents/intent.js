@@ -186,7 +186,12 @@ function parseRules(text, state) {
     else if (isRowan) { push('STORY_ERRAND', { kind: 'rowan_twig' }); storyAny = true; }
     else if (isHerb) { push('STORY_ERRAND', { kind: 'forest_herb' }); storyAny = true; }
     else if (isWork) { push('STORY_ERRAND', { kind: 'coin' }); storyAny = true; }
-    else if (isWait) { push('STORY_ERRAND', { kind: 'wait' }); storyAny = true; }
+    else if (isWait) {
+      const wantDay = /\b(dawn|daylight|morning|sunrise|first light|day)\b/i.test(lowerRest);
+      const wantNight = /\b(dusk|night|evening|moon|dark|darkness)\b/i.test(lowerRest);
+      const until = wantDay && !wantNight ? 'day' : (wantNight && !wantDay ? 'night' : null);
+      push('STORY_ERRAND', until ? { kind: 'wait', until } : { kind: 'wait' }); storyAny = true;
+    }
     if (gateHut) { push('GATE', { space: 'hut_in' }); storyAny = true; }
     else if (gateKeep) { push('GATE', { space: 'castle_in' }); storyAny = true; }
     else if (gateForest) { push('GATE', { space: 'forest' }); storyAny = true; }

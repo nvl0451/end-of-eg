@@ -130,6 +130,50 @@ test('day clock wraps at dawn max instead of pinning the world in endless night 
   assert.equal(s.characters.elyra.location, 'herbalist_shack', 'Elyra returns to her daytime routine (shack is reachable again)');
 });
 
+test('systemic playtest fixes: killer goal masked in public view, site matches story case, Director cannot advance dawn, wait until daylight stays day', () => {
+  const { publicView } = require('../engine/world.js');
+  const { fallbackChapter } = require('../agents/chapter.js');
+  const { executeDirectorTool, executeTool } = require('../engine/commit.js');
+  const { parseRules } = require('../agents/intent.js');
+  const s = mk(55123, { maxChars: 6 });
+  const killer = s.truth.killer_id;
+  s.characters[killer].personalGoal.text = 'Keep the village silent and bury the truth of what I sold her.';
+  let view = publicView(s);
+  assert.equal(view.characters.find(c => c.id === killer).personalGoal.text, 'Guarded — their true aim stays hidden until the case breaks.');
+  assert.ok(!view.characters.some(c => /bury the truth of what I sold her/i.test(c.personalGoal.text)), 'killer goal never leaks');
+  assert.equal(view.characters.find(c => c.id !== killer).personalGoal.text, s.characters[s.roster.find(id => id !== killer)].personalGoal.text, 'other goals untouched');
+  // still intact internally for plans/spoiler-free engine
+  assert.match(s.characters[killer].personalGoal.text, /bury the truth/i);
+  s.meta.phase = 'over';
+  assert.equal(publicView(s).characters.find(c => c.id === killer).personalGoal.text, s.characters[killer].personalGoal.text, 'revealed after the case ends');
+  // opening/site sync: truth.found_at equals story case murder site, Start prompt and chapter fallback use it
+  s.meta.phase = 'playing';
+  assert.equal(s.truth.mask.found_at, s.case.murder.placeLabel, 'truth found_at matches case site');
+  assert.match(s.threads[0].text, new RegExp(s.case.murder.placeLabel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'));
+  const sys = SYSTEM_START(s.config, { foundAt: s.truth.mask.found_at });
+  assert.ok(sys.includes('The body was found at ' + s.case.murder.placeLabel));
+  const ch = fallbackChapter(s, 1, { characters: [], cluesFound: [], events: [] });
+  assert.ok(ch.title.length <= 48, 'chapter title compact: ' + ch.title);
+  assert.ok(!/Square/.test(ch.title) || /square/i.test(s.case.murder.placeLabel), 'chapter title follows the real site: ' + ch.title);
+  // Director never sees/advances dawn
+  const { buildDirectorContext } = require('../agents/director.js');
+  const ctx = buildDirectorContext(s, { turn: 1, intents: [], playerResults: [], characterResults: [], events: [], dialogue: [] });
+  assert.ok(!ctx.validClocks.includes('dawn'), 'dawn hidden from Director validClocks');
+  assert.ok(ctx.validClocks.includes('lord_patience'));
+  const rejected = executeDirectorTool(s, 'ADVANCE_CLOCK', { clock: 'dawn' });
+  assert.equal(rejected.ok, false); assert.match(rejected.rejected, /day clock advances on its own/);
+  // wait semantics
+  s.visual.timeOfDay = 'morning'; s.story.time = 'day'; s.clocks.dawn.value = 3;
+  const w = executeTool(s, 'player', 'STORY_ERRAND', { kind: 'wait', until: 'day' }, { rollPacket: buildRollPacket(s.meta.seed, 1, ['player', ...s.roster]), used: {} });
+  assert.equal(w.ok, true); assert.equal(s.story.time, 'day'); assert.equal(s.clocks.dawn.value, 0, 'wait for daylight resets day clock');
+  const w2 = executeTool(s, 'player', 'STORY_ERRAND', { kind: 'wait' }, { rollPacket: buildRollPacket(s.meta.seed, 2, ['player', ...s.roster]), used: {} });
+  assert.equal(w2.ok, true); assert.equal(s.story.time, 'night'); assert.equal(s.clocks.dawn.value, 8, 'wait flips to night and sets clock');
+  const intents = parseRules('I wait for daylight by the door', s);
+  assert.equal(intents[0].tool, 'STORY_ERRAND'); assert.equal(intents[0].args.until, 'day');
+  const intents2 = parseRules('I wait by the fire until night falls', s);
+  assert.equal(intents2[0].tool, 'STORY_ERRAND'); assert.equal(intents2[0].args.until, 'night');
+});
+
 test('living adapter reacts to kernel turns: dialogue -> body speech percept + gesture, ACCUSE/CONFESSION/OMEN events reach the body once', () => {
   delete require.cache[require.resolve('../public/scene/living-adapter.js')];
   delete globalThis.EGLivingAdapter;

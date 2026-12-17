@@ -384,7 +384,7 @@ function createSkeleton(rawConfig) {
     case: storyBuild.cs, story: storyBuild.run, clues, items: {},
     props: {}, locations: Object.fromEntries(LOCATION_IDS.map(loc => [loc, { id: loc, name: loc, security: 0, exits: routes[loc].slice(), objects: [] }])),
     clocks: { lord_patience: { value: 0, max: 8 }, dawn: { value: 0, max: 10 }, rumor_fire: { value: 0, max: 5 } },
-    threads: [{ id: 'murder', text: 'A body lies in the village square; the village is already whispering.', pressure: 1 }],
+    threads: [{ id: 'murder', text: `A body lies at ${victim.found_at || 'the village square'}; the village is already whispering.`, pressure: 1 }],
     rumors: {}, legal: { warrants: [], crimes: [], witnesses: [] },
     progress: { murderSolved: false, truthTold: false, tavernStep: 0, villageStep: 0, villageUnlocked: false },
     flags: {}, scenes: [], scheduled: [], pressures: {}, offscreen: {},
@@ -654,7 +654,13 @@ function publicView(state) {
     player: { identity: player.identity, location: player.location, skills: player.skills, hp: player.hp, maxHp: player.maxHp, suspicion: player.suspicion, heat: player.heat, publicity: player.publicity, inventory: player.inventory, hidden: player.hidden, wantedLevel: player.wantedLevel },
     progress: { ...state.progress }, flags: { ...state.flags }, tavernStep: state.progress.tavernStep, villageStep: state.progress.villageStep,
     playerGoals: (state.player.goals || []).map(g => ({ ...g })), pending: state.meta.pendingTurn ? { turn: state.meta.pendingTurn.turn, stage: state.meta.pendingTurn.stage, failedCharacters: Object.keys(state.meta.pendingTurn.failedCharacters || {}), error: state.meta.pendingTurn.error || null } : null,
-    characters: state.roster.map(id => { const c = state.characters[id]; return { id: c.id, name: c.name, role: c.role, archetype: c.archetype, station: c.station, level: c.level, faction: c.faction, portrait: c.portrait, location: c.location, status: c.status, mode: c.mode, strikes: c.strikes, affect: { ...c.affect }, hidden: c.hidden, inventory: c.inventory, orders: c.orders.duty === 'none' ? null : { ...c.orders }, searchState: { lastKnownPlayer: c.searchState.lastKnownPlayer, previousBelief: c.searchState.previousBelief || null, searched: c.searchState.searched, next: c.searchState.next }, beliefs: { playerLastKnown: c.beliefs.playerLastKnown, rumorsHeardCount: (c.beliefs.rumorsHeard || []).length, cluesKnown: c.beliefs.cluesKnown.slice(-4) }, personalGoal: { text: c.personalGoal.text, progress: c.personalGoal.progress, achieved: c.personalGoal.achieved }, plan: P.planSummary(c.plan), currentActivity: c.currentActivity || '', routine: c.routine, proud: !!c.proud }; }),
+    characters: state.roster.map(id => {
+      const c = state.characters[id];
+      // the killer's true goal is a hidden truth: show a guarded facade until the case breaks
+      const killerHidden = !!(state.truth && state.truth.killer_id === c.id) && state.meta.phase === 'playing' && c.status === 'alive' && !(state.story && state.story.verdict === 'solved');
+      const goalText = killerHidden ? 'Guarded — their true aim stays hidden until the case breaks.' : c.personalGoal.text;
+      return { id: c.id, name: c.name, role: c.role, archetype: c.archetype, station: c.station, level: c.level, faction: c.faction, portrait: c.portrait, location: c.location, status: c.status, mode: c.mode, strikes: c.strikes, affect: { ...c.affect }, hidden: c.hidden, inventory: c.inventory, orders: c.orders.duty === 'none' ? null : { ...c.orders }, searchState: { lastKnownPlayer: c.searchState.lastKnownPlayer, previousBelief: c.searchState.previousBelief || null, searched: c.searchState.searched, next: c.searchState.next }, beliefs: { playerLastKnown: c.beliefs.playerLastKnown, rumorsHeardCount: (c.beliefs.rumorsHeard || []).length, cluesKnown: c.beliefs.cluesKnown.slice(-4) }, personalGoal: { text: goalText, progress: killerHidden ? 0 : c.personalGoal.progress, achieved: killerHidden ? false : c.personalGoal.achieved }, plan: P.planSummary(c.plan), currentActivity: c.currentActivity || '', routine: c.routine, proud: !!c.proud };
+    }),
     roster: state.roster.slice(),
     cluesFound: state.clues.filter(c => c.found).map(c => ({ id: c.id, fragment: c.fragment, detail: c.detail, category: c.category, definitive: c.definitive, location: c.location, holder: c.holder, space: c.space, placeLabel: c.placeLabel, state: c.state })),
     story: ST.publicStory(state),

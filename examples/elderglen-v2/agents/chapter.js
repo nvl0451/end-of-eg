@@ -24,11 +24,17 @@ function chapterDigest(state, number) {
   };
 }
 
+function titleCaseSite(label) {
+  const small = new Set(['at', 'in', 'on', 'of', 'a', 'an', 'and', 'by']);
+  return String(label || 'the village').replace(/\b([a-z])([a-z']*)/g, (m, a, b, off) => (off > 0 && small.has(a + b) ? a + b : a.toUpperCase() + b));
+}
 function fallbackChapter(state, number, digest) {
   const locals = digest.characters.filter(c => c.status !== 'alive').map(c => `${c.name} (${c.status})`);
   const found = digest.cluesFound.length;
+  const site = state.case && state.case.murder && state.case.murder.placeLabel;
+  const firstTitle = site ? `The Body at ${titleCaseSite(site)}` : 'The Body in the Square';
   return {
-    title: `Chapter ${number}: ${number === 1 ? 'The Body in the Square' : 'The Village Stirs'}`,
+    title: `Chapter ${number}: ${number === 1 ? firstTitle : 'The Village Stirs'}`,
     summary: `The tale of ${state.player.identity} continued through turns ${(number - 1) * state.meta.turnsPerChapter + 1}-${number * state.meta.turnsPerChapter}. ${found} clues are known, and the village has not stopped watching.${locals.length ? ' ' + locals.join(', ') + '.' : ''}`,
     highlights: [`${found} clues found`, `${digest.events.length} events recorded`],
     teaser: 'The next turn will demand a choice.'

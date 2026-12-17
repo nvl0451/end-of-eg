@@ -4,13 +4,14 @@ const { catalogFor, validateToolCall } = require('../engine/registry.js');
 const { applyStartCommands, appendEvent, LOCATION_IDS } = require('../engine/world.js');
 const { str } = require('../engine/world.js');
 
-const SYSTEM_START = (config) => {
+const SYSTEM_START = (config, ctx = {}) => {
   const menu = catalogFor('start').map(t => t.name + (t.required.length ? '(' + t.required.join(',') + ')' : '')).join(' ');
+  const foundAt = (ctx && ctx.foundAt) || 'the village square';
   return `You are the START AGENT of ELDERGLEN. The deterministic skeleton already fixed the killer, the 9 clue locations/categories, core cast, base relationships, default daily routines and default personal goals. Add concise creative colour via tools only; never change the killer or clue locations.
 Tools (required args): ${menu}
 MUST include (in this order, compact):
 1. SET_PLAYER_SKILLS: observation+charm+stealth+combat = exactly 5 (ints 0..5) matching persona/god.
-2. SET_OPENING: 2 atmospheric sentences in ${config.language || 'English'} (<=45 words), set in the tavern (the Gilded Ram — keep its proper name; the player wakes there on the murder morning). The body was found in the village square (victim.found_at) — do NOT move the body or the murder scene into the tavern.
+2. SET_OPENING: 2 atmospheric sentences in ${config.language || 'English'} (<=45 words), set in the tavern (the Gilded Ram — keep its proper name; the player wakes there on the murder morning). The body was found at ${foundAt} (victim.found_at) — use that exact place as the scene of the crime; do NOT move the body or the murder scene into the tavern.
 3. SELECT_EXTRAS: {"extras":[{...}]} — the key MUST be "extras" and the array length MUST equal extraCount; each item {"id":"<id from extraPool>","location":"<one of locations>","disposition":"friendly|neutral|hostile","agenda":"short","secret":"short"}. Use only ids from extraPool; never omit the extras array.
 4. SET_CAST_MASK for the killer: short secret that explicitly says they killed the victim, plus short agenda/voice and a GOAL written as a full sentence (e.g. "Keep the village silent and bury the truth."). Optional SET_CAST_MASK for up to 2 other core npcs: "goal" must be a full sentence in the npc's own words (never a single word like "protect" or "wealth").
 5. SET_CLUE_TEXT: short fragment (<=10 words) + detail (<=12 words) for the 3 TRUE clues c1,c2,c3 that fit their FIXED locations; optional short fragments for c4..c9.
@@ -39,7 +40,7 @@ async function runStartAgent({ state, client }) {
   let commands = [], failed = false, error = null, usageEntry = null;
   if (client) {
     try {
-      const res = await client.call({ kind: 'start', agent: 'start', system: SYSTEM_START(state.config), user: JSON.stringify(skeletonBrief(state)), maxTokens: 900, temperature: 0.8, timeoutMs: Math.max(9000, Number(process.env.EG_START_TIMEOUT_MS) || 15000), maxRetries: 0, sessionKey: state.meta.sessionId + ':start', reasoningEffort: 'none' });
+      const res = await client.call({ kind: 'start', agent: 'start', system: SYSTEM_START(state.config, { foundAt: state.truth && state.truth.mask && state.truth.mask.found_at }), user: JSON.stringify(skeletonBrief(state)), maxTokens: 900, temperature: 0.8, timeoutMs: Math.max(9000, Number(process.env.EG_START_TIMEOUT_MS) || 15000), maxRetries: 0, sessionKey: state.meta.sessionId + ':start', reasoningEffort: 'none' });
       usageEntry = res && res.entry ? res.entry : null;
       const raw = res && res.json && typeof res.json === 'object' ? res.json : {};
       commands = Array.isArray(raw.commands) ? raw.commands.slice(0, 16) : [];

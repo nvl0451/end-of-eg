@@ -575,7 +575,7 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
     }
     case 'STORY_ERRAND': {
       if (actorId !== 'player') return rejectResult(actorId, name, 'errands are a player investigation action');
-      const out = ST.runErrand(state, args.kind);
+      const out = ST.runErrand(state, args.kind, args);
       if (!out.ok) return rejectResult(actorId, name, out.text || out.why || 'errand failed');
       pushEvent(state, res, { type: 'ERRAND', actor: 'player', location: loc, payload: { kind: String(args.kind), text: out.text || '', via: out.via || null }, visualCue: { type: 'ERRAND', kind: String(args.kind) } });
       res.result = out;
@@ -678,6 +678,7 @@ function executeDirectorTool(state, toolName, rawArgs) {
   switch (name) {
     case 'ADVANCE_CLOCK': {
       const c = state.clocks[a.clock]; if (!c) return rejectResult('director', name, 'unknown clock ' + a.clock);
+      if (a.clock === 'dawn') return rejectResult('director', name, 'the day clock advances on its own');
       const delta = clamp(Math.round(num(a.delta, 1)), -10, 10);
       c.value = clamp(c.value + delta, 0, c.max);
       pushEvent(state, res, { type: 'CLOCK', actor: 'director', location: locDefault, payload: { clock: a.clock, value: c.value, max: c.max, delta }, visualCue: { type: 'CLOCK', clock: a.clock, value: c.value, max: c.max } });
