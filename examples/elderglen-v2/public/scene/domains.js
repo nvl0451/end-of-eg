@@ -172,23 +172,23 @@
         return c;
       }
       const pick=(r,v)=>r[Math.min(r.length-1,Math.max(0,floor(v)))];
-      const rock=[0x050810,0x0b101e,0x11192b,0x18263b,0x253650,0x374963,0x536281];
+      const rock=[0x050810,0x121a27,0x1c2938,0x283b50,0x3c5267,0x374963,0x536281];
       const glassBlue=[0x070b13,0x101a22,0x161b2c,0x282640,0x435064,0x788897,0xc6d3cc];
       // The centre aisle has deep joints and broken reflections from the high glass.
       face([-19,.012,10],[38,0,0],[0,0,-36],768,720,(u,v)=>{
         const x=abs(u-384), a=floor(v/28), b=floor((x+28*(a%2))/56);
         if(x<33&&v>365){
           if(x===31||x===26||x>26&&abs(v%14-7)===x-26)return 0x784736;
-          return shade([0x100b12,0x210b14,0x340e18,0x541522],1.38+.48*sin(v*.045)+.24*cos(x*.33)+.24*cos(v*.31));
+          return shade([0x100b12,0x210b14,0x340e18,0x541522],1.68+.21*sin(v*.045)+.22*cos(x*.33)+.1*cos(v*.31));
         }
         const bands=abs(x-57), joint=(x+28*(a%2))%56;
         if(bands<1||abs(bands-8)<1)return 0x464042;
-        if(bands<8)return 0x161b23;
+        if(bands<8)return 0x1c2633;
         const axis=x+sin(v*.19)*0.37+hs(b,a)*2,beam=Math.exp(-axis*axis/1200);
         const edge=v%28===0||joint===0;
         const ref=beam*(.9+.3*cos(axis*.21)+.16*sin(v*.27));
         return shade([0x06090e,0x0e151e,0x192431,0x2d3944,0x495258,0x65584d],
-          .58+hs(a,b)*.34+ref*2.35+Math.exp(-((axis-106)**2)/440)*.96-(edge?.79:0));
+          .58+hs(a,b)*.34+ref*2.7+Math.exp(-((axis-106)**2)/440)*.96-(edge?.79:0));
       });
       // Recessed east end and the clerestory. Individual leaded lancets sit between structural ribs.
       pane(0,0,-24,40,30,4,4,()=>0x04070c);
@@ -264,7 +264,7 @@
         const x=s*6.86,z=-2.41;
         box(x,0,z,1.58,1.46,1.3,stone,.29);
         box(x,1.43,z,1.79,.16,1.47,slate,.21);
-        const robes=mat(0,1,29,2,23,3);
+        const robes=mat(1,29,2,23,3,4,5);
         tube([x,1.72,z],[x,4.78,z],.81,.49,robes,.22);
         for(let i=-4;i<=4;i++){
           const a=i*.34;
@@ -280,7 +280,19 @@
         tube([x,4.35,z+1],[x,1.71,z+1],.094,.018,rim,.11);
         box(x,3.79,z+1,.92,.077,.11,gold,.11);
         ball(x,4.41,z+1,.119,.149,.12,gold,.1);
-        L([x-s*1.7,5.86,z+1.23],3.7,.98);
+        // Cut facets catch cold light on the blade. Recesses stay black.
+        pane(x,1.76,z+1.15,.22,2,11,94,(u,v)=>{
+          if(v>82+2*Math.min(u,10-u))return null;
+          return shade(rock,u===5?6:u<5?2.36+v*.013:4.96-v*.012);
+        });
+        for(const t of sides){
+          for(let j=0;j<3;j++){
+            const y=4.95-j*.14;
+            limb([[x+t*.22,y+.07,z+.54],[x+t*.61,y,z+.48],[x+t*.89,y-.22,z+.28]],.054,.031,rim);
+          }
+          limb([[x+t*.035,3.98,z+1.07],[x+t*.44,3.8,z+1.07],[x+t*.58,3.93,z+1.07]],.044,.022,gold);
+        }
+        L([x-s*1.7,5.86,z+1.23],4.6,1.12);
       }
       // Dais: each tread has a bevel and a separate riser.
       for(let j=0;j<14;j++){
@@ -395,9 +407,9 @@
           L([a,y+2,z+.32],2.42,.84);
         }
       }
-      L([0,5,-14],5,1.29);L([0,11,-11],16,.94);L([0,3,1],10,1.22);
+      L([0,5,-14],5,1.29);L([0,11,-11],16,.94);L([0,3,1],10,1.34);
       for(const s of sides)L([s*4.8,5,-2],8,.86);
-      // A cold breach behind the ironwork and a travelling shadow across the moon.
+      // Cold light through the ironwork.
       haze([0,5.3,-17.9],3.15,.117,'#12674f');
       for(const sign of sides){
         pane(sign*2.83,2.9,-18.48,1.9,6.8,43,156,(i,j)=>{
@@ -406,31 +418,28 @@
           return shade([0x060b16,0x0b282b,0x155143,0x47a47d],3.8-u*.092-abs(j-94)*.034);
         });
       }
-      pane(0,7.69,-20.17,8,8,180,180,(i,j)=>{
-        const r=hypot(i-90,j-90);
-        return r<88?(r>85?0x301b20:0x070810):null;
-      },'umbra');
-      // Symmetric ribs converge on the prisoner's mark. The inlay is flush with the aisle.
-      for(let n=0;n<18;n++){
-        const z=-7+n*.71;
-        face([-1.16,.041,z],[2.32,0,0],[0,0,-.68],94,28,(i,j)=>{
-          const a=abs(i-47),v=j-3-a*.22;
-          if(n===16||n===17){
-            const y=j+(n-16)*28;
-            const r=hypot(a,y-28);
-            if(abs(r-25)<1.3||abs(r-21)<.8||abs(a-abs(y-28)*.48)<1.3&&r<21)return 0x61dca6;
-            return null;
+      // Silver thread in the runner. Fixed geometry, only the pigment shifts.
+      if(atlas){
+        const w=64,height=280,rgba=new Uint8Array(w*height*4),threads=[];
+        for(let j=0;j<height;j++)for(let i=0;i<w;i++){
+          const x=abs(i-31.5),v=abs(j%40-20);
+          if(abs(x-10-6*sin(j*PI/20))>.68&&abs(x+v-12)>.6&&!(x===23.5&&j%10<6))continue;
+          const k=(j*w+i)*4;
+          threads.push([k,j*.046+sin(i*.33),.62+.38*hs(i,j)]);
+          rgba[k+3]=255;
+        }
+        const rect=atlas.reserve(w,height,undefined,{rgba});
+        atlas.faceRegion([-1.26,.033,6.6],[2.52,0,0],[0,0,-13.7],rect,{id:'silver-thread'});
+        h.shimmer=(sheet,ss,t)=>{
+          for(const [k,a,strength] of threads){
+            const light=strength*(.5+.5*cos(a+t*PI/6))**3;
+            rgba[k]=44+light*31;rgba[k+1]=34+light*79;rgba[k+2]=52+light*109;
           }
-          if(a<1.6&&j<24||abs(v-6*sin(a*.105))<1.4&&a<42-abs(n-9)*2||a===12&&j<6)return 0x67deb3;
-          return null;
-        },'oath'+n+'-');
-      }
-      for(let n=0;n<46;n++){
-        const x=(hs(n,9)-.5)*10,z=-13+hs(n,7)*13;
-        pane(x,hs(n,4)*5,z,.042,.084,3,5,(i,j)=>i===1||j===2?(n%3?0x5cae93:0xd29146):null,'ash');
+          ss.update(sheet,rect,{w,h:height,rgba});
+        };
       }
       haze([0,10,-19.7],5.9,.018,'#af8355');
-      haze([0,1,-8],6.1,.036,'#143939');
+      haze([0,1,-8],6.1,.015,'#143939');
     },
 
 
@@ -596,16 +605,16 @@
     h.pane(x,y,z+.03,w,d,81,104,(i,j)=>kind==='gate'&&j>57?(j%19<3?0x885738:0x321f24):abs(i-40)<2&&j>32&&j<72||abs(j-48)<2&&abs(i-40)<12?0xafe68a:null,'mended');
   }
 
-  function effects(W, SS){
+  function effects(W, SS, shimmer){
     const sheet=W.spriteSurfaces;
     if(!sheet)return;
-    const verts=sheet.vertices, charts=sheet.surfaceCharts.filter(c=>/^(umbra|oath\d+|ash|church|bronze|rope|striker|sleeve|wake|steam|intact|mended)-/.test(c.id));
+    const verts=sheet.vertices, charts=sheet.surfaceCharts.filter(c=>/^(church|bronze|rope|striker|sleeve|wake|steam|intact|mended)-/.test(c.id));
     if(!charts.length)return;
     const rest=charts.map(c=>verts.slice(c.first*5,c.end*5));
     let state=0, rise=0, last=-1, elapsed=0;
-    const hall=W.spaceId==='castle_in';
+
     function move(t){
-      const phase=t*PI/6, eclipse=(1-cos(phase))*.5;
+
 
       const swing=.32*sin(25*rise)*Math.exp(-4*rise)*(1-rise);
       const pull=.37*sin(PI*Math.min(1,rise*5));
@@ -616,23 +625,6 @@
           const k=(j-c.first)*5;
           verts[j*5+1]=rest[n][k+1]+dy;
           const x=rest[n][k], y=rest[n][k+1];
-          if(hall){
-            if(c.id.startsWith('umbra')){
-              const scale=.002+.918*eclipse;
-              verts[j*5]=x*scale+1.24*sin(phase);
-              verts[j*5+1]=11.69+(y-11.69)*scale+.54*(1-eclipse);
-            }else if(c.id.startsWith('oath')){
-              const step=parseInt(c.id.slice(4),10), wave=cos(phase-2.2-step*.088);
-              const f=Math.max(0,Math.min(1,(wave-.52)*3.3));
-              verts[j*5]=x*f;
-              verts[j*5+1]=f>0?y:-1;
-            }else if(c.id.startsWith('ash')){
-              const f=(t/12+n*.618)%1;
-              verts[j*5]=x+.25*sin(phase+n);
-              verts[j*5+1]=y+2.6*f;
-              if(f<.08||f>.87)verts[j*5+1]=-1;
-            }
-          }
           if(/^(bronze|striker)/.test(c.id)){
             verts[j*5]=-2+(x+2)*cos(swing)-(y-4.45)*sin(swing);
             verts[j*5+1]=4.45+(x+2)*sin(swing)+(y-4.45)*cos(swing);
@@ -658,6 +650,7 @@
       move(0);
     };
     move(0);
+    shimmer?.(sheet,SS,0);
     const anim=W.anim||{}, update=anim.update;
     W.anim=anim;
     anim.update=function(dt,t){
@@ -665,8 +658,9 @@
       elapsed+=Math.max(0,dt||0);
       if(!Number.isFinite(t)||floor(t*24)===last)return;
       last=floor(t*24);
+      if(shimmer){shimmer(sheet,SS,t);elapsed=0;return;}
       if(state&&rise<1)rise=Math.min(1,rise+elapsed/5.6);
-      else if(!hall&&W.spaceId!=='hut_in')return;
+      else if(W.spaceId!=='hut_in')return;
       elapsed=0;
       move(t);
     };
@@ -679,11 +673,11 @@
     const kit = opts.kit, G = opts.G || root.EGCast;
     // Keep cast indices intact. Use the landscape slots for additional slate tones.
     const env = def.id === 'castle_in' ? [
-      0x05070c,0x0b1019,0x17212c,0x273848,0x415767,0x718997,0xa2b4bf,0xe1e7de,
+      0x06080e,0x101621,0x202c3b,0x36495a,0x566d7c,0x829eaa,0xa2b4bf,0xe1e7de,
       0x100d12,0x22181b,0x392226,0x603329,0x874732,0xa76140,0xd18e56,
       0x744533,0xbb7448,0xe7b370,0x210b14,0x400f1c,0x661e2a,0x8c3541,
-      0x121923,0x1d2834,0x313344,0xbd612e,0xe5994e,0xffcf82,0xffebc2,
-      0x0e141e,0x202f3c,0x275754,0x429980,0xb4dec5
+      0x2a2536,0x314358,0x394765,0xbd612e,0xe5994e,0xffcf82,0xffebc2,
+      0x161f2b,0x2a394b,0x345065,0x51799c,0xb4dec5
     ] : ENV;
     const PAL = G && G.padPalette ? G.padPalette(env) : env.slice();
     const KIT = kit.KIT, V = KIT.V;
@@ -746,7 +740,7 @@
       const castOpts = Object.assign({}, opts, { actors: actorList });
       G.attachCast(W, KIT, tags, { playerSpot: W.playerSpot, choreo, objects, rigs: G.INK_RIGS, inkActors }, castOpts);
     }
-    effects(W, kit.SpriteSurface);
+    effects(W, kit.SpriteSurface, h.shimmer);
     W._tags = tags; W._space = true;
     return W;
   }
