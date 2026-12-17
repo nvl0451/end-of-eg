@@ -12,6 +12,7 @@
 //   + per-character leverage powers (Lord/Lady, Elyra, Igan, Bram, Mira) with their own domains and moves.
 'use strict';
 const RNG = require('./rng.js');
+const D = require('./deduction.js');
 
 const DIFF = {
   forgiving: { verifyNeed: 2, defNeed: 1, chainNeed: 4, sabotageEvery: 4, plantMax: 1, powerAt: 60, flightAt: 90, witnessLock: 2, defenseBase: 1, label: 'Forgiving' },
@@ -152,12 +153,7 @@ function ensure(state) {
   if (!cw.initialized) {
     cw.initialized = true;
     cw.killer = state.truth && state.truth.killer_id || null;
-    // starting leads: the murder site (public) and the named witness (public hint: "<name> saw something")
-    const cs = state.case || {};
-    const site = cs.murder && cs.murder.location;
-    if (site) addLead(state, site, 'The body was found at ' + (cs.murder.placeLabel || locLabel(site)) + '.', 'case');
-    const w = cs.witness && cs.witness.who ? cs.witness.who : null;
-    if (w) { const wc = state.characters && state.characters[w]; const wloc = wc ? wc.location : null; if (wloc) addLead(state, wloc, (wc.name || w) + ' was said to have seen something, and is afraid to speak.', 'witness'); }
+    D.ensure(state);
     if (state.meta && Number.isFinite(Number(state.meta.turn))) cw.nextSabotageTurn = Number(state.meta.turn) + 2;
   }
   if (state.truth && state.truth.killer_id) cw.killer = state.truth.killer_id;
@@ -214,48 +210,16 @@ function npcKnowledge(state, chId) {
 function baseCaseClues(state) { const cs = state.case || {}; return Array.isArray(cs.clues) ? cs.clues : []; }
 function clueLocOf(state, id) { const c = (state.clues || []).find(x => x.id === id); if (c && c.location) return c.location; const sc = baseCaseClues(state).find(x => x.id === id); return sc ? sc.location : null; }
 function grantLeadsFromClue(state, clue, opts = {}) {
+  // no shopping list: finding a clue only records what the player now knows; connections come from the player
   if (!clue) return [];
-  const cw = ensure(state); const out = [];
-  if (clue.planted) {
-    // a planted lead points at the decoy location on purpose
-    if (clue.decoyLocation) { if (addLead(state, clue.decoyLocation, 'A lead points toward ' + locLabel(clue.decoyLocation) + '.', 'planted')) out.push(clue.decoyLocation); }
-    return out;
-  }
-  const cs = baseCaseClues(state);
-  const unfound = cs.filter(c => !(state.clues || []).some(s => s.id === c.id && s.found));
-  const defs = unfound.filter(c => c.definitive && c.id !== clue.id);
-  const pick = [];
-  const sameImplic = unfound.filter(c => c.id !== clue.id && Array.isArray(c.implicates) && Array.isArray(clue.implicates) && c.implicates.some(x => clue.implicates.includes(x)));
-  for (const c of sameImplic.concat(defs, unfound)) {
-    if (pick.length >= 2) break;
-    if (!c.location || c.location === clue.location) continue;
-    if (pick.some(p => p.location === c.location)) continue;
-    pick.push(c);
-  }
-  if (!pick.length) {
-    const alt = unfound.find(c => c.location && c.id !== clue.id);
-    if (alt) pick.push(alt);
-  }
-  for (const c of pick) {
-    const reason = clue.category === 'location' ? 'The ' + (clue.fragment || 'trail').replace(/^A |^An /, '').toLowerCase() + ' points on toward ' + locLabel(c.location) + '.' : 'What you found fits something at ' + locLabel(c.location) + '.';
-    if (addLead(state, c.location, reason, clue.id)) out.push(c.location);
-  }
-  return out;
+  D.addNote(state, 'Evidence noted: ' + String(clue.fragment || clue.id), { source: 'clue', keywords: D.significant(clue.fragment + ' ' + (clue.detail || '')) });
+  return [];
 }
 function grantLeadsFromWitness(state, id) {
-  const cw = ensure(state); const cs = state.case || {}; const out = [];
-  const w = [cs.witness, cs.witness2].find(x => x && x.who === id); const c = state.characters && state.characters[id];
-  const saw = w ? String(w.saw || '') : '';
-  // locations mentioned in the statement
-  const hay = (saw + ' ' + (cs.murder && cs.murder.placeLabel || '')).toLowerCase();
-  for (const loc of Object.keys(LOC_LABEL)) {
-    const words = [loc.replace(/_/g, ' ')].concat(loc === 'tavern' ? ['tavern', 'ram'] : loc === 'village_square' ? ['square', 'market stalls', 'village well'] : loc === 'lord_castle' ? ['keep', 'castle', 'hall'] : loc === 'herbalist_shack' ? ['shack', 'hut', 'herbalist'] : loc === 'stables' ? ['stable'] : ['forest', 'woods', 'clearing', 'mere']);
-    if (words.some(wd => hay.includes(wd))) { if (addLead(state, loc, (c ? c.name : id) + ' spoke of ' + locLabel(loc) + '.', 'witness')) out.push(loc); }
-  }
-  const site = cs.murder && cs.murder.location; if (site && addLead(state, site, (c ? c.name : id) + ' can place someone near ' + locLabel(site) + '.', 'witness')) out.push(site);
-  const def = baseCaseClues(state).find(sc => sc.definitive && !(state.clues || []).some(s => s.id === sc.id && s.found));
-  if (def && def.location && addLead(state, def.location, 'The witness\'s story points toward ' + locLabel(def.location) + '.', 'witness')) out.push(def.location);
-  return out;
+  const cs = state.case || {}; const w = [cs.witness, cs.witness2].find(x => x && x.who === id); const c = state.characters && state.characters[id];
+  const saw = w ? String(w.saw || '') : ''; const nm = c ? c.name : id;
+  if (saw) D.addNote(state, nm + ' saw: "' + saw + '".', { source: 'testimony', keywords: ['saw', 'witness', ...D.significant(saw)] });
+  return [];
 }
 
 // ---------------------------------------------------------------- player speech / presenting
@@ -263,11 +227,7 @@ function onPlayerSpeech(state, targetId, text) {
   const cw = ensure(state); const loc = state.player.location;
   if (targetId && state.characters && state.characters[targetId]) {
     // talking to someone opens a line of inquiry connected to them
-    const cs = baseCaseClues(state);
-    const linked = cs.find(c => c.holder === targetId && c.location) || cs.find(c => Array.isArray(c.implicates) && c.implicates.includes(targetId) && c.location);
-    const here = cs.find(c => c.location === (state.characters[targetId].location || loc));
-    const tgt = [linked, here].find(Boolean);
-    if (tgt && addLead(state, tgt.location, titleName(state, targetId) + ' knows more about ' + locLabel(tgt.location) + '.', 'talk:' + targetId)) { /* lead added */ }
+    // no automatic leads: conversation itself is resolved by engine/social.js
     if (isKiller(state, targetId) || state.characters[targetId].location === loc) {
       const kid = cw.killer || (state.truth && state.truth.killer_id);
       if (state.characters[kid] && state.characters[kid].status === 'alive' && (state.characters[kid].location === loc || targetId === kid)) {
@@ -289,18 +249,22 @@ function onGiveClue(state, targetId, clue) {
 
 // ---------------------------------------------------------------- search hooks
 function searchPlan(state, loc, args) {
-  const cw = ensure(state);
-  const lead = hasLead(state, loc);
-  const reason = leadReason(state, loc);
-  return { lead, blind: !lead, reason, maxFind: lead ? 2 : 1, difficulty: lead ? (args && args.difficulty) || 'standard' : 'hard' };
+  const text = [args && args.target, args && args.detail, args && args.context, args && args.query].filter(Boolean).join(' ');
+  const focused = D.hasContext(state, text);
+  return { lead: focused, focused, blind: !focused, maxFind: focused ? 2 : 1, difficulty: focused ? ((args && args.difficulty) || 'standard') : 'hard' };
 }
 function afterPlayerSearch(state, { loc, target, success, found, plan }) {
   const cw = ensure(state); const events = [];
   const lead = !!(plan && plan.lead);
-  cw.exposure = Math.min(20, (cw.exposure || 0) + (lead ? 1 : 2) + (success && found.length ? 1 : 0));
-  if (!lead) {
-    state.player.heat = Math.min(5, (state.player.heat || 0) + 1);
-    events.push(mkEvent('SEARCH_RISK', 'player', [], loc, { text: 'You turn ' + locLabel(loc) + ' over without a sure lead — noisy work that the wrong ears will remember.' }));
+  const diverted = !!(state.lifeworld && state.lifeworld.diversionTurn === ((state.meta && state.meta.turn) || 0));
+  if (!diverted) {
+    cw.exposure = Math.min(20, (cw.exposure || 0) + (lead ? 1 : 2) + (success && found.length ? 1 : 0));
+    if (!lead) {
+      state.player.heat = Math.min(5, (state.player.heat || 0) + 1);
+      events.push(mkEvent('SEARCH_RISK', 'player', [], loc, { text: 'You turn ' + locLabel(loc) + ' over without a clear idea what you seek — noisy work that the wrong ears will remember.' }));
+    }
+  } else {
+    events.push(mkEvent('DIVERSION', 'player', [], loc, { text: 'The village is too busy watching a commotion elsewhere to notice your search.' }));
   }
   const foundClues = (state.clues || []).filter(c => (found || []).includes(c.id));
   for (const c of foundClues) {
@@ -308,16 +272,14 @@ function afterPlayerSearch(state, { loc, target, success, found, plan }) {
     if (c.state === 'intact' || !c.state) c.state = 'found';
     if (!c.verified) { c.raw = true; c.verified = false; }
     if (c.planted && !c.plantedExposed) { /* killer-placed trap, found by player */ }
-    // owner/talk leads (planted lead points at its decoy; genuine clue leads to next places)
-    if (!c.planted) grantLeadsFromClue(state, c);
-    else if (c.decoyLocation) grantLeadsFromClue(state, c);
+    grantLeadsFromClue(state, c);
     // who notices this search?
-    for (const owner of domainOwners(state, loc)) {
+    if (!diverted) for (const owner of domainOwners(state, loc)) {
       const present = state.characters[owner] && state.characters[owner].location === loc;
       notify(state, owner, 'search', (present ? 'You watched the stranger search ' : 'Word reaches you that a stranger searched ') + locLabel(loc) + ((found || []).length ? ' — and found something.' : '.'));
     }
     const kid = cw.killer || (state.truth && state.truth.killer_id); const k = state.characters && state.characters[kid];
-    if (k && k.status === 'alive' && foundClues.length) {
+    if (!diverted && k && k.status === 'alive' && foundClues.length) {
       if (k.location === loc) notify(state, kid, 'saw_search', 'You saw the stranger search ' + locLabel(loc) + ' and take: ' + (c.fragment || c.id) + '.', { clueId: c.id, location: loc });
       else if (domainOwners(state, loc).includes(kid)) notify(state, kid, 'search_found', 'Word reaches you: the stranger searched ' + locLabel(loc) + ' and found something of yours.', { location: loc });
     }
@@ -372,6 +334,7 @@ function verifyClue(state, { clueId, withId, rollPacket, turn }) {
     return { ok: true, success: true, falseLead: true, check, events, result: { clueId: clue.id, verified: true, falseLead: true, check } };
   }
   clue.verified = true; clue.raw = false; if (clue.state === 'intact' || !clue.state) clue.state = 'found';
+  D.addNote(state, 'Verified: ' + String(clue.fragment || clue.id) + (exp.helpful ? ' (' + exp.label + ' corroborates)' : ''), { source: 'verify', keywords: D.significant(clue.fragment + ' ' + (clue.detail || '')) });
   if (Array.isArray(state.journal)) state.journal.push('Verified - ' + String(clue.fragment || clue.id).slice(0, 120));
   events.push(mkEvent('CLUE_VERIFIED', 'player', [], state.player.location, { clueId: clue.id, text: 'Verified and secured: "' + (clue.fragment || clue.id) + '"' + (exp.helpful ? ' (' + exp.label + ' corroborates it).' : '.') }));
   recomputePressure(state);
@@ -514,6 +477,7 @@ function recomputePressure(state) {
     if (spoken) p += 18 + (w && w.secured ? 6 : 0);
     else if (w && w.retracted) p += 0;
   }
+  try { const d = D.ensure(state); p += Math.min(3, d.insights.length) * 8; } catch { /* ignore */ }
   if (cw.flightWarnTurn) p += 5;
   p = Math.max(0, Math.min(100, Math.round(p)));
   cw.pressure = p;
@@ -561,9 +525,10 @@ function tickKiller(state, turn, events) {
   if (pressure >= prof.flightAt) {
     if (!cw.flightWarnTurn) {
       cw.flightWarnTurn = turn;
+      cw.flightFleeTurn = turn + 2;
       events.push(mkEvent('FLIGHT_WARNING', 'system', [], k.location, { text: 'Word reaches you: someone is packing a bag and has been seen speaking to a carter / saddling a horse — the culprit means to bolt before dawn. Accuse them before they slip away.' }));
       acted = true;
-    } else {
+    } else if (turn >= (cw.flightFleeTurn || (cw.flightWarnTurn + 2))) {
       // flee
       k.status = 'fled'; k.location = 'forest'; k.hidden = true; cw.fled = true;
       if (state.flags) state.flags.killerFled = true;
@@ -648,12 +613,9 @@ function afterTurn(state, turn) {
 
 // ---------------------------------------------------------------- accusation / trial clash
 function assessAccusation(state, targetId, evidenceIds) {
-  const cw = ensure(state); const prof = profile(state); const cs = state.case || {}; const run = state.story || {};
-  const found = (state.clues || []).filter(c => c.found);
+  const cw = ensure(state); const found = (state.clues || []).filter(c => c.found);
   const verifiedBase = found.filter(c => c.verified && !c.planted && !c.falseLead && !c.plantedExposed && !c.lost && c.state !== 'destroyed' && /^c\d$/.test(c.id) && !c.epic);
   const verifiedDef = verifiedBase.filter(c => c.definitive);
-  const verifiedOther = verifiedBase.filter(c => !c.definitive);
-  const verifiedEpic = found.filter(c => c.verified && c.epic && !c.plantedExposed && !c.lost && c.state !== 'destroyed');
   const exposedPlanted = found.filter(c => c.planted && c.plantedExposed).length;
   const falseLeads = found.filter(c => c.falseLead).length;
   const availableWitnesses = rosterWitnessIds(state);
@@ -661,43 +623,40 @@ function assessAccusation(state, targetId, evidenceIds) {
   const securedSpoken = spoken.filter(id => { const w = cw.witness[id]; return w && w.secured; });
   const rawCount = found.filter(c => c.raw && !c.verified && !c.plantedExposed && !c.falseLead && c.state !== 'destroyed' && !c.lost).length;
   const lostCount = found.filter(c => c.state === 'destroyed' || c.lost).length;
+  const ded = D.ensure(state);
+  const insights = (ded.insights || []).filter(i => i.suspectId === targetId).map(i => i.slot);
+  const missing = D.SLOTS.filter(slot => !insights.includes(slot));
   const needWitness = availableWitnesses.length > 0;
-  const chain = verifiedDef.length * 2 + verifiedOther.length * 1 + (spoken.length ? 1 : 0) + (securedSpoken.length ? 2 : 0) + (falseLeads ? 1 : 0) + (exposedPlanted ? 1 : 0) + Math.min(1, verifiedEpic.length * 0.25);
-  const chainPoints = Math.round(chain * 10) / 10;
   const reasons = [];
-  if (verifiedDef.length < prof.defNeed) reasons.push('needs ' + prof.defNeed + ' verified definitive clue(s) (have ' + verifiedDef.length + ')');
-  if (verifiedBase.length < prof.verifyNeed) reasons.push('needs ' + prof.verifyNeed + ' verified case clue(s) (have ' + verifiedBase.length + '; ' + rawCount + ' still raw, ' + lostCount + ' lost)');
-  if (needWitness && !spoken.length) reasons.push('no witness currently stands by their statement (secure or re-question the witness)');
-  if (chainPoints < prof.chainNeed) {
-    const parts = [];
-    if (!securedSpoken.length) parts.push('secure the witness or corroborate more');
-    reasons.push('case chain too thin (' + chainPoints + '/' + prof.chainNeed + '): ' + parts.join('; '));
-  }
-  const deficits = { def: Math.max(0, prof.defNeed - verifiedDef.length), base: Math.max(0, prof.verifyNeed - verifiedBase.length), witness: needWitness && !spoken.length ? 1 : 0, secured: needWitness && !securedSpoken.length ? 1 : 0, chain: Math.max(0, Math.round((prof.chainNeed - chainPoints) * 10) / 10) };
-  else_ok: {
-    // allow explicit label (kept for clarity)
-  }
-  const ok = reasons.length === 0;
-  return { ok, reasons, chainPoints, chainNeed: prof.chainNeed, verifiedBase: verifiedBase.length, verifiedDef: verifiedDef.length, rawCount, lostCount, exposedPlanted, falseLeads, spoken: spoken.slice(), secured: securedSpoken.slice(), deficits, profile: prof };
+  if (missing.includes('presence')) reasons.push('you have not shown that ' + titleName(state, targetId) + ' was there (presence)');
+  if (missing.includes('method')) reasons.push('you have not shown how it was done (method)');
+  if (missing.includes('motive')) reasons.push('you have not shown why (motive)');
+  if (needWitness && !spoken.length) reasons.push('no witness currently stands by their statement (protect or re-question the witness)');
+  if (!verifiedBase.length) reasons.push('you have no verified evidence in hand');
+  const chainPoints = Math.round((insights.length * 2 + verifiedBase.length + securedSpoken.length * 2 + (falseLeads || exposedPlanted ? 1 : 0)) * 10) / 10;
+  const deficits = { def: missing.length, base: verifiedBase.length ? 0 : 1, witness: needWitness && !spoken.length ? 1 : 0, secured: needWitness && !securedSpoken.length ? 1 : 0, chain: missing.length, missing };
+  return { ok: reasons.length === 0, reasons, chainPoints, chainNeed: 6, verifiedBase: verifiedBase.length, verifiedDef: verifiedDef.length, rawCount, lostCount, exposedPlanted, falseLeads, spoken: spoken.slice(), secured: securedSpoken.slice(), deficits, missing, profile: profile(state) };
 }
 
 function defenseText(state, targetId, assessment, failed) {
-  const cs = state.case || {}; const killer = targetId || (state.truth && state.truth.killer_id);
+  const killer = targetId || (state.truth && state.truth.killer_id);
   const nm = titleName(state, killer) || 'The accused';
-  const d = assessment.deficits;
+  const d = assessment.deficits || {}; const missing = assessment.missing || d.missing || [];
   const lines = [];
   if (failed) {
+    if (missing.includes('presence')) lines.push(nm + '\'s counsel: "You have not even put my client at the scene."');
+    if (missing.includes('method')) lines.push(nm + '\'s counsel: "You cannot say how the poor soul died — scraps and guesses."');
+    if (missing.includes('motive')) lines.push(nm + '\'s counsel: "And why would my client do such a thing? You have shown no reason at all."');
     if (d.witness) lines.push(nm + '\'s counsel: "Where is the witness? Nobody will swear to this story in open court."');
-    if (d.def || d.base) lines.push(nm + '\'s counsel: "A handful of loose scraps and hearsay — nothing proven, nothing sealed. My client is a respected ' + (state.characters[killer] && state.characters[killer].station || 'villager') + '."');
-    if (!d.witness && d.chain) lines.push(nm + '\'s counsel: "The stranger\'s own witness is frightened and unsworn; the chain has holes a cart could roll through."');
     if (!lines.length) lines.push(nm + '\'s counsel: "This accusation is built on sand."');
     return lines.join(' ');
   }
   const defs = [];
-  defs.push('Alibi: "I was nowhere near the scene." — broken by the verified trail and the witness\'s account.');
+  defs.push('Presence: "I was nowhere near the scene." — your reconstruction puts ' + nm + ' there.');
+  defs.push('Method: "Anyone could have done it." — you showed how the act fits ' + nm + '\'s own hand.');
+  defs.push('Motive: "I had no reason." — you uncovered what ' + nm + ' needed silenced.');
   if (assessment.secured.length) defs.push('Witness challenge: "' + titleName(state, assessment.secured[0]) + ' is mistaken or bought." — the testimony is sworn and secured; it holds.');
   else defs.push('Witness challenge: the witness\'s story holds for now, though it is not sworn.');
-  if (assessment.verifiedDef.length) defs.push('Authenticity: "The evidence is forged." — ' + assessment.verifiedDef.length + ' definitive clue(s) were independently verified.');
   if (assessment.falseLeads || assessment.exposedPlanted) defs.push('Scapegoat: "Someone planted evidence against me." — you already exposed ' + (assessment.falseLeads + assessment.exposedPlanted) + ' false lead(s), which only turns the court further from the accused.');
   return defs.join(' ');
 }
@@ -705,7 +664,6 @@ function defenseText(state, targetId, assessment, failed) {
 // ---------------------------------------------------------------- public views (no hidden pressure number)
 function publicView(state) {
   const cw = ensure(state); const run = state.story || {};
-  const leads = Object.entries(cw.leads).filter(([, arr]) => arr && arr.length).map(([loc, arr]) => ({ location: loc, label: locLabel(loc), reasons: arr.slice(-3).map(x => x.reason), fresh: arr[arr.length - 1].turn }));
   const ws = [];
   for (const id of rosterWitnessIds(state)) {
     const w = cw.witness[id] || {}; const spokenNow = !!(run.witnessBroken && run.witnessBroken[id]);
@@ -715,7 +673,7 @@ function publicView(state) {
   const verified = (state.clues || []).filter(c => c.found && c.verified && !c.falseLead && !c.plantedExposed && c.state !== 'destroyed' && !c.lost).map(c => c.id);
   const lost = (state.clues || []).filter(c => c.found && (c.state === 'destroyed' || c.lost)).map(c => c.id);
   return {
-    leads, witnesses: ws, watch: cw.watch ? { location: cw.watch.location, label: locLabel(cw.watch.location), untilTurn: cw.watch.untilTurn } : null,
+    witnesses: ws, watch: cw.watch ? { location: cw.watch.location, label: locLabel(cw.watch.location), untilTurn: cw.watch.untilTurn } : null,
     exposure: cw.exposure || 0, raw, verified, lost, rawCount: raw.length, verifiedCount: verified.length, lostCount: lost.length,
     plantedExposed: (state.clues || []).filter(c => c.found && c.plantedExposed).length,
     falseLeads: (state.clues || []).filter(c => c.found && c.falseLead).length,
@@ -742,6 +700,6 @@ module.exports = {
   DIFF, POWERS, profile, ensure, locLabel, addLead, hasLead, leadReason, notify, notifyKiller, npcKnowledge,
   grantLeadsFromClue, grantLeadsFromWitness, onPlayerSpeech, onGiveClue, searchPlan, afterPlayerSearch,
   verifyClue, verifyExpertBonus, witnessIds, rosterWitnessIds, witnessEntry, spokenWitnesses, syncWitnesses, secureWitness, silenceWitness,
-  watchScene, knownRawClues, caveatWatch, destroyRawClue, recomputePressure, plantClue, tickKiller, afterTurn,
+  watchScene, knownRawClues, caveatWatch, destroyRawClue, recomputePressure, plantClue, tickKiller, afterTurn, unsecuredKnownWitness,
   assessAccusation, defenseText, publicView, directorView, powerFor
 };

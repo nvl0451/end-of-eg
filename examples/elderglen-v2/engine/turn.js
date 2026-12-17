@@ -16,6 +16,7 @@ const P = require('./plans.js');
 const E = require('./epics.js');
 const ST = require('./story.js');
 const CP = require('./counterplay.js');
+const LW = require('./lifeworld.js');
 
 function eventText(e) {
   const p = e.payload || {};
@@ -261,8 +262,13 @@ function partialResponse(state, pending, stage, failedIds, error) {
 
 async function finalizeTurnWithDirector(state, pending, client) {
   if (state.story) ST.afterTurn(state, pending.turn);
-  // Cat-and-mouse casework: witnesses settle, pressure rises, the killer may act (tamper/witness/plant/power/flight)
+  // Living world first: agendas, rumours, the culprit's unprompted moves, openings and diversions
   if (state.story && state.case) {
+    const lwOut = LW.tick(state, pending.turn);
+    for (const evt of (lwOut.events || [])) {
+      const ev = appendEvent(state, evt);
+      if (ev && ev.visualCue) pending.cues.push(ev.visualCue);
+    }
     const cpOut = CP.afterTurn(state, pending.turn);
     for (const evt of (cpOut.events || [])) {
       const ev = appendEvent(state, evt);

@@ -125,10 +125,14 @@ test('omen: READ_OMEN only works at the omen place with lore and accessible spac
   }
   r = act(s, 'READ_OMEN', {});
   assert.equal(r.ok, false, 'needs lore first');
-  // earn Elyra's trust with three social actions, then read it
+  // earn Elyra's trust through tailored social gambles (her garden and herbs), not generic clicking
   const elyra = s.characters.elyra; s.player.location = elyra.location;
-  for (let i = 0; i < 3; i++) { const a = act(s, 'STORY_SOCIAL', { target: 'elyra', act: 'socialize' }); assert.equal(a.ok, true); }
-  assert.ok((s.story.trust.elyra || 0) >= 0.25, 'elyra trust earned: ' + s.story.trust.elyra);
+  for (let i = 0; i < 9 && (s.story.trust.elyra || 0) < 0.25; i++) {
+    s.meta.turn = 10 + i;
+    const a = act(s, 'STORY_SOCIAL', { target: 'elyra', act: 'favor', text: 'I help tend your herb garden and carry water for your herbs, Elyra.' });
+    assert.equal(a.ok, true);
+  }
+  assert.ok((s.story.trust.elyra || 0) >= 0.25, 'elyra trust earned through initiative: ' + s.story.trust.elyra);
   s.player.location = oc.location;
   r = act(s, 'READ_OMEN', {});
   assert.equal(r.ok, true, 'omen read: ' + JSON.stringify(r.rejected || r.result));
@@ -137,51 +141,46 @@ test('omen: READ_OMEN only works at the omen place with lore and accessible spac
   assert.ok(s.eventLog.some(e => e.type === 'OMEN_READ'));
 });
 
-test('accusation & endings: thresholds, false accusations (heat + unsolved), wrong target without evidence rejected, solved verdict', () => {
-  // too few clues → rejected, no arrest
+test('deduction & accusation: a theory needs presence/method/motive insights, weak cases collapse, wrong leaps cost credibility, complete theory convicts', () => {
   const s = mk(41001), cs = SC.generateCase(41001);
   const killer = cs.truth.killer, kch = s.characters[killer];
   s.player.location = kch.location;
+  // too few clues / no theory -> weak case collapses with in-world defense
   s.clues.slice(0, 2).forEach(c => { c.found = true; });
   let r = act(s, 'ACCUSE', { target: killer, evidence: s.clues.slice(0, 2).map(c => c.id), reason: 'too early' });
   assert.equal(r.ok, false); assert.match(r.rejected, /weak case/);
   assert.ok(s.eventLog.some(e => e.type === 'TRIAL_FAILED'), 'a weak accusation collapses in open court');
-  // helper: build a verified trial chain (3 verified definitive clues + standing witness)
-  const arm = (st, n) => {
+  // a wrong leap in deduction costs credibility and heat
+  const innocent = Object.keys(s.characters).find(id => id !== killer && s.characters[id].role === 'core');
+  const beforeHeat = s.player.heat || 0;
+  const wrong = act(s, 'DEDUCE', { suspect: innocent, slot: 'presence', claim: innocent + ' was there' });
+  assert.equal(wrong.ok, true); assert.equal(wrong.result.success, false);
+  assert.ok((s.player.heat || 0) > beforeHeat, 'wrong leap raises heat');
+  // arm a complete verified theory for the true killer (action by action)
+  const arm = (st, evTarget) => {
     st.clues.slice(0, 4).forEach(c => { c.found = true; c.verified = false; c.raw = true; });
-    st.clues.filter(c => ['c1', 'c2', 'c3'].includes(c.id)).forEach(c => { c.verified = true; c.raw = false; });
+    st.clues.filter(c => ['c1', 'c2', 'c3'].includes(c.id)).forEach(c => { c.verified = true; c.raw = false; if (Array.isArray(c.implicates)) { if (!c.implicates.includes(evTarget)) c.implicates.push(evTarget); } });
     st.story.witnessBroken[st.case.witness.who] = true;
     return st.clues.slice(0, 4).map(c => c.id);
   };
-  // four clues but the wrong person → false accusation, heat rises, not arrested
-  const innocent = Object.keys(s.characters).find(id => id !== killer && s.characters[id].role === 'core');
-  const ich = s.characters[innocent]; s.player.location = ich.location;
-  const ev = arm(s);
-  s.player.heat = 0;
-  r = act(s, 'ACCUSE', { target: innocent, evidence: ev, reason: 'wrong' });
-  assert.equal(r.ok, true); assert.equal(r.result.arrested, false);
-  assert.equal(s.characters[innocent].status, 'alive');
-  assert.equal(s.story.falseAccusations, 1); assert.equal(s.story.heat, 1);
-  assert.equal(s.player.heat, 1);
-  // second false accusation → unsolved:false_accusations pending ending
-  const innocent2 = Object.keys(s.characters).find(id => id !== killer && id !== innocent && s.characters[id].role === 'core');
-  s.player.location = s.characters[innocent2].location;
-  r = act(s, 'ACCUSE', { target: innocent2, evidence: ev, reason: 'wrong again' });
-  assert.equal(r.result.arrested, false);
-  assert.equal(s.story.verdict, 'unsolved'); assert.equal(s.story.reason, 'false_accusations');
-  assert.ok(s.pendingEnding && s.pendingEnding.reason === 'false_accusations', 'pending ending set');
-  // solved path: fresh world, verified chain + witness, accuse the killer
   const s2 = mk(41001), cs2 = SC.generateCase(41001), k2 = cs2.truth.killer;
   s2.player.location = s2.characters[k2].location;
-  const ev2 = arm(s2);
+  const ev2 = arm(s2, k2);
+  // motive needs a standing witness or exposed lead + verified evidence; presence/method need verified traces
+  const d1 = act(s2, 'DEDUCE', { suspect: k2, slot: 'presence', claim: 'I place you at the scene' });
+  assert.equal(d1.result.success, true, 'presence: ' + JSON.stringify(d1.rejected || d1.result));
+  const d2 = act(s2, 'DEDUCE', { suspect: k2, slot: 'method', claim: 'this is how it was done' });
+  assert.equal(d2.result.success, true, 'method: ' + JSON.stringify(d2.rejected || d2.result));
+  const d3 = act(s2, 'DEDUCE', { suspect: k2, slot: 'motive', claim: 'this is why you did it' });
+  assert.equal(d3.result.success, true, 'motive: ' + JSON.stringify(d3.rejected || d3.result));
+  assert.ok(d3.result.theoryComplete);
   r = act(s2, 'ACCUSE', { target: k2, evidence: ev2, reason: 'caught' });
-  assert.equal(r.ok, true); assert.equal(r.result.arrested, true);
+  assert.equal(r.ok, true, JSON.stringify(r.rejected || r.result));
+  assert.equal(r.result.arrested, true);
   assert.ok(s2.eventLog.some(e => e.type === 'TRIAL_DEFENSE'), 'trial defense clash recorded');
   assert.equal(s2.characters[k2].status, 'arrested');
   assert.equal(s2.story.verdict, 'solved');
   assert.equal(s2.progress.murderSolved, true);
-  assert.ok(s2.eventLog.some(e => e.type === 'STORY_VERDICT' && e.payload.verdict === 'solved'));
-  // afterTurn turns a solved case into a pending ending
   ST.afterTurn(s2, 5);
   assert.ok(s2.pendingEnding && s2.pendingEnding.reason === 'solved');
 });

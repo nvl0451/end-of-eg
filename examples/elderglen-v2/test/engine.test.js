@@ -110,7 +110,7 @@ test('search is deterministic via pre-rolled observation; location gates clues; 
   // cat-and-mouse: a blind search is noisy and yields at most one clue; a lead makes it focused (up to two)
   assert.equal(fail.result.blind, true);
   const rp2 = packet(s, { player: { observation: 1 } });
-  require('../engine/counterplay.js').addLead(s, loc, 'test lead', 'test');
+  require('../engine/deduction.js').addNote(s, 'You heard about the area and its clues.', { keywords: ['area', 'clues'] });
   const ok = executeTool(s, 'player', 'SEARCH', { target: 'the area' }, { rollPacket: rp2, used: {} });
   assert.equal(ok.result.success, true);
   assert.equal(ok.result.lead, true);
@@ -136,7 +136,9 @@ test('tavern progress is deterministic through social/business OFFER checks; vil
   s.clues.slice(0, 4).forEach(c => { c.found = true; });
   // cat-and-mouse trial chain: three verified definitive clues + a standing witness
   s.clues.filter(c => ['c1', 'c2', 'c3'].includes(c.id)).forEach(c => { c.found = true; c.verified = true; c.raw = false; });
-  s.story.witnessBroken[s.case.witness.who] = true;
+  for (const id of [s.case.witness && s.case.witness.who, s.case.witness2 && s.case.witness2.who]) if (id && s.characters[id]) s.story.witnessBroken[id] = true;
+  const D2 = require('../engine/deduction.js');
+  for (const slot of ['presence', 'method', 'motive']) { const dd = D2.deduce(s, { suspectId: killer, slot, claim: slot + ' claim' }); assert.equal(dd.success, true, slot + ': ' + JSON.stringify(dd)); }
   s.player.location = s.characters[killer].location;
   const accUse = executeTool(s, 'player', 'ACCUSE', { target: killer, evidence: four.map(c => c.id), reason: 'You killed them.' }, { rollPacket: rp, used: {} });
   assert.equal(accUse.ok, true);

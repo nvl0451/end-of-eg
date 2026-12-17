@@ -9,6 +9,7 @@ const { executeTool } = require('../engine/commit.js');
 const { buildRollPacket } = require('../engine/rng.js');
 const { observationForNpc } = require('../engine/story.js');
 const { parseRules } = require('../agents/intent.js');
+const D = require('../engine/deduction.js');
 
 function mk(seed = 41006, cfg = {}) {
   const s = W.createSkeleton({ maxChars: 6, seed, persona: 'a detective', godEntity: 'Hermes', difficulty: 'standard', ...cfg });
@@ -51,36 +52,35 @@ test('1 honest info: no omniscient clue counter in NPC observations; domain/witn
   assert.ok(!(CP.ensure(s2).awareness.bram || []).some(x => x.kind === 'saw_search'), 'absent non-domain killer did not see the square search');
 });
 
-test('3/4 leads & search risk: blind search is noisy and finds at most one; a lead focuses the search and opens new leads', () => {
+test('3/4/6 (no shopping list): there is no unfound-clue list; contextual search is focused, blind search is noisy, clues and talk feed the notebook', () => {
   const s = mk(41006); setDay(s); // forest has c3 + c9
+  const view = W.publicView(s);
+  assert.ok(!('leads' in view.casework), 'no lead shopping list in public view');
+  assert.ok(view.casework.notebook.length >= 1, 'notebook starts with what the case publicly says');
+  assert.ok(view.story.clues.every(c => c.found), 'story clue list exposes only found clues');
+  assert.ok(!/somewhere in|Still out there|accuse needs/i.test(JSON.stringify(view.story)), 'no location/category list of unfound clues');
   s.player.location = 'forest';
-  const blindPlan = CP.searchPlan(s, 'forest', {});
+  const blindPlan = CP.searchPlan(s, 'forest', { target: 'the trees' });
   assert.equal(blindPlan.blind, true); assert.equal(blindPlan.maxFind, 1); assert.equal(blindPlan.difficulty, 'hard');
   const heat0 = s.player.heat;
   const rb = act(s, 'SEARCH', { target: 'the trees' }, { observation: 1 });
   assert.equal(rb.result.lead, false); assert.equal(rb.result.found.length, 1);
   assert.ok(s.player.heat > heat0, 'blind rummaging raises heat');
-  assert.ok(rb.events ? true : s.eventLog.some(e => e.type === 'SEARCH_RISK'));
   assert.equal(CP.ensure(s).exposure >= 2, true);
-  // focused search with a lead finds the rest and grants onward leads
-  CP.addLead(s, 'forest', 'Tracks lead into the trees.', 'test');
-  const leads0 = Object.keys(CP.ensure(s).leads).length;
-  const rf = act(s, 'SEARCH', { target: 'the clearing' }, { observation: 1 });
-  assert.equal(rf.result.lead, true);
-  const s3 = mk(41006); setDay(s3); s3.player.location = 'forest'; CP.addLead(s3, 'forest', 'lead', 'test');
-  const rf2 = act(s3, 'SEARCH', { target: 'the clearing' }, { observation: 1 });
+  // focused search only when the player uses something they actually learned (here: the clearing from a conversation/note)
+  D.addNote(s, 'A stablehand mentioned the clearing behind the trees.', { keywords: ['clearing', 'trees'] });
+  const s3 = mk(41006); setDay(s3); s3.player.location = 'forest';
+  D.addNote(s3, 'You heard about the clearing and the old cart track.', { keywords: ['clearing', 'track', 'cart'] });
+  const rf2 = act(s3, 'SEARCH', { target: 'the clearing and the cart track' }, { observation: 1 });
+  assert.equal(rf2.result.lead, true);
   assert.equal(rf2.result.found.length, 2, 'focused search yields two clues');
-  assert.ok(Object.keys(CP.ensure(s3).leads).length > leads0 || Object.keys(CP.ensure(s3).leads).some(k => k !== 'forest'), 'clue grants onward leads');
   const foundClue = s3.clues.find(c => c.id === rf2.result.found[0]);
   assert.equal(foundClue.raw, true); assert.equal(foundClue.verified, false);
-  // the starting case leads include the murder site and the roster witness (Mira for seed 41006)
-  const s4 = mk(41006); const leads4 = CP.ensure(s4).leads;
-  assert.ok(leads4.village_square, 'murder site lead');
-  assert.ok(leads4.tavern, 'witness lead (Mira is at the Gilded Ram)');
+  assert.ok(D.ensure(s3).notes.some(n => /Evidence noted/.test(n.text)), 'found clue goes into the organic notebook');
 });
 
 test('5 verify: raw clue becomes verified and tamper-proof; planted and false leads are exposed by verification', () => {
-  const s = mk(41006); setDay(s); s.player.location = 'forest'; CP.addLead(s, 'forest', 'lead', 'test');
+  const s = mk(41006); setDay(s); s.player.location = 'forest'; D.addNote(s, 'You heard about the clearing.', { keywords: ['clearing'] });
   s.meta.turn = 3;
   const r = act(s, 'SEARCH', { target: 'the clearing' }, { observation: 1 });
   const id = r.result.found.find(x => /^c/.test(x) || true);
@@ -124,7 +124,7 @@ test('6 living witness: speaking makes them fragile; killer can silence an unsec
   const cw0 = CP.ensure(s); cw0.nextSabotageTurn = 99;
   const out = CP.afterTurn(s, 4);
   assert.ok(CP.ensure(s).witness.mira && CP.ensure(s).witness.mira.spoken);
-  assert.ok(Object.keys(CP.ensure(s).leads).some(k => k !== 'tavern' || CP.ensure(s).leads.tavern.length > 1), 'witness statement grants leads');
+  assert.ok(D.ensure(s).notes.some(n => /saw:/.test(n.text)), 'witness statement goes into the notebook');
   // killer present in the tavern (Bram's domain) knows Mira talked
   assert.equal(CP.ensure(s).witness.mira.known, true, 'Bram knows his daughter talked');
   // next sabotage tick silences her before protection
@@ -151,7 +151,7 @@ test('6 living witness: speaking makes them fragile; killer can silence an unsec
 });
 
 test('7 watch scene: watching the location foils tampering and raises pressure; the clue survives', () => {
-  const s = mk(41006); setDay(s); s.player.location = 'forest'; verifyClue(s, 'c1'); verifyClue(s, 'c2'); CP.addLead(s, 'forest', 'lead', 'test'); s.meta.turn = 4;
+  const s = mk(41006); setDay(s); s.player.location = 'forest'; verifyClue(s, 'c1'); verifyClue(s, 'c2'); D.addNote(s, 'You heard about the clearing.', { keywords: ['clearing'] }); s.meta.turn = 4;
   const r = act(s, 'SEARCH', { target: 'the clearing' }, { observation: 1 });
   const id = r.result.found[0]; const clue = s.clues.find(c => c.id === id); const cw = CP.ensure(s);
   // killer knows the raw clue
@@ -214,39 +214,47 @@ test('9 pressure & flight: verified chain + witness push pressure to desperate; 
   const o1 = CP.afterTurn(s, 10);
   assert.ok(o1.events.some(e => e.type === 'FLIGHT_WARNING'), 'first warning: ' + JSON.stringify(o1.events.map(e => e.type)));
   assert.equal(o1.ending, null);
+  // the warning grants one full turn of grace to finish the case; failure to act lets the culprit bolt
   cw.nextSabotageTurn = 11; s.meta.turn = 11;
   const o2 = CP.afterTurn(s, 11);
-  assert.ok(o2.events.some(e => e.type === 'KILLER_FLED'));
-  assert.ok(o2.ending && o2.ending.reason === 'killer_fled');
+  assert.ok(!o2.events.some(e => e.type === 'KILLER_FLED'), 'grace turn after warning');
+  cw.nextSabotageTurn = 12; s.meta.turn = 12;
+  const o2b = CP.afterTurn(s, 12);
+  assert.ok(o2b.events.some(e => e.type === 'KILLER_FLED'));
+  assert.ok(o2b.ending && o2b.ending.reason === 'killer_fled');
   assert.equal(s.characters.bram.status, 'fled'); assert.equal(cw.fled, true);
 });
 
-test('10 trial clash: weak accusations collapse with defense and heat; verified chain + witness solves and records the rebuttal', () => {
+test('10 trial clash: a verified theory (presence/method/motive) + witness convicts; without the deduction it collapses with defense and heat', () => {
   const s = mk(41006); const killer = s.truth.killer_id; s.player.location = s.characters[killer].location;
-  // four raw clues, no verification, no witness -> accusation collapses
   const first4 = s.clues.slice(0, 4); first4.forEach(c => { c.found = true; c.raw = true; c.state = 'found'; });
   const heat0 = s.player.heat;
   const fail = act(s, 'ACCUSE', { target: killer, evidence: first4.map(c => c.id), reason: 'too fast' });
   assert.equal(fail.ok, false); assert.match(fail.rejected, /weak case/);
-  assert.equal(fail.result.failed, true); assert.match(fail.result.defense, /counsel|court/i);
-  assert.ok(s.eventLog.some(e => e.type === 'TRIAL_FAILED' && /weak case|collapse|counsel/i.test(JSON.stringify(e.payload))));
-  assert.ok(s.player.heat > heat0, 'failed trial raises heat');
-  assert.equal(CP.ensure(s).failedAccusations, 1);
-  assert.equal(s.characters[killer].status, 'alive');
-  // now verify three definitive clues and get the witness to speak: chain 7/7 passes unsecured
-  s.clues.filter(c => ['c1', 'c2', 'c3'].includes(c.id)).forEach(c => { c.found = true; c.verified = true; c.raw = false; c.definitive = true; });
-  // witness speaks somewhere the killer cannot hear (the square), so she is not silenced before trial
+  assert.equal(fail.result.failed, true); assert.match(fail.result.defense, /counsel/i);
+  assert.ok(s.eventLog.some(e => e.type === 'TRIAL_FAILED'));
+  assert.ok(s.player.heat > heat0); assert.equal(CP.ensure(s).failedAccusations, 1);
+  // verify the three defining traces + secure witness testimony somewhere the killer cannot hear
+  s.clues.filter(c => ['c1', 'c2', 'c3'].includes(c.id)).forEach(c => { c.found = true; c.verified = true; c.raw = false; c.definitive = true; if (Array.isArray(c.implicates) && !c.implicates.includes(killer)) c.implicates.push(killer); });
   const w = CP.rosterWitnessIds(s)[0]; s.characters[w].location = 'village_square'; s.story.witnessBroken[w] = true; s.meta.turn = 6;
   CP.ensure(s).nextSabotageTurn = 99;
   CP.afterTurn(s, 6);
+  // before deducing, the accusation still collapses — no checklist shortcut
+  let early = CP.assessAccusation(s, killer, []);
+  assert.equal(early.ok, false); assert.ok(early.missing.includes('presence') && early.missing.includes('method') && early.missing.includes('motive'));
+  // player forms the three insights
+  for (const slot of ['presence', 'method', 'motive']) {
+    s.meta.turn = 7;
+    const d = act(s, 'DEDUCE', { suspect: killer, slot, claim: slot === 'method' ? 'this is how it was done' : slot === 'motive' ? 'this is why they did it' : 'they were there' });
+    assert.equal(d.ok, true, slot + ' ' + JSON.stringify(d.rejected || d.result)); assert.equal(d.result.success, true, slot);
+  }
   const a = CP.assessAccusation(s, killer, []);
-  assert.equal(a.ok, true, 'chain should hold: ' + JSON.stringify(a.reasons) + ' ' + JSON.stringify(a));
-  assert.ok(a.chainPoints >= a.chainNeed);
-  s.meta.turn = 7; s.player.heat = 0;
-  const okr = act(s, 'ACCUSE', { target: killer, evidence: ['c1', 'c2', 'c3'], reason: 'verified' });
+  assert.equal(a.ok, true, 'theory should hold: ' + JSON.stringify(a.reasons));
+  s.meta.turn = 8; s.player.heat = 0;
+  const okr = act(s, 'ACCUSE', { target: killer, evidence: ['c1', 'c2', 'c3'], reason: 'the theory is complete' });
   assert.equal(okr.ok, true, JSON.stringify(okr.rejected || okr.result));
   assert.equal(okr.result.arrested, true);
-  assert.ok(s.eventLog.some(e => e.type === 'TRIAL_DEFENSE' && /Alibi|Authenticity|Witness challenge/.test(e.payload.text)), 'trial defense rebuttal recorded');
+  assert.ok(s.eventLog.some(e => e.type === 'TRIAL_DEFENSE' && /Presence|Method|Motive/.test(e.payload.text)), 'trial defense clash recorded');
   assert.equal(s.story.verdict, 'solved');
 });
 

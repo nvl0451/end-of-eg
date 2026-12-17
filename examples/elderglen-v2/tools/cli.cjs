@@ -86,50 +86,41 @@ function diffStory(prev, next) {
 }
 
 function formatStory(view) {
-  const st = view.story || {}; const found = view.cluesFound || []; const foundMap = Object.fromEntries(found.map(c => [c.id, c]));
+  const st = view.story || {}; const found = view.cluesFound || [];
   const L = [];
   L.push('--- THE INVESTIGATION ---');
   if (st.case) L.push(`Victim: ${safe(st.case.victim)} (${safe(st.case.occupation)}) found at ${safe(st.case.site)} | Magic: ${st.case.magic ? 'yes' : 'no'} | ${safe(st.case.witnessHint)}`);
-  L.push(`Time: ${st.time || '?'} | Coins: ${st.coins == null ? 0 : st.coins} | Standing: ${st.standing == null ? 0 : st.standing} | Heat: ${st.heat == null ? 0 : st.heat}/6 | Difficulty: ${st.difficulty || 'standard'} | Confession: ${st.confession ? 'yes' : 'no'} | truthTold: ${st.truthTold ? 'yes' : 'no'}`);
-  const baseFoundCount = found.filter(c => /^c\d$/.test(c.id)).length;
-  const extraFoundCount = found.length - baseFoundCount;
-  L.push(`Clues in hand: ${baseFoundCount}/9 (accuse needs 4, or 2 after a confession)${extraFoundCount ? ` + ${extraFoundCount} epic/anomaly clue(s)` : ''}`);
-  for (const c of found) {
-    const tags = [c.raw && !c.verified ? 'RAW' : null, c.verified ? (c.falseLead ? 'FALSE LEAD' : 'VERIFIED') : null, c.lost ? 'LOST' : null, c.plantedExposed ? 'PLANTED-EXPOSED' : (c.planted && !c.plantedExposed ? 'SUSPICIOUS' : null)].filter(Boolean).join(',');
-    L.push(`  [${c.id}] ${safe(c.category)}${c.definitive ? ' (DEFINITIVE)' : ''}${tags ? ' [' + tags + ']' : ''}${c.state && c.state === 'destroyed' ? ' [destroyed]' : ''} - "${safe(c.fragment, 140)}"`);
-    if (c.detail) L.push(`       detail: ${safe(c.detail, 220)}`);
-    if (c.placeLabel) L.push(`       found at: ${safe(c.placeLabel)}${c.location ? ' (' + LOC_NAME[c.location] + ')' : ''}`);
-  }
-  if (st.clues) {
-    const unfound = st.clues.filter(c => !c.found && !c.omen);
-    if (unfound.length) L.push('Still out there: ' + unfound.map(c => `${c.id}[${c.category}] somewhere in ${LOC_CLUE[c.location] || c.location}${c.space === 'hut_in' ? ' (inside the hut)' : c.space === 'castle_in' ? ' (inside the keep hall)' : ''}`).join('; '));
-    const destroyed = st.clues.filter(c => c.state === 'destroyed');
-    if (destroyed.length) L.push('Destroyed: ' + destroyed.map(c => c.id).join(', '));
-  }
-  if (st.gates) {
-    L.push('Gates:');
-    for (const [id, g] of Object.entries(st.gates)) {
-      const methods = (g.methods || []).map(m => `${m.available ? '[READY]' : '[locked]'} ${m.id}: ${safe(m.label || '', 110)}${!m.available && m.hint ? ' -- ' + safe(m.hint, 140) : ''}`).join(' | ');
-      L.push(`  ${GATE_NAME[id] || id}: ${g.open ? 'OPEN' : 'SEALED'}${g.openedBy ? ' by ' + g.openedBy : ''}${methods ? ' :: ' + methods : ''}`);
-    }
-  }
-  if (st.omen) {
-    if (!st.omen.active) L.push('Omen: none in this case.');
-    else if (st.omen.found) L.push('Omen: READ.');
-    else L.push(`Omen: unread. Signs gather near ${safe(st.omen.placeLabel)}. Lore: ${st.omen.loreOk ? 'yes (you can read it)' : "no - earn Elyra's trust (0.25+) or the forest bond"}.`);
-  }
-  L.push('Witnesses who spoke: ' + ((st.witnessSaid || []).length ? st.witnessSaid.map(w => `${safe(w.name || w.id)}: "${safe(w.text, 120)}"`).join(' || ') : 'none yet'));
-  if ((st.cleared || []).length) L.push('Cleared of the planted lead: ' + st.cleared.join(', '));
+  L.push(`Time: ${st.time || '?'} | Coins: ${st.coins == null ? 0 : st.coins} | Standing: ${st.standing == null ? 0 : st.standing} | Heat: ${st.heat == null ? 0 : st.heat} | Difficulty: ${st.difficulty || 'standard'} | Confession: ${st.confession ? 'yes' : 'no'}`);
   const cw = view.casework || {};
-  if (cw.leads && cw.leads.length) {
-    L.push('Leads (search with a lead for a focused search, up to 2 clues):');
-    for (const l of cw.leads) L.push(`  -> ${LOC_NAME[l.location] || l.label}: ${safe((l.reasons && l.reasons[l.reasons.length - 1]) || '', 150)}`);
+  const rawN = (cw.raw || []).length, verN = (cw.verified || []).length, lostN = (cw.lost || []).length;
+  L.push(`Evidence in hand: ${found.length}${verN ? ' | verified ' + verN : ''}${rawN ? ' | raw ' + rawN : ''}${lostN ? ' | lost ' + lostN : ''}`);
+  for (const c of found) {
+    const tags = [c.raw && !c.verified ? 'RAW' : null, c.verified ? (c.falseLead ? 'FALSE LEAD' : 'VERIFIED') : null, c.lost ? 'LOST' : null, c.plantedExposed ? 'PLANTED-EXPOSED' : null].filter(Boolean).join(',');
+    L.push(`  [${c.id}]${tags ? ' [' + tags + ']' : ''} - "${safe(c.fragment, 150)}"`);
+    if (c.detail) L.push(`       ${safe(c.detail, 200)}`);
   }
-  if (cw.witnesses && cw.witnesses.length) L.push('Witness protection: ' + cw.witnesses.map(w => `${safe(w.name)} [${w.retracted ? 'FRIGHTENED/QUEIET' : w.secured ? 'SECURED' : 'unsecured'}]`).join(' | '));
+  if (!found.length) L.push('  (nothing recorded yet — talk to people and act; evidence comes from what they let slip)');
+  const gates = Object.entries(st.gates || {}).map(([id, g]) => `${GATE_NAME[id] || id}: ${g.open ? 'OPEN' : 'SEALED'}`).join(' | ');
+  if (gates) L.push('Gates: ' + gates);
+  if (st.omen && st.omen.active) L.push('Omen: ' + (st.omen.found ? 'read.' : 'something old lingers, unread.'));
+  L.push('Witnesses who spoke: ' + ((st.witnessSaid || []).length ? st.witnessSaid.map(w => `${safe(w.name || w.id)}: "${safe(w.text, 130)}"`).join(' || ') : 'none yet'));
+  if (cw.witnesses && cw.witnesses.length) L.push('Witness protection: ' + cw.witnesses.map(w => `${safe(w.name)} [${w.retracted ? 'FRIGHTENED OFF' : w.secured ? 'SECURED' : 'unprotected'}]`).join(' | '));
+  if (cw.notebook && cw.notebook.length) {
+    L.push('--- NOTEBOOK (what you have heard and seen) ---');
+    for (const n of cw.notebook.slice(-8)) L.push('  - ' + safe(n.text, 200));
+  }
+  if (cw.insights && cw.insights.length) {
+    L.push('--- THEORY (your deductions) ---');
+    for (const i of cw.insights) L.push(`  [${safe(i.label)} -> ${safe(i.suspectName)}] ${safe(i.text, 260)}`);
+    if (cw.completeFor && cw.completeFor.length) L.push('  Theory complete for: ' + cw.completeFor.map(id => (view.characters || []).find(c => c.id === id)?.name || id).join(', '));
+  }
+  if (cw.credibility != null && cw.wrong) L.push(`Credibility: ${cw.credibility} (wrong leaps: ${cw.wrong})`);
+  const wl = cw.world || {};
+  if (wl.news && wl.news.length) { L.push('--- THE VILLAGE (it moves without you) ---'); for (const n of wl.news.slice(-3)) L.push('  * ' + safe(n.text, 200)); }
   if (cw.watch) L.push(`Watch: ${LOC_NAME[cw.watch.location] || cw.watch.label || cw.watch.location} (until turn ${cw.watch.untilTurn})`);
-  if (cw.exposure) L.push(`Exposure: ${cw.exposure} | raw: ${(cw.raw || []).join(',') || 'none'} | verified: ${(cw.verified || []).join(',') || 'none'} | lost: ${(cw.lost || []).join(',') || 'none'}`);
+  if (cw.exposure) L.push(`Exposure: ${cw.exposure}`);
   if (cw.powerUsed && cw.powerTell) L.push('Village tell: ' + safe(cw.powerTell, 170));
-  if (cw.flightWarned) L.push('WARNING: ' + (cw.fled ? 'the killer has fled the village.' : 'the killer is preparing to flee — close the case now!'));
+  if (cw.flightWarned) L.push('WARNING: ' + (cw.fled ? 'the culprit has fled the village.' : 'someone is preparing to bolt — close the case now!'));
   return L;
 }
 function formatPeople(view, presentOnly = false) {
@@ -143,8 +134,7 @@ function formatPeople(view, presentOnly = false) {
     const plan = c.plan && (c.plan.title || c.plan.current || c.plan.active) ? safe(typeof c.plan === 'string' ? c.plan : JSON.stringify(c.plan), 140) : '';
     L.push(`${present ? '*' : ' '} ${safe(c.name)} [${c.id}] ${c.role || ''} ${safe(c.station || c.archetype || '')} - ${present ? 'HERE' : (c.status === 'alive' ? 'at ' + (LOC_NAME[c.location] || c.location) : c.status.toUpperCase() + ' @ ' + (LOC_NAME[c.location] || c.location))}${c.hidden ? ' (hidden)' : ''} | status ${c.status} mode ${c.mode} strikes ${c.strikes || 0}`);
     L.push(`    affect: trust ${(+a.trust || 0).toFixed(2)} fear ${(+a.fear || 0).toFixed(2)} anger ${(+a.anger || 0).toFixed(2)} suspicion ${(+a.suspicion || 0).toFixed(2)}` + (c.orders ? ` | orders: ${c.orders.duty}${c.orders.target ? ' -> ' + c.orders.target : ''}` : '') + (c.currentActivity ? ` | doing: ${safe(c.currentActivity, 90)}` : ''));
-    if (goal) L.push(`    goal: ${safe(goal, 160)}${plan ? ' | plan: ' + plan : ''}`);
-    if (c.beliefs && c.beliefs.cluesKnown && c.beliefs.cluesKnown.length) L.push(`    knows clues: ${c.beliefs.cluesKnown.join(',')}`);
+    if (goal) L.push(`    goal: ${safe(goal, 160)}`);
     if (c.beliefs && c.beliefs.rumorsHeardCount) L.push(`    rumours heard: ${c.beliefs.rumorsHeardCount}`);
     if (c.inventory && c.inventory.length) L.push(`    carries: ${c.inventory.join(', ')}`);
   }
@@ -182,9 +172,9 @@ function formatView(view, opts = {}) {
 }
 function formatBrief(view) {
   const st = view.story || {}; const p = view.player || {}; const cw = view.casework || {};
-  const gates = Object.entries(st.gates || {}).map(([k, g]) => `${k}:${g.open ? 'OPEN' : 'sealed'}`).join(' ');
   const ev = (view.cluesFound || []).map(c => c.id + (c.lost ? '(lost)' : c.verified ? '(ver)' : c.raw ? '(raw)' : '')).join(',') || 'none';
-  return `[turn ${view.turn}/${view.maxTurns} | ${view.phase}${view.pending ? ' PENDING:' + view.pending.stage : ''} | ${LOC_NAME[p.location] || p.location} | ${st.time || '?'} | HP ${p.hp}/${p.maxHp} | coins ${st.coins == null ? 0 : st.coins} | heat ${st.heat == null ? 0 : st.heat} | standing ${st.standing == null ? 0 : st.standing}] clues: ${ev} | gates: ${gates} | witnesses: ${(st.witnessesBroken || []).join(',') || 'none'} | leads: ${(cw.leads || []).map(l => l.location).join(',') || 'none'}${cw.witnesses && cw.witnesses.some(w => w.retracted) ? ' | WITNESS SILENCED' : ''}${cw.flightWarned ? ' | KILLER PLANS TO FLEE' : ''}${st.truthTold ? ' | CONFESSION' : ''}`;
+  const theory = (cw.insights || []).map(i => i.slot + ':' + i.suspectName).join(',') || 'none';
+  return `[turn ${view.turn}/${view.maxTurns} | ${view.phase}${view.pending ? ' PENDING:' + view.pending.stage : ''} | ${LOC_NAME[p.location] || p.location} | ${st.time || '?'} | HP ${p.hp}/${p.maxHp} | coins ${st.coins == null ? 0 : st.coins} | heat ${st.heat == null ? 0 : st.heat} | standing ${st.standing == null ? 0 : st.standing}] evidence: ${ev} | theory: ${theory} | witnesses: ${(st.witnessesBroken || []).join(',') || 'none'}${cw.witnesses && cw.witnesses.some(w => w.retracted) ? ' | WITNESS SILENCED' : ''}${cw.flightWarned ? ' | FLIGHT WARNING' : ''}${cw.credibility != null ? ' | credibility ' + cw.credibility : ''}`;
 }
 function formatTurn(res, prevView, nextView) {
   const L = [];

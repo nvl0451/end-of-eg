@@ -12,6 +12,7 @@ const { executeTool } = require('../engine/commit.js');
 const { buildRollPacket } = require('../engine/rng.js');
 const { sanitizeLiveActions, runMind } = require('../agents/mind.js');
 const { createApp } = require('../server.js');
+const D = require('../engine/deduction.js');
 
 function mk(seed = 12345, cfg = {}) {
   const s = W.createSkeleton({ maxChars: 6, seed, persona: 'a detective', godEntity: 'Hermes', difficulty: 'standard', ...cfg });
@@ -50,6 +51,7 @@ test('#24 trial mini-scene: a successful tavern accusation with 4+ participants 
   for (const id of ['c1', 'c2', 'c3', 'c7']) { const c = s.clues.find(x => x.id === id); c.found = true; c.raw = true; }
   for (const id of ['c1', 'c2', 'c3']) { const c = s.clues.find(x => x.id === id); c.verified = true; c.raw = false; }
   for (const w of [s.case.witness, s.case.witness2]) if (w && s.characters[w.who]) s.story.witnessBroken[w.who] = true;
+  for (const slot of ['presence', 'method', 'motive']) { const dd = D.deduce(s, { suspectId: killer, slot, claim: slot + ' claim' }); assert.equal(dd.success, true, slot + ': ' + JSON.stringify(dd)); }
   const rp = buildRollPacket(s.meta.seed, 1, ['player', ...s.roster]);
   const r = executeTool(s, 'player', 'ACCUSE', { target: killer, evidence: ['c1', 'c2', 'c3', 'c7'], reason: 'the evidence is plain' }, { rollPacket: rp, used: {} });
   assert.equal(r.ok, true, 'accusation accepted: ' + JSON.stringify(r.rejected || r.result));
@@ -69,6 +71,7 @@ test('#24 trial mini-scene: a successful tavern accusation with 4+ participants 
   for (const id of ['c1', 'c2', 'c3', 'c7']) s2.clues.find(x => x.id === id).found = true;
   for (const id of ['c1', 'c2', 'c3']) { const c = s2.clues.find(x => x.id === id); c.verified = true; c.raw = false; }
   for (const w of [s2.case.witness, s2.case.witness2]) if (w && s2.characters[w.who]) s2.story.witnessBroken[w.who] = true;
+  for (const slot of ['presence', 'method', 'motive']) { const dd = D.deduce(s2, { suspectId: k2, slot, claim: slot + ' claim' }); assert.equal(dd.success, true, slot + ': ' + JSON.stringify(dd)); }
   const r2 = executeTool(s2, 'player', 'ACCUSE', { target: k2, evidence: ['c1', 'c2', 'c3', 'c7'], reason: 'alone' }, { rollPacket: buildRollPacket(s2.meta.seed, 1, ['player', ...s2.roster]), used: {} });
   assert.equal(r2.ok, true); assert.equal(r2.result.trial, undefined, 'no trial scene with fewer than 4 participants');
   assert.equal(s2.scene.activeScene, null);

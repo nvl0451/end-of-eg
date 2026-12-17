@@ -403,10 +403,10 @@ function publicStory(state) {
     items: Object.keys(run.items).filter(k => run.items[k]),
     gates, witnessSaid,
     omen: oc ? { active: !!cs.magic.active, found: !!run.omenFound, placeLabel: oc.placeLabel, location: oc.location, loreOk } : { active: false, found: false },
-    case: { victim: cs.truth.victim.alias, occupation: cs.truth.victim.occupation, site: cs.murder.placeLabel, magic: !!cs.magic.active, witnessHint: `${cs.witness.name} saw something — and is afraid to speak.` },
+    case: { victim: cs.truth.victim.alias, occupation: cs.truth.victim.occupation, site: cs.murder.placeLabel, magic: !!cs.magic.active, witnessHint: 'Someone in the village saw something — and is afraid to speak.' },
     confession: !!run.confession, truthTold: !!run.truthTold, witnessesBroken: Object.keys(run.witnessBroken), cleared: Object.keys(run.cleared).filter(k => run.cleared[k]),
-    clues: cs.clues.map(c => { const sc = (state.clues || []).find(x => x.id === c.id) || {}; return { id: c.id, category: c.category, definitive: !!c.definitive, found: run.cluesFound.includes(c.id), location: c.location, space: c.space, placeLabel: c.placeLabel, verified: !!sc.verified, raw: !!sc.raw, lost: sc.state === 'destroyed' || !!sc.lost, falseLead: !!sc.falseLead, state: sc.state }; })
-      .concat((state.clues || []).filter(c => c.epic && !cs.clues.some(x => x.id === c.id)).map(c => ({ id: c.id, category: c.category, definitive: !!c.definitive, found: !!c.found, location: c.location, space: c.space || null, placeLabel: c.placeLabel || '', fragment: c.fragment, detail: c.detail, epic: true, state: c.state, verified: !!c.verified, raw: !!c.raw, lost: c.state === 'destroyed' || !!c.lost })))
+    // no shopping list: only what the player has actually found is exposed; unfound clues are not listed anywhere
+    clues: (state.clues || []).filter(c => c.found).map(c => { const sc = c; return { id: c.id, found: true, fragment: c.fragment, detail: c.detail, location: c.location, space: c.space, placeLabel: c.placeLabel, verified: !!sc.verified, raw: !!sc.raw, lost: sc.state === 'destroyed' || !!sc.lost, falseLead: !!sc.falseLead, epic: !!c.epic, state: sc.state }; })
   };
 }
 

@@ -11,6 +11,9 @@ const ST = require('./story.js');
 const E = require('./epics.js');
 const T = require('./trial.js');
 const CP = require('./counterplay.js');
+const D = require('./deduction.js');
+const Social = require('./social.js');
+const LW = require('./lifeworld.js');
 const { str, num, round2 } = R;
 
 const PRIORITY = { MOVE: 10, HIDE: 11, FLEE: 12, ADAPT_PLAN: 15, LOOK: 20, SEARCH: 21, INTERACT: 22, TAKE_ITEM: 23, USE_ITEM: 24, DROP_PROP: 25, WORK: 26, SAY: 30, SHARE_RUMOR: 31, LIE: 31, OFFER: 32, SEDUCE: 33, HELP: 34, THREATEN: 35, GIVE_CLUE: 36, REPORT: 40, DETAIN: 41, ATTACK: 50, DEFEND: 51, CHALLENGE_DUEL: 52, STEAL: 53, ACCUSE: 60, CONFESS: 61, FOLLOW: 62, WAIT: 99 };
@@ -179,10 +182,16 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
       const text = str(args.text, 420); if (!text) return rejectResult(actorId, name, 'empty speech');
       const volume = ['whisper', 'public', 'shout'].includes(args.volume) ? args.volume : 'public';
       const targetId = args.target && (args.target === 'player' || state.characters[args.target]) ? args.target : null;
+      if (actorId === 'player' && targetId && targetId !== 'player') { const tc = state.characters[targetId]; if (!tc || tc.location !== loc) return rejectResult(actorId, name, titleNameSafe(state, targetId) + ' is not here'); }
       const speakerName = actorId === 'player' ? 'You' : (actor.name || 'Someone');
       const e = pushEvent(state, res, { type: 'SAY', actor: actorId, targets: targetId ? [targetId] : [], location: loc, payload: { text, target: targetId, volume, name: speakerName }, visualCue: { type: 'SPEECH', actor: actorId, name: speakerName, text, target: targetId, volume } });
       res.result = { text, eventId: e.id, target: targetId, volume };
-      if (actorId === 'player' && targetId && targetId !== 'player') CP.onPlayerSpeech(state, targetId, text);
+      if (actorId === 'player' && targetId && targetId !== 'player') {
+        CP.onPlayerSpeech(state, targetId, text);
+        const soc = Social.resolve(state, { targetId, tool: 'SAY', text, turn });
+        for (const evt of (soc.events || [])) pushEvent(state, res, evt);
+        res.result.social = soc.result || { outcome: soc.outcome };
+      }
       break;
     }
     case 'INTERACT': {
@@ -497,11 +506,17 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
       const targetId = args.target === 'player' ? 'player' : (state.characters[args.target] ? args.target : null);
       const target = targetId ? getActor(state, targetId) : null;
       if (!target || targetId === actorId || target.location !== loc) return rejectResult(actorId, name, 'target not present');
-      if (targetId !== 'player') { R.addAffect(state, targetId, { trust: 0.1 }); const rel = R.relationFor(state, actorId, targetId); rel.trust = round2(clamp(rel.trust + 0.1, -1, 1)); }
-      if (actorId !== 'player') R.rewardGoal(state, actorId, 'help', { target: targetId, reason: 'helped a neighbour' });
-      if (actorId === 'player' && targetId !== 'player') { ST.storySocial(state, targetId, 'socialize'); ST.storySocial(state, targetId, 'favor', { what: ST.FAVOR_WHAT[targetId] || 'help' }); }
+      if (actorId !== 'player') {
+        if (targetId !== 'player') { R.addAffect(state, targetId, { trust: 0.1 }); const rel = R.relationFor(state, actorId, targetId); rel.trust = round2(clamp(rel.trust + 0.1, -1, 1)); }
+        R.rewardGoal(state, actorId, 'help', { target: targetId, reason: 'helped a neighbour' });
+      }
       pushEvent(state, res, { type: 'HELP', actor: actorId, targets: [targetId], location: loc, payload: { action: str(args.action || '', 120) }, visualCue: { type: 'HELP', actor: actorId, target: targetId } });
       res.result = { target: targetId };
+      if (actorId === 'player' && targetId !== 'player') {
+        const soc = Social.resolve(state, { targetId, tool: 'HELP', text: str(args.action || '', 300) || 'I help you.', act: 'help', turn });
+        for (const evt of (soc.events || [])) pushEvent(state, res, evt);
+        res.result.social = soc.result || { outcome: soc.outcome };
+      }
       break;
     }
     case 'THREATEN': {
@@ -639,19 +654,44 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
       const targetId = args.target && state.characters[args.target] ? args.target : null;
       const target = targetId ? state.characters[targetId] : null;
       if (!target || target.location !== loc) return rejectResult(actorId, name, 'target not present');
-      if (String(args.act || '').toLowerCase() === 'present') {
+      const act = String(args.act || '').toLowerCase();
+      if (act === 'present') {
         const c0 = state.clues.find(c => c.id === (args.clueId || args.clue));
         if (c0 && (c0.state === 'destroyed' || c0.lost)) return rejectResult(actorId, name, 'that evidence is lost — it was destroyed before it could be secured');
         const we = CP.witnessEntry(state, targetId);
         if (we && we.retracted && (state.meta.turn || 0) < (we.lockUntil || 0)) return rejectResult(actorId, name, titleNameSafe(state, targetId) + ' is too frightened to answer right now — protect and re-secure them first');
+        const out = ST.storySocial(state, targetId, act, args);
+        if (!out.ok) return rejectResult(actorId, name, out.text || out.why || 'action failed');
+        pushEvent(state, res, { type: 'STORY_SOCIAL', actor: 'player', targets: [targetId], location: loc, payload: Object.assign({ act, text: out.text || '' }, out), visualCue: { type: 'STORY_SOCIAL', target: targetId, act } });
+        res.result = out;
+        break;
       }
-      const out = ST.storySocial(state, targetId, args.act, args);
+      if (['socialize', 'chat', 'befriend', 'favor'].includes(act)) {
+        // every social move is a gamble: tailored to what this person wants (or backed by hard leverage), or it sours
+        const text = str(args.text || args.what || args.topic || act, 320);
+        const soc = Social.resolve(state, { targetId, tool: act === 'favor' ? 'HELP' : 'SAY', text, act, turn });
+        for (const evt of (soc.events || [])) pushEvent(state, res, evt);
+        let out = { ok: true, act, text: '' };
+        if (soc.success && (act === 'favor' || act === 'socialize' || act === 'chat' || act === 'befriend')) {
+          try { out = act === 'favor' ? ST.storySocial(state, targetId, 'favor', args) : ST.storySocial(state, targetId, 'socialize', args); } catch { /* ignore */ }
+        }
+        pushEvent(state, res, { type: 'STORY_SOCIAL', actor: 'player', targets: [targetId], location: loc, payload: { act, outcome: soc.outcome, text: out.text || '' }, visualCue: { type: 'STORY_SOCIAL', target: targetId, act } });
+        res.result = Object.assign({}, out, { outcome: soc.outcome, social: soc.result || null });
+        break;
+      }
+      const out = ST.storySocial(state, targetId, act, args);
       if (!out.ok) return rejectResult(actorId, name, out.text || out.why || 'action failed');
-      const act = String(args.act || '').toLowerCase();
-      if (act === 'socialize' || act === 'chat' || act === 'befriend') R.addAffect(state, targetId, { trust: 0.15 });
       if (act === 'threaten') R.addAffect(state, targetId, { fear: 0.2, anger: 0.1 });
       pushEvent(state, res, { type: 'STORY_SOCIAL', actor: 'player', targets: [targetId], location: loc, payload: Object.assign({ act, text: out.text || '' }, out), visualCue: { type: 'STORY_SOCIAL', target: targetId, act } });
       res.result = out;
+      break;
+    }
+    case 'DEDUCE': {
+      if (actorId !== 'player') return rejectResult(actorId, name, 'only the player forms theories');
+      const out = D.deduce(state, { suspectId: args.suspect && state.characters[args.suspect] ? args.suspect : null, slot: args.slot, claim: str(args.claim || '', 400), evidenceIds: args.evidenceIds, turn });
+      if (!out.ok) return rejectResult(actorId, name, out.why || 'that deduction does not hold yet');
+      for (const evt of (out.events || [])) pushEvent(state, res, evt);
+      res.result = out.result || { success: !!out.success };
       break;
     }
     case 'VERIFY_CLUE': {

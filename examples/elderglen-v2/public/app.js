@@ -309,21 +309,6 @@ function renderOpening() {
 function setQuickActions(list) {
   const box = $('quick-actions'); if (!box) return;
   const items = (list || ['Look around', 'Search the area', 'Go to the village square', 'Go to the Gilded Ram and ask Bram about the dead man']).slice();
-  // Story-aware suggestions from the kernel's public story state (never spoils the culprit; just surfaces access/omen hints)
-  const st = S.view && S.view.story;
-  if (!list && st) {
-    const loc = (S.view.player && S.view.player.location) || 'tavern';
-    const gates = st.gates || {};
-    const inList = t => items.some(x => x.toLowerCase() === t.toLowerCase());
-    const add = t => { const s = String(t).slice(0, 80); if (s && !items.some(x => x.toLowerCase() === s.toLowerCase())) items.push(s); };
-    if (st.omen && st.omen.active && !st.omen.found && st.omen.loreOk) add('Read the omen');
-    else if (st.omen && st.omen.active && !st.omen.found && loc === 'herbalist_shack') add("Earn Elyra's trust");
-    if (loc === 'herbalist_shack' && gates.hut_in && !gates.hut_in.open) add('Gather night-blooming herbs and try to get into the hut past the ward');
-    if (loc === 'lord_castle' && gates.castle_in && !gates.castle_in.open) add('Try to get into the keep great hall past the guards');
-    if (loc === 'forest' && gates.forest && !gates.forest.open) add('Try to take the night road past the gate into the woods');
-    if ((st.witnessSaid || []).length < 1) add('Ask around about the murder');
-    if (items.length > 7) items.length = 7;
-  }
   box.innerHTML = items.map(t => `<button class="chip" type="button">${esc(t)}</button>`).join('');
   for (const el of box.querySelectorAll('.chip')) el.addEventListener('click', () => { sfx('click'); $('action-input').value = el.textContent; $('action-input').focus(); });
 }
@@ -515,13 +500,13 @@ function renderJournal() {
   const selectedId = UI.journal.selClue && allFound.some(c => c.id === UI.journal.selClue) ? UI.journal.selClue : (allFound[0] ? allFound[0].id : null);
   UI.journal.selClue = selectedId;
   const sel = allFound.find(c => c.id === selectedId) || null;
-  const missing = Math.max(0, 9 - found.length);
+  const missing = 0;
   const epicHtml = epicFound.length ? `<div class="cp-sec"><span>ANOMALIES</span><span>${epicFound.length} FOUND</span></div><div class="ev-list">${epicFound.map((c, i) => `<button class="ev-row found${c.id === selectedId ? ' sel' : ''}" type="button" data-jclue="${esc(c.id)}"><span class="ev-ico">${pixelSvg('seal')}</span><span class="ev-mid"><b>${esc(c.fragment || c.id)}</b><em>${esc(c.category || 'epic')}${c.epic ? ' · EPIC' : ''}</em></span><span class="ev-no">E${String(i + 1).padStart(2, '0')}</span></button>`).join('')}</div>` : '';
   const ctag = c => [c.lost ? 'LOST' : null, c.raw && !c.verified && !c.lost ? 'RAW' : null, c.verified ? (c.falseLead ? 'FALSE LEAD' : 'VERIFIED') : null].filter(Boolean).join(' · ');
-  const cluesHtml = found.map((c, i) => `<button class="ev-row found${c.id === selectedId ? ' sel' : ''}${c.lost ? ' missed' : ''}" type="button" data-jclue="${esc(c.id)}"><span class="ev-ico">${pixelSvg(c.definitive ? 'seal' : 'scroll')}</span><span class="ev-mid"><b>${esc(c.fragment || c.id)}</b><em>${esc(c.category || 'clue')}${c.definitive ? ' · DEFINITIVE' : ''}${ctag(c) ? ' · ' + esc(ctag(c)) : ''}</em></span><span class="ev-no">${String(i + 1).padStart(2, '0')}</span></button>`).join('')
+  const cluesHtml = found.map((c, i) => `<button class="ev-row found${c.id === selectedId ? ' sel' : ''}${c.lost ? ' missed' : ''}" type="button" data-jclue="${esc(c.id)}"><span class="ev-ico">${pixelSvg(c.definitive ? 'seal' : 'scroll')}</span><span class="ev-mid"><b>${esc(c.fragment || c.id)}</b><em>${ctag(c) ? esc(ctag(c)) : 'evidence'}</em></span><span class="ev-no">${String(i + 1).padStart(2, '0')}</span></button>`).join('')
     + Array.from({ length: missing }, () => '<div class="ev-row missed"><span class="ev-ico">' + pixelSvg('scroll') + '</span><span class="ev-mid"><b>? ? ?</b><em>UNDISCOVERED</em></span><span class="ev-no">--</span></div>').join('');
   const clueDetail = sel
-    ? `<div class="ev-note"><span class="ev-note-seal">${pixelSvg(sel.definitive ? 'seal' : 'scroll')}</span><div><span class="ev-note-cat">${esc(sel.category || 'clue')}${sel.definitive ? ' · DEFINITIVE' : ''}${ctag(sel) ? ' · ' + esc(ctag(sel)) : ''}</span><h4>${esc(sel.fragment || '')}</h4><p>${esc(sel.detail || 'A fragment of the truth, entered into the casebook.')}</p>${sel.holder ? `<p>Held by ${esc((charById(sel.holder) || { name: sel.holder }).name)}.</p>` : ''}${sel.location ? `<p>Found at ${esc(locName(sel.location))}.</p>` : ''}</div></div>`
+    ? `<div class="ev-note"><span class="ev-note-seal">${pixelSvg(sel.definitive ? 'seal' : 'scroll')}</span><div><span class="ev-note-cat">${ctag(sel) ? esc(ctag(sel)) : 'evidence'}</span><h4>${esc(sel.fragment || '')}</h4><p>${esc(sel.detail || 'A fragment of the truth, entered into the casebook.')}</p>${sel.holder ? `<p>Held by ${esc((charById(sel.holder) || { name: sel.holder }).name)}.</p>` : ''}${sel.location ? `<p>Found at ${esc(locName(sel.location))}.</p>` : ''}</div></div>`
     : `<div class="ev-note"><span class="ev-note-seal">${pixelSvg('scroll')}</span><div><span class="ev-note-cat">EVIDENCE</span><h4>Nothing recorded yet</h4><p>Search the places and watch the people who guard their secrets.</p></div></div>`;
   const pr = v.progress || {};
   const goalsHtml = (v.playerGoals || []).map(go => `<div class="cp-goal${go.done ? ' done' : ''}"><span class="cb">${go.done ? 'X' : ''}</span><span>${esc(go.text)}</span></div>`).join('');
@@ -543,21 +528,24 @@ function renderJournal() {
   const st = v.story || null;
   let storyHtml = '';
   if (st) {
-    const gateNames = { hut_in: "Elyra's ward", castle_in: 'The keep great hall', forest: 'The forest road' };
-    const gatesHtml = Object.entries(st.gates || {}).map(([id, g]) => {
-      const open = !!(g && g.open);
-      const hint = !open && g && Array.isArray(g.methods) ? (g.methods.find(m => m && m.available) || g.methods[0]) : null;
-      return `<div class="cp-quote"><b>${open ? 'OPEN' : 'SEALED'}</b> - ${esc(gateNames[id] || id)}${hint ? ': ' + esc(hint.label || hint.id || '') : ''}${!open && hint && hint.hint ? ' <i>(' + esc(hint.hint) + ')</i>' : ''}</div>`;
-    }).join('');
-    const om = st.omen && st.omen.active ? (st.omen.found ? 'The omen has been read and enters your evidence.' : `Signs gather near ${st.omen.placeLabel || 'somewhere in the village'}${st.omen.loreOk ? '' : " - earn Elyra's trust (0.25+) or the forest bond to read them"}.`) : 'No omen clings to this case.';
-    const witHtml = (st.witnessSaid || []).length ? st.witnessSaid.map(w => `<div class="cp-quote"><b>${esc(w.name || w.id)}</b>: ${esc(w.text)}</div>`).join('') : '<div class="p-empty">No witness has spoken yet. Trust, favours, coin, threats or hard evidence loosen tongues.</div>';
-    const baseCount = (found || []).filter(c => /^c\d$/.test(c.id)).length;
+    const cw = v.casework || {};
+    const gates = Object.entries(st.gates || {}).map(([id, g]) => `<div class="cp-quote"><b>${g.open ? 'OPEN' : 'SEALED'}</b> - ${esc(id.replace(/_/g, ' '))}</div>`).join('');
+    const wit = (st.witnessSaid || []).length ? st.witnessSaid.map(w => `<div class="cp-quote"><b>${esc(w.name || w.id)}</b>: ${esc(w.text)}</div>`).join('') : '<div class="p-empty">No one has spoken yet. People talk for their own reasons — or under pressure.</div>';
+    const wp = (cw.witnesses || []).map(w => `<div class="cp-quote"><b>${esc(w.name)}</b>: ${w.retracted ? 'frightened off' : w.secured ? 'testimony secured' : 'spoken, unprotected'}</div>`).join('');
+    const notes = (cw.notebook || []).slice(-6).map(n => `<div class="cp-quote">${esc(n.text)}</div>`).join('') || '<div class="p-empty">Nothing heard yet. Talk to people and act.</div>';
+    const ins = (cw.insights || []).map(i => `<div class="cp-quote"><b>${esc(i.label)} — ${esc(i.suspectName)}</b><br>${esc(i.text)}</div>`).join('');
+    const news = ((cw.world && cw.world.news) || []).slice(-3).map(n => `<div class="cp-quote">${esc(n.text)}</div>`).join('');
     storyHtml = `<div class="cp-sec"><span>THE INVESTIGATION</span><span>${esc((st.case && st.case.victim) || '')}</span></div>
-      <div class="cp-quote">${esc((st.case && st.case.occupation) || '')} - found at ${esc((st.case && st.case.site) || '')}. ${st.case && st.case.magic ? 'Old magic clings to this case.' : 'No magic in this case.'} ${esc((st.case && st.case.witnessHint) || '')}</div>
-      <div class="cp-quote">Time: <b>${esc(st.time || '')}</b> - Coins: <b>${esc(String(st.coins == null ? 0 : st.coins))}</b> - Standing: <b>${esc(String(st.standing == null ? 0 : st.standing))}</b> - Heat: <b>${esc(String(st.heat == null ? 0 : st.heat))}</b> - Clues in hand: <b>${baseCount}</b>/9${st.truthTold ? ' - <b>CONFESSION</b>' : ''}</div>
-      <div class="cp-quote">${esc(om)}</div>
-      ${gatesHtml}
-      ${witHtml}${(() => { const cw = v.casework || {}; const bits = []; if (cw.leads && cw.leads.length) bits.push('<div class="cp-quote"><b>LEADS</b> (focus a search): ' + cw.leads.map(l => esc(l.label || l.location) + ' - ' + esc((l.reasons && l.reasons[l.reasons.length - 1]) || '')).join(' | ') + '</div>'); if (cw.witnesses && cw.witnesses.length) bits.push('<div class="cp-quote"><b>WITNESSES</b>: ' + cw.witnesses.map(w => esc(w.name) + ' (' + (w.retracted ? 'frightened off' : w.secured ? 'testimony secured' : 'spoken, unprotected') + ')').join(' | ') + '</div>'); if (cw.watch) bits.push('<div class="cp-quote"><b>WATCH</b>: ' + esc(cw.watch.label || cw.watch.location) + ' (turn ' + esc(String(cw.watch.untilTurn)) + ')</div>'); if (cw.rawCount || cw.verifiedCount || cw.lostCount) bits.push('<div class="cp-quote"><b>EVIDENCE STATE</b>: raw ' + esc(String(cw.rawCount || 0)) + ' - verified ' + esc(String(cw.verifiedCount || 0)) + ' - lost ' + esc(String(cw.lostCount || 0)) + ' | exposure ' + esc(String(cw.exposure || 0)) + '</div>'); if (cw.powerUsed && cw.powerTell) bits.push('<div class="cp-quote"><b>LEVERAGE SPENT</b>: ' + esc(cw.powerTell) + '</div>'); if (cw.flightWarned) bits.push('<div class="cp-quote"><b>' + (cw.fled ? 'THE KILLER HAS FLED.' : 'WARNING: the killer is preparing to flee - close the case now.') + '</b></div>'); return bits.length ? '<div class="cp-sec"><span>CASEWORK</span></div>' + bits.join('') : ''; })()}`;
+      <div class="cp-quote">${esc((st.case && st.case.occupation) || '')} - found at ${esc((st.case && st.case.site) || '')}. ${esc((st.case && st.case.witnessHint) || '')}</div>
+      <div class="cp-quote">Time: <b>${esc(st.time || '')}</b> - Coins: <b>${esc(String(st.coins == null ? 0 : st.coins))}</b> - Standing: <b>${esc(String(st.standing == null ? 0 : st.standing))}</b> - Heat: <b>${esc(String(st.heat == null ? 0 : st.heat))}</b></div>
+      ${gates}
+      ${wit}${wp}
+      <div class="cp-sec"><span>NOTEBOOK</span><span>${esc(String((cw.notebook || []).length))}</span></div>
+      ${notes}
+      ${ins ? '<div class="cp-sec"><span>THEORY</span></div>' + ins : ''}
+      ${news ? '<div class="cp-sec"><span>THE VILLAGE</span></div>' + news : ''}
+      ${cw.watch ? `<div class="cp-quote"><b>WATCH</b>: ${esc(cw.watch.label || cw.watch.location)} (turn ${esc(String(cw.watch.untilTurn))})</div>` : ''}
+      ${cw.flightWarned ? `<div class="cp-quote"><b>${cw.fled ? 'THE CULPRIT HAS FLED.' : 'WARNING: someone is preparing to bolt.'}</b></div>` : ''}`;
   }
   const p = v.player || {};
   const hp = Math.max(0, Number(p.hp) || 0), maxHp = Math.max(1, Number(p.maxHp) || 100);
@@ -573,7 +561,7 @@ function renderJournal() {
     ${journalCase('THE VILLAGE', vilLabel, vilStep >= 2 ? 'done' : (vilStep === 1 ? 'mid' : ''), vilSteps, 3, vilUnlocked ? 'The political challenge is open. The village is watching.' : 'Locked until the murder is solved and the tavern is owned.')}
     <div class="cp-sec"><span>GOALS</span></div>
     <div>${goalsHtml || '<div class="p-empty">No goals recorded.</div>'}</div>
-    <div class="cp-sec"><span>EVIDENCE</span><span>${found.length} OF 9 FOUND</span></div>
+    <div class="cp-sec"><span>EVIDENCE</span><span>${found.length} recorded</span></div>
     <div class="ev-list">${cluesHtml}</div>
     ${epicHtml}
     ${clueDetail}
