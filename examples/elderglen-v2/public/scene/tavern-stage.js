@@ -868,25 +868,29 @@ function spawnShards(x, y, z, kind) {
   if (kind === 'glass') spawnBurst(p.x, p.y, 3, 'spark', 0.45);
   else spawnSmokePuff(p.x, p.y, 12 * sc);
 }
-function showBark(ev) {
-  if (S.lab.active) { notify(ev.name + ': ' + ev.text); return; }
+// SpeechQueue hook (M0): one place that queues/limits speech bubbles produced by the body (Lab overlay bubbles / game DOM barks).
+function speechEnqueue(ev) {
+  if (!ev || !ev.text) return;
+  const text = String(ev.text);
+  if (S.lab.active) {
+    const arr = S.bubbles;
+    // the same actor replaces its own bubble; an identical line within 1.2 s is a duplicate and is dropped
+    for (let i = arr.length - 1; i >= 0; i--) if (arr[i].actor === ev.actor && arr[i].text === text && S.t - (arr[i].bornAt || 0) < 1.2) return;
+    for (let i = arr.length - 1; i >= 0; i--) if (arr[i].actor === ev.actor) arr.splice(i, 1);
+    arr.push({ actor: ev.actor, name: ev.name, text, until: S.t + 3.0, bornAt: S.t, id: ++S.bubbleSeq, volume: ev.volume || 'public', target: ev.target || null });
+    if (arr.length > 4) arr.shift();
+    notify(ev.name + ': ' + text);
+    return;
+  }
   const q = S.barks;
-  q.push({ id: ev.actor, name: ev.name, line: ev.text });
+  if (q.length && q[q.length - 1].id === ev.actor && q[q.length - 1].line === text) return;
+  q.push({ id: ev.actor, name: ev.name, line: text, volume: ev.volume || 'public' });
   if (q.length > 5) q.shift();
 }
+function speechQueueState() { return { lab: S.bubbles.map(b => ({ actor: b.actor, text: b.text, until: +b.until.toFixed(2) })), game: S.barks.map(b => ({ id: b.id, line: b.line })) }; }
 function handleSimEvent(ev) {
   if (!ev) return;
-  if (ev.type === 'say') {
-    if (S.lab.active) {
-      const arr = S.bubbles;
-      for (let i = arr.length - 1; i >= 0; i--) if (arr[i].actor === ev.actor) arr.splice(i, 1);
-      arr.push({ actor: ev.actor, name: ev.name, text: ev.text, until: S.t + 3.0, id: ++S.bubbleSeq });
-      if (arr.length > 4) arr.shift();
-      notify(ev.name + ': ' + ev.text);
-      return;
-    }
-    showBark(ev); return;
-  }
+  if (ev.type === 'say') { speechEnqueue(ev); return; }
   if (ev.type === 'object.burst') { spawnShards(ev.x, ev.y, ev.z, ev.kind); return; }
   if (ev.type === 'actor.escape') {
     refreshActors();
@@ -923,6 +927,8 @@ function handleSimEvent(ev) {
 function syncSimToStage(dt) {
   const sim = S.sim; if (!sim) return;
   const running = simRunning();
+  // player presence for the body's sensors: the stranger stands at the hearth-side spot during game scenes in the tavern
+  if (sim.setPlayer) sim.setPlayer({ active: !!(S.game.active && S.game.tavern && !S.lab.active), x: 0.4, z: 3.0 });
   if (running) { if (sim.paused) sim.resume(); sim.update(dt); } else if (!sim.paused) sim.pause();
   const evs = sim.drainEvents();
   if (evs.length) for (const ev of evs) handleSimEvent(ev);
@@ -2224,6 +2230,27 @@ window.EGTavernStage = {
   simSteer: (id, cmd) => (S.sim ? S.sim.steer(id, cmd) : false),
   simRelease: id => (S.sim ? S.sim.release(id) : false),
   simStimulus: ev => (S.sim ? S.sim.stimulus(ev) : false),
+  // M0 body/directive API (LLM minds drive the body through these; no utility decisions run in 'llm'/'mock' mode)
+  simBrainMode: () => (S.sim ? S.sim.brainMode : null),
+  simSetBrainMode: mode => (S.sim ? S.sim.setBrainMode(mode) : false),
+  simPerform: (actorId, program, opts) => (S.sim ? S.sim.perform(actorId, program, opts) : { ok: false, code: 'no_sim' }),
+  simStop: (actorId, planId) => (S.sim ? S.sim.stop(actorId, planId) : false),
+  simObserveMind: (actorId, sinceSeq) => (S.sim ? S.sim.observeForMind(actorId, sinceSeq) : null),
+  simDigest: () => (S.sim ? S.sim.digest() : null),
+  simCheckpoint: () => (S.sim ? S.sim.getCheckpoint() : null),
+  simApplyCheckpoint: cp => (S.sim ? S.sim.applyCheckpoint(cp) : false),
+  simSetBody: (actorId, patch) => (S.sim ? S.sim.setBodyMood(actorId, patch) : false),
+  simMotionStyle: (actorId, style) => (S.sim ? S.sim.setMotionStyle(actorId, style) : false),
+  simPlayOverlay: (actorId, action, dur, kind) => (S.sim ? S.sim.playOverlay(actorId, action, dur, kind) : false),
+  simSetPlayer: p => (S.sim ? S.sim.setPlayer(p) : false),
+  simSetFlag: (actorId, flag, on) => (S.sim ? S.sim.setActorFlag(actorId, flag, on) : false),
+  simGiveItem: (actorId, item, on) => (S.sim ? S.sim.giveItem(actorId, item, on) : false),
+  // model-layer hooks: explicit rig action / timed overlay (cast.js W.model) + action catalog (ActionDescriptor list)
+  modelPlay: (actorId, action, o) => { const w = S.world; return !!(w && w.model && w.model.play(actorId, action, o)); },
+  modelOverlay: (actorId, action, dur) => { const w = S.world; return !!(w && w.model && w.model.overlay(actorId, action, dur)); },
+  modelClear: actorId => { const w = S.world; return !!(w && w.model && w.model.clear(actorId)); },
+  describeActions: () => (window.EGLiving && window.EGCast ? window.EGLiving.describeActions(window.EGCast.DEFAULT_ACTIONS) : []),
+  speechQueue: () => speechQueueState(),
   setVenue: id => setVenue(id),
   resetScene: () => resetScene(),
   startFire: () => startFire(),

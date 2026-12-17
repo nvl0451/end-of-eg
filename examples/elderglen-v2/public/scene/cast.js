@@ -2072,6 +2072,7 @@
     actionDefs.idle = actionDefs.idle || normalizeAction(DEFAULT_ACTIONS.idle, 0.42);
     // Per-actor animation state: smoothed world position/heading + action mixer (current clip, local time, blend).
     const anim = new Map();
+    let lastPoseT = 0;   // last pose time (used by W.model play/overlay deadlines)
     // Hand-local frames for splat characters (same anatomical wrist axes as the ink rigs).
     const splatFrames = {};
     for (const id of ALL_IDS) {
@@ -2142,6 +2143,7 @@
       pose(t, dt, p) {
         const P = p.pose, active = state.actors;
         if (state.cfg.extraPose) state.cfg.extraPose(p, t, dt);
+        lastPoseT = t;
         for (const id of ALL_IDS) if (!active.has(id)) {
           for (const n of ['root', 'head', 'armL', 'foreL', 'handL', 'armR', 'foreR', 'handR', 'legL', 'shinL', 'legR', 'shinR', 'mark']) { const k = id + '.' + n; if (parts[k]) P[k] = { show: 0 }; }
           anim.delete(id);
@@ -2189,7 +2191,11 @@
           }
           // 2) Action selection + snapshot crossfade. Every action starts at local time 0 and the mixer eases
           //    from the previous visible pose, so actions connect smoothly without pops (including walk start/stop).
-          const desired = walking ? (ch.gait || 'walk') : (mode || 'idle');
+          // model play/overlay hook (W.model.overlay/play): a timed action shown instead of the choreography's mode
+          const ovrNow = state.cfg.modelOverlays && state.cfg.modelOverlays[id];
+          if (ovrNow && t >= ovrNow.until) delete state.cfg.modelOverlays[id];
+          const ovr = state.cfg.modelOverlays && state.cfg.modelOverlays[id];
+          const desired = walking ? (ch.gait || 'walk') : ((ovr && ovr.action) || mode || 'idle');
           if (st.action === null) { st.action = desired; st.lt = 0; }
           else if (desired !== st.action) {
             for (const c of POSE_KEYS) st.from[c] = st.cur[c] === undefined ? REST_POSE[c] : st.cur[c];
@@ -2243,6 +2249,14 @@
     // Mesh actors carry their "!" mark as a free bone splat whose rest spot is far outside the room. The CPU frustum cull
     // reads rest positions, so stand it down (a non-empty moving list) when no other animated splat already does.
     if (freeMarks.length && W.moving && !W.moving.length) W.moving = Int32Array.of(parts[freeMarks[0]].ids[0]);
+    // M0 model hooks: explicit stage/model-level play/overlay on a rig (crossfaded like any action; auto-clears after dur).
+    if (!state.cfg.modelOverlays) state.cfg.modelOverlays = {};
+    W.model = {
+      play(id, action, o) { if (!(actionDefs[action] || action === 'idle')) return false; o = o || {}; state.cfg.modelOverlays[id] = { action, until: o.dur > 0 ? lastPoseT + o.dur : Infinity, kind: 'play' }; return true; },
+      overlay(id, action, dur) { if (!actionDefs[action]) return false; state.cfg.modelOverlays[id] = { action, until: lastPoseT + (dur > 0 ? +dur : 1.2), kind: 'overlay' }; return true; },
+      clear(id) { if (id == null) state.cfg.modelOverlays = {}; else delete state.cfg.modelOverlays[id]; return true; },
+      active(id) { const o = state.cfg.modelOverlays[id]; return o ? { action: o.action, until: +o.until, kind: o.kind } : null; }
+    };
     if (opts && opts.actors) W.direct(opts.actors);
     return puppet;
   }

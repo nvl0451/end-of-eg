@@ -1348,3 +1348,95 @@ served, rare/short prop actions, no readable dialogue, and the Lab camera/panel 
   living routine, fire ×2, club call, club round. Desktop `probe_deskperf.mjs`: 480/480 frames 60 fps, 0 long
   frames in Lab center. `living_probe.mjs life|show` screenshots show seated guests, tray-carrying waitress,
   bubbles above speakers (no clipping/overlap), Bram visible behind the bar, music/juggling beats.
+
+## 7. LLM-mind body pass — M0 (directives-only embodiment, percepts, reflexes, idle/gaze, checkpoint)
+
+Implements milestone **M0** of `docs/AGENT_ARCHITECTURE_V2.md`: the living sim is split into an LLM "mind" layer (later)
+and a 60 fps "body" layer (this pass). In `brainMode: 'llm' | 'mock'` the utility routine is disabled and the body only
+executes directives, runs survival reflexes, produces percepts and plays procedural body-language. `offline` stays the
+default and is byte-identical to the previous utility demo (event stream + snapshot with the same seed match HEAD).
+
+### Files
+- `public/scene/living.js`
+  - `createSim({ brainMode, seed, actions })` — `brainMode` default `'offline'`; `sim.brainMode`, `sim.setBrainMode(mode)`,
+    `sim.getBrainMode()`. Switching mode drops all running plans (no utility plan survives into llm/mock and vice versa).
+  - **Action catalog / ActionDescriptor** (`EGLiving.describeActions(defs)`): built from the 82 cast actions + composed scene
+    actions, **91 descriptors** total (`sit_talk/listen/laugh/drink/toast/clap/think`, `walk_tray`, `judge`). Fields:
+    `{ id, label, category, kind: 'loop'|'oneshot'|'pose'|'gait', defaultDur, props[], posture[], moves, upperBodyOnly, synonyms[] }`.
+    `sim.catalog = { list, byId }`; `observeForMind(id).availableActions` filters by posture (seated → `sit_*` + sitting-safe
+    upper-body actions, standing → 75 ids, gaits excluded from `act`).
+  - **Motor Interpreter / Validator** — `sim.perform(actorId, program, opts?)` compiles a semantic `MotorProgram` into internal
+    steps and returns `{ ok, planId }` or `{ ok:false, code, step?, op? }`. Ops: `go_to {anchor|zone|actor|point|x,z, speed, run, gait, face, dist}`,
+    `face`, `act {action, dur?, hold?, until?, face?}`, `emote {name, target?}`, `set_posture {posture: stand|sit|kneel|crouch|lean, face?, anchor?}`,
+    `say {text, target?, volume?: whisper|public|shout}` (≤ 40 words/260 chars, plays `talk`/`sit_talk` for `max(1.2, words/2.6)` s),
+    `hold {dur?, until?}`, `wait`, `follow {actor, mode: shadow|escort|hunt, dist?, run?}`, `hide {spot?}`, `leave {exit}`,
+    `attack {target, style?, dur?}`, `defend {target?, dur?}`, `flee {to?}`, `use_item / take_item / give_item {itemId|item|prop, use?, target?/to?}`, `stop`.
+    Reject codes: `unknown_op, unknown_action, unknown_gait, unknown_anchor, unknown_actor, unknown_target, unknown_posture,
+    missing_target, missing_item, empty_say, empty_program, prop_missing, anchor_busy, unreachable, no_path, bad_ttl, lower_priority,
+    reflex_active, actor_outside, actor_dead`. Compile errors push a `proprio` refusal percept (`data.refused`, `data.code`) + `motor.rejected` event.
+    Program options: `{ intent, label, priority (default 4, 0..12), ttl, interruptible, planId, sourceBeat, reflexHold }`.
+  - **Plan lifecycle**: priorities (routine/steer-soft 2–4, directives 4–6, hard steer 8, reflex evac/dodge + P10 override 10); a lower
+    priority directive is rejected (`lower_priority`), a higher one preempts (old managed plan gets `motor.result ok:false code:'preempted'`).
+    `ttl` fails a plan with `code:'ttl'`; `sim.stop(actorId, planId?)` → `motor.result code:'stopped'`. Managed plans emit
+    `{ type:'motor.result', actor, planId, intent, ok, code, label }`, write `agent.lastResult`, and push a `proprio` percept
+    ("You finished: …" / "You could not finish: … (code)"). `sim.playOverlay(actorId, action, dur, kind)`.
+    Step types added to the executor: `speech`, `hold`, `follow`, `emote/overlay`, `leave` (expands via `routeChoice` → `goto`/`jump`/`exit`), `stop`.
+  - **Perception** (all modes, cheap): `pushPercept(actor, p)` ring buffer (40/actor, monotonic `sim.perceptSeq`), `selfPercept`, `perceiveSpeech`
+    (whisper: target only; public: ≤ 4.8 m or addressed; shout: ≤ 9.5 m; `salience` 0.6 / 0.85 / 0.95 when addressed; `data { text, volume, target, addressed, action:'say' }`),
+    `perceiveToWitnesses` (object ignite sight 0.75, bursts sound, actor.escape sight 0.85). All `say` emitters go through `emitSay`.
+    Sight (`inSight`): range 9 m, smoke > 0.14 shrinks to `max(2.5, 9 − smoke·11)`, night ≤ 5.5 m, LOS via `nav.lineFree`, < 2.4 m always visible,
+    `hidden`/`dead`/`outside` excluded. `sim.observeForMind(actorId, sinceSeq)` → `{ actor, self{ id,name,role,zone,posture,action,walking,speed,gait,holding,body{energy,breath,pain,intoxication,adrenaline,fear,temperature},activePlan,lastResult,overlay,hidden,down,outside,x,z,yaw }, scene{ venue,timeOfDay,weather,smoke,fire{active,level,smoke,burntOut,burning[],burnt[]},visible[],exits,doorBlocked,anchors[] }, percepts[sinceSeq+], lastSeq, availableVerbs[18], availableActions[] }`.
+    `sim.setPlayer({x,z,active,name})` — player proxy for sight/gaze/targets (`actor:'player'`, `go_to actor:'player'`); `sim.setActorFlag(id,'hidden'|'dead'|'on')`, `sim.giveItem(id,item,on)`.
+  - **Reflexes (llm/mock)** — `reflexTick` (10 Hz) + `sim.stimulus`:
+    fire notice → self `sight` percept with `data.fire` salience 1.0 + `idle_look` startle overlay (`pause:true`, 0.55–0.9 s freezes the current step) + `actor.notice`/`reflex` events, **no template barks**;
+    self-preservation evac at `knownFire && fear > 0.42` → priority-10 `reflex:true` plan `'escape'` (existing routeChoice door/window), overridable by a P≥10 directive which opens a 2.5 s `reflexHoldUntil` window (lower priorities get `reflex_active`);
+    `stimulus shake|impact` → `tense` overlay `kind:'flinch'` `pause:true` 0.35–0.55 s + percept + `reflex` event (plan resumes after; offline keeps old startle plan);
+    `chandelier_fall` → within 2.6 m priority-10 `reflex:dodge` plan (run out + crouch) + percept; others < 9 m get a sound percept;
+    `flinch|startle {actor?, by?, dur?}`, `recoil|burn {actor, x?, z?, pain?}` (steps back 0.55 m, `pain`, `stagger` overlay, thermal percept),
+    `guard {actor, by?}`, `voice|turn`, `cough`, `say {actor, text, volume?, target?}` (percept-only in llm/mock; offline keeps listen reaction);
+    `sensoryTick` (llm/mock): smoke ≥ 0.22 → periodic `cough` overlay (`tense`) + percept (`reflex:'cough'`), skipped while escaping.
+  - **Body physics + idle/gaze layer** — `agent.body` (DEFAULT_BODY), `agent.motionStyle` (`gaitSpeed, gestureScale, postureBias, idleSet`),
+    `sim.setBodyMood(id, patch[+fear])`, `sim.setMotionStyle(id, style)`. `updateBody` runs every frame: walking drains energy (fast/running more),
+    breath/adrenaline/fearBody follow speed/fear/pain, pain/intoxication decay, temperature tends to hearth/weather; in llm/mock also:
+    gaze (active face target → recent speaker in sight → player in sight → random visible actor / random ±25° look-off, updated every 0.8–2.2 s),
+    idle micro-gestures when truly idle/holding (upper-body actions from `IDLE_SETS[idleSet]`: default/nervous/cheerful/noble/tired/barista; mood overrides fear→shiver/tense, pain→tense, low energy→yawn/stretch) as `kind:'idle'` overlays every 5–14 s.
+    `buildSpeed` scales locomotion by `gaitSpeed · (1 − 0.35·pain) · (0.82 + 0.18·energy) · (intox>0.4 ? 0.88 : 1)` (clamped 0.45–1.4) — modulation only, never a goal.
+  - **`sim.choreo`** (llm/mock): overlay with `pause` → `mode = overlay.action`, `walking:false`; non-pause overlay & not walking → `mode = overlay.action`;
+    idle-like modes not already facing a step target → yaw + clamped gaze offset (`±24° · 0.85`). Offline path unchanged.
+  - **Digest & checkpoint**: `sim.digest()` → `{ v:1, time, venue, brainMode, fire{active,level,smoke,burntOut,burning[],burnt[]}, actors[{id,name,present,active,outside,zone,activity,action,posture,intent,state,fear}], activeScene, notable[≤12], liveBeats[] }`
+    (`sim.drainNotable()`); `sim.getCheckpoint()` → `{ v:1, venue, time, fire, objects{id:{state,t}}, pending{id,in}, soot{}, actors{ id:{ active,present,outside,x,z,yaw,mode,fear,knownFire,body,hidden,dead,items,plan?{intent,label,priority,ttl,interruptible,stepIndex,elapsed,program} } } }` (≤ ~8 KB);
+    `sim.applyCheckpoint(cp)` resets the scene, restores objects (burning/charred + spreads/burstIdx), pending ignitions, soot, fire flags, nav, actors, re-compiles managed plans at `startAt` with remaining `ttl`, gives present actors a fresh `noticeAt` if the room is still burning; rejects non-v1. Invalid checkpoints ignored.
+  - `sim.activeActors()`/`observe()`/`snapshot()` extended with `brainMode, action, overlay, body, hidden, dead, plan.priority/planId`; `activityOf` uses the directive label.
+- `public/scene/cast.js`
+  - `W.model = { play(id, action, {dur, blend}), overlay(id, action, dur), clear(id?), active(id) }` — timed stage-level rig action overlay
+    (`state.cfg.modelOverlays`, consumed by the pose loop: `desired = walking ? gait : (modelOverlay || mode || 'idle')`, auto-clears after `dur`, crossfades like any action).
+- `public/scene/tavern-stage.js`
+  - `ensureSim` unchanged (living builds the catalog from `DEFAULT_ACTIONS`). `syncSimToStage` feeds `sim.setPlayer({ active: game tavern && !lab, x:0.4, z:3.0 })` every frame.
+  - **SpeechQueue hook**: `speechEnqueue(ev)` replaces the inline `say` branch / `showBark`: Lab bubbles dedupe identical lines from the same actor within 1.2 s, one bubble per actor, max 4 (Lab) / 5 (game barks); `speechQueueState()`.
+  - API additions on `window.EGTavernStage`: `simBrainMode, simSetBrainMode, simPerform, simStop, simObserveMind, simDigest, simCheckpoint, simApplyCheckpoint, simSetBody, simMotionStyle, simPlayOverlay, simSetPlayer, simSetFlag, simGiveItem, modelPlay, modelOverlay, modelClear, describeActions, speechQueue`.
+    Lab UI is unchanged in M0; drive the body from the console: `EGTavernStage.simSetBrainMode('llm')`, `EGTavernStage.simPerform('mira', { intent, priority, ttl, steps:[…] })`.
+
+### Tests & verification (M0)
+- `tools/test-living.cjs` — **8/8** offline scenarios unchanged (plus event stream + snapshot equality vs HEAD `7b74cb6` checked with the same seeds, both quiet and fire).
+- `tools/test-mind.cjs` — **17/17** new body tests: catalog/posture availability, llm/mock no-utility (30 s idle, no plans/moves/say; mode switches),
+  full `perform` program (go_to anchor + say + act + go_to zone + hold → `motor.result`), validator reject codes + refusal percepts + `giveItem`,
+  priority/preempt/force/stop, ttl, anchor reservations & zone pick, follow (player moves → re-path; `go_to actor`), speech ranges (public/whisper/shout) & incremental percepts,
+  fairness (hidden, smoke-shrunk sight, no digest/secret fields), flinch pause+resume, chandelier dodge (P6 rejected `reflex_active`, P10 override window), fire reflex in llm mode
+  (notice percept, no template barks, evacuation, all escape), verbs (emote overlay/hide/attack/defend/flee/leave), body speed modulation + energy/adrenaline + idle fidgets + gaze yaw,
+  digest + checkpoint/resume (burning scene, pending ignitions, running plan, burn-out parity after resume).
+- Browser probe `mind_probe.mjs` (temp harness, Chrome headless `--mute-audio`, Lab ambient): `llm` idle 6 s → only idle fidgets (`listen`, `think`) at start spots, 60 fps;
+  `simPerform` Mira (`walk_tray` → greet Igan bubble → serve → `emote:nod` → `go_to zone:bar_front` → `work`) completes with `motor.result ok`, modes `walk:walk_tray, talk, serve, emote:nod, work`;
+  in-page percept→`simPerform` loop: Mira shouts "Bram! …" → Bram's percept `sound: Mira shouts…` → replies "Coming right up, Mira." → pours; `modelPlay('elyra','juggle',1.6)` renders and auto-clears, `simPlayOverlay('igan','laugh')`;
+  shake → all four `flinch:tense` for a beat; fire in llm mode → no bubbles/barks, all four `escape`, then reset + `offline` resumes routine; **errors none**, fps 60, splats 144,989.
+- Existing harnesses re-run after the change: `node --test test/*.test.js` 46/46; `mobile_interact.mjs` 23/23 (no console errors);
+  `living_ui.mjs` (Lab buttons/venues/reset, game FIRE + barks) no console errors; desktop `probe_deskperf.mjs` 480/480 frames 60 fps, 0 long frames, 1280×720 native, 144,989 splats;
+  phone `living_mobile.mjs` 33,636 splats / 640×360 low / 60 fps / 0 long frames in center, living routine, fire ×2, club call, club round; errors none.
+
+### Behaviour notes / gotchas
+- In `llm/mock` nobody starts plans, says lines, or chooses rooms on their own — only `perform` directives, reflexes (`reflex:dodge`, `escape`, `trapped`), and overlays.
+  Fire notice sets `fear = 0.46 > 0.42`, so the evacuation reflex triggers on the next 10 Hz tick while the startle overlay still pauses motion for 0.55–0.9 s
+  (same visible result as the offline startle beat); a P≥10 directive within `reflexHoldUntil` can override evacuation, after which the reflex may fire again when the hold expires.
+- `say` directives are emitted as `{ type:'say', kind:'speech', volume, target, channel:'live' }` and also feed `perceiveSpeech`; `sim.stimulus({type:'say'})` only feeds percepts (the stage/cue owns its own bubble) so turn cues never double-bubble.
+- The player proxy is only visible to `observeForMind`/gaze when `setPlayer({active:true})`; the stage activates it during game tavern scenes.
+- Checkpoint never stores splat/palette/bone data; the stage restores soot/palette/burn from `state.scene`/`checkpoint` (wiring into `/api/turn` + resume is M3/M4).
+- Next (M1): `public/scene/mock-mind.js`, `public/scene/mind.js` scheduler (wakeups P0–P5, deadlines, coalescing, stale drop, budgets), Lab `Mind mode` switch + Mind Inspector.

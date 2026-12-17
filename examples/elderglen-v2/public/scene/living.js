@@ -1,9 +1,12 @@
-// Elderglen v2 — living character simulation (pre-LLM autonomous agents).
+// Elderglen v2 — living character simulation (body / embodiment runtime + offline utility demo).
 // A small deterministic world kernel for the Gilded Ram: entities with state (characters, furniture, cloth,
-// fire), perception + emotions (fear/panic), needs + utility-driven routine plans, A* navigation over a small
+// fire), perception + emotions (fear/panic), body physics + percepts, A* navigation over a small
 // grid with dynamic hazards, burnable scene objects with a spread graph, and venue profiles (tavern / fight club).
+// V2 (M0): brainMode 'offline' = utility-driven routine demo (pre-LLM); 'llm'/'mock' = the body only executes
+// MotorProgram directives (perform/stop), keeps reflexes (<250 ms) + procedural idle/gaze, and produces percepts:
+// it never picks semantic goals, never invents speech. The scheduler/LLM mind (M1+) decides what to do.
 // Pure logic: no DOM, no renderer, no WebGL. Runs in the browser (window.EGLiving) and in Node (require).
-// The stage feeds actions/durations and renders what the sim produces (choreo poses, fire visuals, painted face burns).
+// The stage feeds actions/durations and renders what the sim produces (choreo poses, overlay actions, fire visuals, painted face burns).
 (function (root) {
   'use strict';
   const DEG = Math.PI / 180;
@@ -404,19 +407,82 @@
         }
       }
     }
-    return { cols, rows, cell, x0, z0, cx, cz, cellOf, isFree, findPath, setColliders, blockedAt,
+    return { cols, rows, cell, x0, z0, cx, cz, cellOf, isFree, findPath, setColliders, blockedAt, lineFree,
       clearFire: () => fire.fill(0), blockCircle, blockRect,
       nearestFreeXZ(x, z) { const k = nearestFree(cellOf(x, z)); return k < 0 ? null : { x: cx(k % cols), z: cz((k - (k % cols)) / cols) }; } };
   }
 
+  // ---------------------------------------------------------------- action catalog / descriptors
+  // ActionDescriptor: the closed vocabulary the body exposes to directives and to LLM minds.
+  // Built from the 82 cast actions (group/label/loop/dur/props/gait) + composed scene actions (sit_*/walk_tray).
+  const LOOP_DEFAULT_DUR = { idle: 2.0, idle_look: 2.2, talk: 2.0, listen: 1.8, think: 2.4, sit: 3.0, sit_talk: 2.6, sit_listen: 2.4, sit_think: 2.4, sit_laugh: 2.0, sit_clap: 2.0, sit_drink: 3.0, sit_toast: 2.2,
+    arms_crossed: 2.6, hands_hips: 2.4, guard: 1.8, duel_stance: 2.0, point: 1.8, offer: 1.8, flirt: 2.2, help: 2.0, threaten: 2.0, accuse: 2.0, confess: 2.0, plead: 2.0, cheer: 1.8, clap: 1.8, laugh: 1.8, cry: 2.2, taunt: 1.8, flex: 2.0, toast: 2.0, drink: 2.0, serve: 2.2, work: 2.6, stir: 2.6, pour: 2.4, wipe_table: 2.6, sweep: 2.6, hammer: 2.4, juggle: 2.6, play_lute: 3.0, dance: 2.6, dance_slow: 2.8, patrol: 2.0, judge: 2.0, shiver: 1.8, tense: 2.0, angry: 2.0, mark: 2.0 };
+  const UPPER_BODY_ACTIONS = new Set(['talk', 'listen', 'nod', 'shake_head', 'shrug', 'wave', 'beckon', 'point', 'salute', 'bow', 'curtsey', 'offer', 'flirt', 'help', 'threaten', 'accuse', 'confess', 'plead', 'cheer', 'clap', 'laugh', 'cry', 'taunt', 'flex', 'toast', 'drink', 'shiver', 'tense', 'angry', 'sneeze', 'stretch', 'yawn', 'think', 'arms_crossed', 'hands_hips', 'idle_look', 'idle', 'mark', 'channel', 'cast_spell']);
+  const POSTURE_ACTIONS = new Set(['sit', 'kneel', 'crouch', 'hover']);
+  const SEATED_ACTION_IDS = ['sit_talk', 'sit_listen', 'sit_laugh', 'sit_drink', 'sit_toast', 'sit_clap', 'sit_think'];
+  const SCENE_DESCRIPTORS = {
+    sit_talk: { label: 'talk (seated)', category: 'social', kind: 'loop', defaultDur: 2.6, props: [], posture: ['sit'], upperBodyOnly: true, synonyms: ['talk while seated'] },
+    sit_listen: { label: 'listen (seated)', category: 'social', kind: 'loop', defaultDur: 2.4, props: [], posture: ['sit'], upperBodyOnly: true, synonyms: [] },
+    sit_laugh: { label: 'laugh (seated)', category: 'social', kind: 'loop', defaultDur: 2.0, props: [], posture: ['sit'], upperBodyOnly: true, synonyms: [] },
+    sit_drink: { label: 'drink (seated)', category: 'social', kind: 'loop', defaultDur: 3.0, props: ['mug'], posture: ['sit'], upperBodyOnly: true, synonyms: ['sip'] },
+    sit_toast: { label: 'toast (seated)', category: 'social', kind: 'loop', defaultDur: 2.2, props: ['goblet'], posture: ['sit'], upperBodyOnly: true, synonyms: ['raise a cup'] },
+    sit_clap: { label: 'clap (seated)', category: 'social', kind: 'loop', defaultDur: 2.0, props: [], posture: ['sit'], upperBodyOnly: true, synonyms: ['applaud'] },
+    sit_think: { label: 'think (seated)', category: 'ambient', kind: 'loop', defaultDur: 2.4, props: [], posture: ['sit'], upperBodyOnly: true, synonyms: ['ponder'] },
+    walk_tray: { label: 'walk with tray', category: 'locomotion', kind: 'gait', defaultDur: 0, props: ['tray'], posture: ['stand'], moves: true, synonyms: ['carry tray'] },
+    judge: { label: 'judge (referee)', category: 'social', kind: 'loop', defaultDur: 2.0, props: [], posture: ['stand'], upperBodyOnly: true, synonyms: ['referee'] }
+  };
+  const ACTION_SYNONYMS = {
+    say: [], nod: ['agree', 'yes'], shake_head: ['disagree', 'no'], talk: ['speak', 'chat'], listen: ['hear out'], shrug: ['dunno'],
+    wave: ['hello', 'greet'], point: ['gesture at'], bow: ['curtsy'], sit: ['take a seat', 'seat'], serve: ['bring', 'deliver'], pour: ['fill'],
+    wipe_table: ['clean table'], sweep: ['clean floor'], stir: ['cook'], drink: ['sip'], toast: ['raise a glass'], play_lute: ['play music'],
+    cheer: ['celebrate'], clap: ['applaud'], laugh: ['chuckle'], cry: ['sob'], threaten: ['menace'], accuse: ['blame'], confess: ['admit'],
+    offer: ['hand over'], help: ['assist'], guard: ['guard stance'], punch: ['hit', 'strike'], kick: ['kick'], dodge: ['evade'], block: ['block'], dead: ['die', 'lie dead'], faint: ['collapse']
+  };
+
+  function actionDescriptor(id, d) {
+    if (SCENE_DESCRIPTORS[id]) return Object.assign({ id }, SCENE_DESCRIPTORS[id], { synonyms: (SCENE_DESCRIPTORS[id].synonyms || []).slice() });
+    if (!d || typeof d !== 'object') return null;
+    const group = String(d.group || '').toLowerCase();
+    const loop = d.loop !== false;
+    let category;
+    if (d.gait) category = 'locomotion';
+    else if (group === 'combat') category = 'combat';
+    else if (group === 'work' || group === 'fun') category = group === 'fun' ? 'expression' : 'work';
+    else if (group === 'social') category = 'social';
+    else if (group === 'states') category = 'expression';
+    else if (group === 'movement') category = (id === 'jump' || id === 'jump_spin' || id === 'spin' || id === 'twirl') ? 'locomotion' : 'combat';
+    else if (group === 'ambient') category = POSTURE_ACTIONS.has(id) ? 'posture' : 'ambient';
+    else category = 'ambient';
+    const kind = d.gait ? 'gait' : (!loop ? 'oneshot' : (POSTURE_ACTIONS.has(id) ? 'pose' : 'loop'));
+    const upper = UPPER_BODY_ACTIONS.has(id) && !d.gait;
+    let posture;
+    if (id === 'sit') posture = ['sit'];
+    else if (POSTURE_ACTIONS.has(id)) posture = ['stand'];
+    else if (upper) posture = ['stand', 'sit'];
+    else if (category === 'ambient' && !d.gait) posture = ['stand'];
+    else posture = ['stand'];
+    const defaultDur = d.dur > 0 ? d.dur : (d.gait ? 0 : loop ? (LOOP_DEFAULT_DUR[id] || 2.4) : 1.2);
+    return { id, label: d.label || id, category, kind, defaultDur, props: d.props ? d.props.slice() : [], posture, moves: !!d.gait, upperBodyOnly: upper, synonyms: (ACTION_SYNONYMS[id] || []).slice() };
+  }
+  // Build the ordered descriptor list from an actions map (the 82 cast actions) + scene actions.
+  function describeActions(defs) {
+    const out = [], seen = {};
+    if (defs) for (const id of Object.keys(defs)) { const d = actionDescriptor(id, defs[id]); if (d) { out.push(d); seen[id] = true; } }
+    for (const id of Object.keys(SCENE_DESCRIPTORS)) if (!seen[id]) out.push(actionDescriptor(id, null));
+    return out;
+  }
+
   // ---------------------------------------------------------------- helpers: action durations / plan steps
   const FALLBACK_ACT = { idle: { loop: true }, walk: { loop: true }, sit: { loop: true }, kneel: { loop: true }, crouch: { loop: true },
-    guard: { loop: true }, arms_crossed: { loop: true }, idle_look: { loop: true }, judge: { loop: true } };
+    guard: { loop: true }, arms_crossed: { loop: true }, idle_look: { loop: true }, judge: { loop: true },
+    sit_talk: { loop: true }, sit_listen: { loop: true }, sit_laugh: { loop: true }, sit_drink: { loop: true }, sit_toast: { loop: true }, sit_clap: { loop: true }, sit_think: { loop: true },
+    walk_tray: { loop: true, gait: true } };
   function makeActions(defs) {
-    const out = Object.assign({}, FALLBACK_ACT);
+    const out = {};
+    for (const k of Object.keys(FALLBACK_ACT)) out[k] = Object.assign({ loop: true, dur: 0, gait: !!FALLBACK_ACT[k].gait }, FALLBACK_ACT[k]);
     if (defs) for (const k of Object.keys(defs)) {
       const d = defs[k];
-      if (d && typeof d === 'object') out[k] = { loop: d.loop !== false, dur: +d.dur > 0 ? +d.dur : 0 };
+      if (d && typeof d === 'object') out[k] = { loop: d.loop !== false, dur: +d.dur > 0 ? +d.dur : 0, gait: !!d.gait, group: d.group || '', label: d.label || k, props: d.props ? d.props.slice() : null };
     }
     return out;
   }
@@ -425,6 +491,35 @@
   const face = (o) => Object.assign({ type: 'face', dur: 0.1 }, o || {});
   const waitS = (dur, mode) => ({ type: 'wait', dur, mode: mode || 'idle' });
   const exitS = via => ({ type: 'exit', via });
+
+  // Zone -> candidate anchors (for go_to {zone}; nearest free anchor is chosen and reserved).
+  const ZONE_ANCHORS = {
+    bar: ['bar_front_1', 'bar_front_2', 'bar_front_3', 'bar_back_1', 'bar_back_2', 'bar_back_3', 'bar_back_4'],
+    bar_front: ['bar_front_1', 'bar_front_2', 'bar_front_3'],
+    bar_back: ['bar_back_1', 'bar_back_2', 'bar_back_3', 'bar_back_4'],
+    hearth: ['hearth_1', 'hearth_2', 'hearth_3'],
+    tableA: ['tableA_side', 'tableA_front', 'tableA_back', 'tableA_serve', 'seatA'],
+    tableB: ['tableB_side', 'tableB_front', 'tableB_serve', 'seatB'],
+    center: ['center_open', 'center_stage'],
+    stage: ['center_stage'],
+    door: ['door_inside'],
+    window: ['window_look', 'window_inside'],
+    pit: ['pitA', 'pitB', 'ref_spot'],
+    ring: ['ring_1', 'ring_2', 'ring_3', 'ring_4', 'ring_5', 'ring_6']
+  };
+  const BODY_KEYS = ['energy', 'breath', 'pain', 'intoxication', 'adrenaline', 'fearBody', 'temperature'];
+  const DEFAULT_BODY = { energy: 0.85, breath: 0.4, pain: 0, intoxication: 0, adrenaline: 0, fearBody: 0, temperature: 0.5 };
+  const DEFAULT_STYLE = { gaitSpeed: 1, gestureScale: 1, postureBias: 0, idleSet: 'default' };
+  const IDLE_SETS = {
+    default: ['idle_look', 'think', 'arms_crossed', 'hands_hips', 'shrug', 'listen'],
+    nervous: ['idle_look', 'shiver', 'tense', 'arms_crossed', 'think'],
+    cheerful: ['idle_look', 'laugh', 'think', 'hands_hips', 'stretch'],
+    noble: ['idle_look', 'arms_crossed', 'think', 'hands_hips'],
+    tired: ['yawn', 'stretch', 'think', 'idle_look'],
+    barista: ['idle_look', 'hands_hips', 'think', 'arms_crossed']
+  };
+  const IDLE_ISH_MODES = new Set(['idle', 'idle_look', 'sit', 'sit_think', 'think', 'arms_crossed', 'hands_hips', 'listen', 'sit_listen', 'hover', 'kneel', 'crouch']);
+  const AVAILABLE_VERBS = ['say', 'go_to', 'face', 'follow', 'act', 'emote', 'set_posture', 'hold', 'wait', 'use_item', 'take_item', 'give_item', 'attack', 'defend', 'flee', 'hide', 'leave', 'stop'];
 
   // ---------------------------------------------------------------- createSim
   function createSim(options) {
@@ -446,8 +541,14 @@
       soot: { back: 0, left: 0, right: 0, ceil: 0, floor: 0 },
       venueId: 'tavern', events: [], reserved: new Map(), parts: {}, pending: [],
       scheduledSays: [], event: { kind: null, by: null, until: 0, id: 0 }, musicAt: 0, tendAt: 0, juggleAt: 0,
-      match: { phase: 'idle', t: 0, nextAt: 1e9, hp: {}, winner: null, hits: [], round: 1, cheerAt: 0, barkAt: 0 }
+      match: { phase: 'idle', t: 0, nextAt: 1e9, hp: {}, winner: null, hits: [], round: 1, cheerAt: 0, barkAt: 0 },
+      // V2 (M0): mind/body split. brainMode 'offline' = utility demo (pre-LLM), 'llm'/'mock' = directives only.
+      brainMode: (opts.brainMode === 'llm' || opts.brainMode === 'mock') ? opts.brainMode : 'offline',
+      perceptSeq: 0, planSeq: 0, notable: [], lastDigest: null, reflexSeq: 0,
+      player: { name: 'The stranger', x: 0.4, z: 3.0, active: false }
     };
+    const catalog = (function () { const list = describeActions(actions), byId = {}; for (const d of list) byId[d.id] = d; return { list, byId }; })();
+    sim.catalog = catalog;
 
     // --- objects
     function resetObjects() {
@@ -502,7 +603,12 @@
         order: { state: 'dry', drinkAt: 0, coolAt: 0, fed: 0 },
         seatKey: null, reactedEvent: 0, fidgetAt: 0,
         stepT: 0, lunge: null,
-        hp: 100, guardUntil: 0, lastSay: -99, voice: 0
+        hp: 100, guardUntil: 0, lastSay: -99, voice: 0,
+        // V2 body state (LLM/directive mode): continuous body values modulate motion, never choose goals.
+        body: Object.assign({}, DEFAULT_BODY), motionStyle: Object.assign({}, DEFAULT_STYLE),
+        overlay: null, gaze: { actor: null, off: 0, nextAt: 0 }, idleNext: 0,
+        hidden: false, dead: false, items: [], percepts: [], lastResult: null,
+        reflexHoldUntil: 0, overrideUntil: 0, label: ''
       };
     }
     for (const id of Object.keys(actorDefs)) sim.actors.set(id, makeActor(id));
@@ -548,26 +654,47 @@
       a.needs = { energy: 0.86, warmth: 0.82, thirst: 0.8, social: 0.72, fun: 0.68 };
       a.workDrive = 0.25 + a.voice * 0.35; a.hp = 100; a.guardUntil = 0;
       a.mode = 'idle'; a.walking = false; a.speed = 0;
+      resetBodyState(a);
       if (!keepActive) a.active = !!a.active;
       placeActor(a, startSpot(a));
     }
+    function resetBodyState(a) {
+      a.body = Object.assign({}, DEFAULT_BODY);
+      a.motionStyle = a.motionStyle ? Object.assign({ gaitSpeed: 1, gestureScale: 1, postureBias: 0, idleSet: 'default' }, a.motionStyle) : Object.assign({}, DEFAULT_STYLE);
+      a.overlay = null; a.gaze = { actor: null, off: 0, nextAt: 0 }; a.idleNext = 0;
+      a.hidden = false; a.dead = false; a.items = []; a.percepts = []; a.lastResult = null;
+      a.reflexHoldUntil = 0; a.overrideUntil = 0; a.label = ''; a.holding = [];
+    }
 
     // --- events / barks
-    function emit(ev) { ev.t = Math.round(sim.time * 100) / 100; sim.events.push(ev); }
+    const NOTABLE_TYPES = { 'object.ignite': 1, 'object.burst': 1, 'actor.escape': 1, 'fire.burntout': 1, 'fire.started': 1, 'actor.notice': 1, 'match.phase': 1, 'hit': 1, 'all.escaped': 1, 'motor.rejected': 1, 'reflex': 1, 'venue.changed': 1 };
+    function emit(ev) {
+      ev.t = Math.round(sim.time * 100) / 100;
+      sim.events.push(ev);
+      if (NOTABLE_TYPES[ev.type] || (ev.type === 'motor.result' && ev.ok === false)) {
+        sim.notable.push({ type: ev.type, t: ev.t, actor: ev.actor || null, id: ev.id || null, code: ev.code || ev.reason || null, summary: ev.summary || null });
+        if (sim.notable.length > 60) sim.notable.splice(0, sim.notable.length - 60);
+      }
+    }
+    function emitSay(a, text, kind, extra) {
+      const ev = Object.assign({ type: 'say', actor: a.id, name: a.name, text: String(text), kind: kind || 'bark' }, extra || {});
+      emit(ev);
+      a.lastSay = sim.time;
+      perceiveSpeech(a, ev);
+      return ev;
+    }
     function say(a, key, force) {
       if (!a || a.outside) return;
-      const bank = barks[key] || (typeof key === 'string' && !barks[key] ? null : null);
-      if (force && typeof key === 'string' && !bank) { emit({ type: 'say', actor: a.id, name: a.name, text: key, kind: 'bark' }); a.lastSay = sim.time; return; }
+      const bank = barks[key] || null;
+      if (force && typeof key === 'string' && !bank) { emitSay(a, key, 'bark'); return; }
       if (!bank || !bank.length) return;
       if (!force && sim.time - a.lastSay < 5) return;
       const text = bank[Math.floor(rng() * bank.length) % bank.length];
-      emit({ type: 'say', actor: a.id, name: a.name, text, kind: key });
-      a.lastSay = sim.time;
+      emitSay(a, text, key);
     }
     function sayText(a, text) {
       if (!a || a.outside || !text) return;
-      emit({ type: 'say', actor: a.id, name: a.name, text: String(text), kind: 'bark' });
-      a.lastSay = sim.time;
+      emitSay(a, String(text), 'bark');
     }
     function fillName(text, name) { return String(text).replace(/\{name\}/g, name || ''); }
     function pickLine(key, name, rngFn) {
@@ -579,8 +706,7 @@
       const bank = barks[key]; if (!bank || !bank.length) return;
       if (!force && sim.time - a.lastSay < 3.5) return;
       const text = fillName(bank[Math.floor(rng() * bank.length) % bank.length], a.name);
-      emit({ type: 'say', actor: a.id, name: a.name, text, kind: key });
-      a.lastSay = sim.time;
+      emitSay(a, text, key);
     }
     function scheduleSay(actorOrId, text, delay) {
       if (!text) return;
@@ -603,39 +729,238 @@
       for (const [k, who] of sim.reserved) if (who === agent.id) sim.reserved.delete(k);
     }
 
+    // --- perception / body-language helpers (V2: sensors + percepts; body never decides goals)
+    const PROP_NAMES = new Set(['goblet', 'mug', 'rag', 'ragL', 'tray', 'mugL', 'ladle', 'bottle', 'broom', 'hammer', 'juggling', 'lute', 'crate', 'sack', 'sword']);
+    function zoneOf(x, z) {
+      if (x > 2.45 && z < 1.35) return 'bar';
+      if (x > 2.45) return 'bar';
+      if (x < -3.2 && z < -1.2) return 'door';
+      if (dist(x, z, -0.2, -2.4) < 1.9) return 'hearth';
+      if (dist(x, z, -2.62, 0.55) < 2.05) return 'tableA';
+      if (dist(x, z, 1.55, 1.5) < 1.65) return 'tableB';
+      return 'center';
+    }
+    function postureOf(a) {
+      if (a.walking) return 'stand';
+      const m = a.mode || 'idle';
+      if (m === 'sit' || /^sit_/.test(m)) return 'sit';
+      if (m === 'crouch') return 'crouch';
+      if (m === 'kneel') return 'kneel';
+      if (m === 'dead' || m === 'faint') return 'down';
+      return 'stand';
+    }
+    function displayedAction(a) {
+      if (a.overlay) return a.overlay.action;
+      return a.mode || 'idle';
+    }
+    function isSeatedNow(a) {
+      if (a.walking) return false;
+      if (a.mode === 'sit' || /^sit_/.test(a.mode || '')) return true;
+      const st = a.plan && a.plan.step;
+      return !!(st && (st.mode === 'sit' || /^sit_/.test(st.mode || '') || st.posture === 'sit'));
+    }
+    function isIdleish(a) {
+      if (a.walking || !IDLE_ISH_MODES.has(a.mode || 'idle')) return false;
+      if (a.plan && a.plan.step && a.plan.step.type !== 'wait' && a.plan.step.type !== 'hold' && a.plan.step.type !== 'emote') return false;
+      if (a.plan && a.plan.step && a.plan.step.type === 'act' && a.plan.step.hold) return true;
+      return !a.plan || a.plan.step.type === 'wait' || a.plan.step.type === 'hold' || a.plan.step.type === 'emote';
+    }
+    function propsOf(a) {
+      const out = [];
+      const d = catalog.byId[displayedAction(a)];
+      if (d && d.props) for (const p of d.props) if (out.indexOf(p) < 0) out.push(p);
+      if (a.items) for (const it of a.items) if (PROP_NAMES.has(it) && out.indexOf(it) < 0) out.push(it);
+      return out;
+    }
+    function activityOf(a) {
+      if (a.outside) return 'escaped';
+      if (a.dead) return 'down';
+      return a.label || a.activity || (a.plan && (a.plan.label || a.plan.intent)) || displayedAction(a);
+    }
+    function facingMe(b, a) {
+      const y = yawTo(b.x, b.z, a.x, a.z) * DEG;
+      const by = b.yaw * DEG;
+      return Math.cos(y - by) > 0.35;
+    }
+    function sightRange() {
+      const smoke = sim.fire ? (sim.fire.smoke || 0) : 0;
+      let r = 9;
+      if (smoke > 0.14) r = Math.max(2.5, 9 - smoke * 11);
+      if (sim.env.timeOfDay === 'night') r = Math.min(r, 5.5);
+      return r;
+    }
+    function inSight(a, tx, tz, target) {
+      if (target && (target.hidden || target.dead || target.outside)) return false;
+      const d = dist(a.x, a.z, tx, tz);
+      if (d > sightRange()) return false;
+      if (d < 2.4) return true;   // at conversation distance people are visible even next to furniture
+      return nav.lineFree(a.x, a.z, tx, tz);
+    }
+    function pushPercept(a, p) {
+      if (!a) return null;
+      const seq = ++sim.perceptSeq;
+      const per = Object.assign({ id: 'p_' + seq, seq, t: Math.round(sim.time * 100) / 100, kind: 'proprio', source: { type: 'self', id: a.id, name: a.name }, certainty: 1, salience: 0.5, summary: '' }, p);
+      if (per.data && typeof per.data === 'object') per.data = JSON.parse(JSON.stringify(per.data));
+      a.percepts.push(per);
+      if (a.percepts.length > 40) a.percepts.splice(0, a.percepts.length - 40);
+      return per;
+    }
+    function selfPercept(a, summary, data, salience, kind) {
+      return pushPercept(a, { kind: kind || 'proprio', summary, data: data || null, salience: salience == null ? 0.6 : salience });
+    }
+    function perceiveSpeech(speaker, ev) {
+      const sid = ev.actor, text = ev.text || '', vol = ev.volume || 'public', target = ev.target || null;
+      if (!text) return;
+      for (const b of actorArr) {
+        if (!b.active || b.outside || b.dead || b.id === sid) continue;
+        const d = dist(b.x, b.z, speaker.x, speaker.z);
+        let heard = false, cert = 1;
+        if (vol === 'whisper') { heard = (target === b.id) || (target === 'player' && false) || (!target && d < 0.9); cert = target === b.id ? 1 : 0.5; }
+        else if (vol === 'shout') { heard = d <= 9.5; cert = clamp(1.05 - d / 16, 0.55, 1); }
+        else { heard = target === b.id || d <= 4.8; cert = target === b.id ? 1 : clamp(1.05 - d / 9, 0.5, 1); }
+        if (!heard) continue;
+        pushPercept(b, { kind: 'sound', source: { type: 'actor', id: speaker.id, name: speaker.name }, zone: zoneOf(speaker.x, speaker.z), dist: +d.toFixed(2), certainty: +cert.toFixed(2),
+          summary: speaker.name + (vol === 'shout' ? ' shouts: "' : ' says: "') + text + '"',
+          data: { text, volume: vol, target: target || null, addressed: target === b.id, action: 'say' },
+          salience: target === b.id ? 0.95 : vol === 'shout' ? 0.85 : 0.6 });
+      }
+    }
+    function perceiveToWitnesses(source, opt) {
+      // opt: {x,z, range, kind, summary, data, salience, exclude}
+      if (!opt) return;
+      const range = opt.range || 8;
+      for (const b of actorArr) {
+        if (!b.active || b.outside || b.dead) continue;
+        if (opt.exclude && opt.exclude === b.id) continue;
+        const d = dist(b.x, b.z, source.x, source.z);
+        if (d > range) continue;
+        if (d > 1.6 && !nav.lineFree(b.x, b.z, source.x, source.z)) continue;
+        pushPercept(b, Object.assign({ kind: opt.kind || 'sight', source: opt.src || { type: 'environment', id: 'scene', name: 'scene' }, zone: zoneOf(source.x, source.z), dist: +d.toFixed(2), certainty: +clamp(1.05 - d / (range * 1.6), 0.5, 1).toFixed(2), salience: opt.salience == null ? 0.6 : opt.salience }, opt.percept || {}));
+      }
+    }
+    function targetOf(ref) {
+      if (ref == null) return null;
+      if (typeof ref === 'object') return ref;
+      if (ref === 'player') return sim.player && sim.player.active ? { id: 'player', name: sim.player.name || 'The stranger', x: sim.player.x, z: sim.player.z, active: true } : null;
+      const a = sim.actors.get(String(ref));
+      return a && a.active && !a.outside && !a.hidden ? { id: a.id, name: a.name, x: a.x, z: a.z, actor: a } : null;
+    }
+    function hasItem(a, itemId) {
+      if (!itemId) return false;
+      if (a.items && a.items.indexOf(itemId) >= 0) return true;
+      if (PROP_NAMES.has(itemId) && propsOf(a).indexOf(itemId) >= 0) return true;
+      return false;
+    }
+
     // --- plan executor
     function actionDur(mode) {
       const d = actions[mode];
       return d && !d.loop && d.dur > 0 ? d.dur : 2.4;
     }
+    function stepActionDur(mode) {
+      if (sim.brainMode === 'offline') return actionDur(mode);
+      const d = actions[mode];
+      if (d && !d.loop && d.dur > 0) return d.dur;
+      const desc = catalog.byId[mode];
+      if (desc && desc.defaultDur > 0) return desc.defaultDur;
+      return 2.4;
+    }
+    function speechDuration(text) {
+      const words = String(text || '').trim().split(/\s+/).filter(Boolean).length;
+      return clamp(words / 2.6, 1.2, 6.0);
+    }
     function walkSpeedOf(a) { return 0.78; }
     function runSpeedOf(a) { return Math.max(1.8, +a.traits.speed || 2.1); }
+    // Body-language modulation of locomotion speed (motionStyle + body state; never a goal decision).
+    function buildSpeed(agent, step) {
+      let sp = step.run ? runSpeedOf(agent) : (step.speed != null ? +step.speed : walkSpeedOf(agent));
+      if (sim.brainMode !== 'offline') {
+        const st = agent.motionStyle || DEFAULT_STYLE, bd = agent.body || DEFAULT_BODY;
+        const k = clamp((st.gaitSpeed || 1) * (1 - 0.35 * (bd.pain || 0)) * (0.82 + 0.18 * (bd.energy == null ? 0.85 : bd.energy)) * ((bd.intoxication || 0) > 0.4 ? 0.88 : 1), 0.45, 1.4);
+        sp *= k;
+      }
+      return sp;
+    }
+    function setOverlay(agent, action, dur, kind, pause) {
+      if (!actions[action] && !catalog.byId[action]) return false;
+      agent.overlay = { action, t: 0, dur: Math.max(0.05, +dur || 1.0), kind: kind || 'emote', pause: !!pause, id: ++sim.reflexSeq };
+      return true;
+    }
+    function emitPlanResult(agent, plan, ok, code) {
+      const res = { ok: !!ok, planId: plan.planId || null, intent: plan.intent || null, code: ok ? null : (code || 'failed'), label: plan.label || plan.intent || null };
+      agent.lastResult = Object.assign({ what: res.label, at: Math.round(sim.time * 100) / 100 }, res);
+      if (plan.managed) {
+        emit({ type: 'motor.result', actor: agent.id, planId: res.planId, intent: res.intent, ok: res.ok, code: res.code, label: res.label, managed: true });
+        if (!plan.steer) selfPercept(agent, ok ? ('You finished: ' + (res.label || 'the task') + '.') : ('You could not finish: ' + (res.label || 'the task') + ' (' + res.code + ').'), { planId: res.planId, ok: res.ok, code: res.code, intent: res.intent }, ok ? 0.3 : 0.55);
+      }
+      if (plan.onResult) { try { plan.onResult(res, agent, sim); } catch (e) { /* keep sim alive */ } }
+    }
 
     function beginStep(agent) {
       const plan = agent.plan; if (!plan) return;
       const step = plan.steps[plan.i];
       plan.step = step || null; plan.t = 0; plan.path = null; plan.pathI = 0;
       if (!step) { finishPlan(agent); return; }
+      if (agent.dead) { finishPlan(agent, 'dead'); return; }
       if (step.type === 'goto') {
         let path = step.path || null;
         if (!step.path) path = nav.findPath(agent.x, agent.z, step.x, step.z, !!step.allowBlocked);
-        if (!path || !path.length) { finishPlan(agent, 'failed'); return; }
+        if (!path || !path.length) { finishPlan(agent, 'no_path'); return; }
         plan.path = path; plan.pathI = 0; agent.gait = step.gait || null;
-        agent.mode = 'walk'; agent.walking = true; agent.speed = step.run ? runSpeedOf(agent) : (step.speed || walkSpeedOf(agent));
+        agent.mode = 'walk'; agent.walking = true; agent.speed = buildSpeed(agent, step);
         if (path.length <= 2 && Math.hypot(agent.x - step.x, agent.z - step.z) < 0.06) { arriveStep(agent); }
-      } else if (step.type === 'act' || step.type === 'wait') {
-        agent.mode = step.mode || 'idle'; agent.walking = false; agent.speed = 0; agent.gait = null;
+      } else if (step.type === 'act' || step.type === 'wait' || step.type === 'hold') {
+        if (step.type === 'hold') {
+          if (!agent.mode || agent.mode === 'walk') agent.mode = step.mode || 'idle';
+          agent.walking = false; agent.speed = 0; agent.gait = null;
+          if (step.face != null) agent.yaw = step.face;
+          else if (step.faceTo) { const t = targetOf(step.faceTo); if (t) agent.yaw = yawTo(agent.x, agent.z, t.x, t.z); }
+          plan.dur = step.dur != null ? step.dur : Infinity;
+        } else {
+          agent.mode = step.mode || 'idle'; agent.walking = false; agent.speed = 0; agent.gait = null;
+          if (step.face != null) agent.yaw = step.face;
+          else if (step.faceTo) { const t = targetOf(step.faceTo); if (t) agent.yaw = yawTo(agent.x, agent.z, t.x, t.z); }
+          plan.dur = step.dur != null ? step.dur : stepActionDur(step.mode || 'idle');
+          if (step.hold && step.dur == null) plan.dur = Infinity;
+          if (!(plan.dur > 0)) plan.dur = 1.6;
+        }
+      } else if (step.type === 'speech') {
+        agent.walking = false; agent.speed = 0; agent.gait = null;
         if (step.face != null) agent.yaw = step.face;
-        else if (step.faceTo) { const t = sim.actors.get(step.faceTo); if (t) agent.yaw = yawTo(agent.x, agent.z, t.x, t.z); }
-        plan.dur = step.dur != null ? step.dur : actionDur(step.mode || 'idle');
-        if (!(plan.dur > 0)) plan.dur = 1.6;
+        else if (step.faceTo) { const t = targetOf(step.faceTo); if (t) agent.yaw = yawTo(agent.x, agent.z, t.x, t.z); }
+        const sit = isSeatedNow(agent) || agent.mode === 'sit' || /^sit_/.test(agent.mode || '');
+        agent.mode = sit && actions.sit_talk ? 'sit_talk' : 'talk';
+        plan.dur = step.dur != null ? step.dur : speechDuration(step.text);
+        // speech is emitted at the start of the beat; listeners in range get percepts via perceiveSpeech
+        emitSay(agent, step.text, 'speech', { volume: step.volume || 'public', target: step.target || null, channel: 'live' });
       } else if (step.type === 'face') {
         agent.walking = false; agent.speed = 0; agent.gait = null;
         if (step.yaw != null) agent.yaw = step.yaw;
-        else if (step.actor) { const t = sim.actors.get(step.actor); if (t) agent.yaw = yawTo(agent.x, agent.z, t.x, t.z); }
+        else if (step.actor) { const t = targetOf(step.actor); if (t) agent.yaw = yawTo(agent.x, agent.z, t.x, t.z); }
         else if (step.x != null) agent.yaw = yawTo(agent.x, agent.z, step.x, step.z);
         plan.dur = step.dur || 0.1;
         if (agent.mode === 'walk') agent.mode = 'idle';
+      } else if (step.type === 'emote' || step.type === 'overlay') {
+        setOverlay(agent, step.action, step.dur || 1.2, step.kind || 'emote', false);
+        nextStep(agent);
+      } else if (step.type === 'follow') {
+        const tgt = targetOf(step.actor);
+        if (!tgt) { finishPlan(agent, 'target_gone'); return; }
+        agent.mode = 'walk'; agent.walking = true; agent.gait = step.gait || null;
+        agent.speed = buildSpeed(agent, step);
+        plan.followCheck = 0;
+        followMove(agent, plan, step, 0);
+      } else if (step.type === 'leave') {
+        const r = routeChoice(agent);
+        if (!r) { finishPlan(agent, 'no_route'); return; }
+        const an = anchors[r.anchor];
+        const repl = [go(an.x, an.z, { face: an.yaw, run: true, path: r.path })];
+        if (r.via === 'window') repl.push(act('jump', 0.95, { face: -90 }));
+        repl.push(exitS(r.via));
+        plan.steps.splice.apply(plan.steps, [plan.i, 1].concat(repl));
+        beginStep(agent);
+      } else if (step.type === 'stop') {
+        finishPlan(agent);
       } else if (step.type === 'say') {
         sayText(agent, step.text);
         nextStep(agent);
@@ -663,10 +988,14 @@
     }
     function finishPlan(agent, reason) {
       const plan = agent.plan; if (!plan) return;
-      const completed = reason !== 'failed';
+      const completed = reason == null || reason === 'completed';
+      const code = completed ? null : reason;
       agent.plan = null; agent.intent = null;
       agent.walking = false; agent.speed = 0; agent.gait = null;
       if (agent.mode === 'walk') agent.mode = 'idle';
+      // after a directive plan ends the body relaxes into idle (or keeps sitting); the mind decides what is next
+      if (plan.managed && !plan.steer && agent.mode !== 'dead') { if (agent.mode === 'sit' || /^sit_/.test(agent.mode)) agent.mode = 'sit'; else agent.mode = 'idle'; }
+      if (plan.managed) { agent.activity = ''; agent.label = ''; }
       releaseReserves(agent);
       if (agent.lockWith) {
         const other = sim.actors.get(agent.lockWith);
@@ -678,9 +1007,10 @@
       }
       if (plan.steer) agent.nextDecision = sim.time + 0.1;
       else agent.nextDecision = sim.time + 0.06 + rng() * 0.1;
+      if (plan.managed) emitPlanResult(agent, plan, completed, code);
       if (completed && plan.onDone) { try { plan.onDone(agent, sim); } catch (e) { /* keep sim alive */ } }
     }
-    function cancelPlan(agent) {
+    function cancelPlan(agent, silent) {
       const plan = agent.plan; if (!plan) return;
       if (agent.lockWith) {
         const other = sim.actors.get(agent.lockWith);
@@ -693,12 +1023,15 @@
       agent.plan = null; agent.intent = null; releaseReserves(agent);
       agent.walking = false; agent.speed = 0; agent.gait = null;
       if (agent.mode === 'walk') agent.mode = 'idle';
+      if (plan.managed) { agent.activity = ''; agent.label = ''; if (!silent) emitPlanResult(agent, plan, false, 'cancelled'); }
     }
     function setPlan(agent, steps, intent, o) {
       if (!steps || !steps.length) return false;
+      o = o || {};
       if (agent.plan) {
         // drop the old plan without running its completion effect, but keep reservations it may share unless replaced
         const old = agent.plan;
+        if (old.managed) emitPlanResult(agent, old, false, 'preempted');
         if (old.reserves) for (const k of old.reserves) if (sim.reserved.get(k) === agent.id) sim.reserved.delete(k);
         if (agent.lockWith) {
           const other = sim.actors.get(agent.lockWith); agent.lockWith = null;
@@ -706,41 +1039,377 @@
         }
         agent.plan = null;
       }
-      o = o || {};
-      agent.plan = { steps, i: 0, step: null, t: 0, dur: 0, path: null, pathI: 0, intent, reserves: o.reserves || null, onDone: o.onDone || null, steer: !!o.steer, hard: !!o.hard };
+      const planId = o.planId || ('pl_' + (++sim.planSeq));
+      const startAt = o.startAt != null ? clamp(o.startAt | 0, 0, steps.length - 1) : 0;
+      agent.plan = {
+        steps, i: startAt, step: null, t: 0, tTotal: o.elapsed != null ? Math.max(0, +o.elapsed) || 0 : 0, dur: 0, path: null, pathI: 0, intent, reserves: o.reserves || null, onDone: o.onDone || null, steer: !!o.steer, hard: !!o.hard,
+        priority: o.priority != null ? +o.priority : (o.steer ? (o.hard ? 8 : 4) : 2), ttl: o.ttl != null ? +o.ttl : null, interruptible: o.interruptible !== false,
+        managed: !!o.managed, planId, label: o.label || o.activity || null, reflex: !!o.reflex, sourceProgram: o.sourceProgram || null, sourceBeat: o.sourceBeat || null, onResult: o.onResult || null
+      };
       agent.intent = intent;
       agent.activity = o.label || o.activity || intent;
+      if (o.label != null) agent.label = o.label; else if (o.managed) agent.label = '';
       reserve(agent, o.reserves);
       beginStep(agent);
       return !!agent.plan || agent.outside;
     }
 
+    function moveAlongPath(agent, plan, dt) {
+      const path = plan.path; if (!path) return true;
+      let remaining = agent.speed * dt;
+      while (remaining > 0 && plan.pathI < path.length) {
+        const wp = path[plan.pathI];
+        const dx = wp.x - agent.x, dz = wp.z - agent.z, d = Math.hypot(dx, dz);
+        if (d <= remaining + 1e-6) { agent.x = wp.x; agent.z = wp.z; remaining -= d; plan.pathI++; }
+        else { const k = remaining / d; agent.x += dx * k; agent.z += dz * k; remaining = 0; }
+      }
+      if (plan.pathI >= path.length) return true;
+      const wp = path[plan.pathI];
+      if (Math.hypot(wp.x - agent.x, wp.z - agent.z) > 1e-4) agent.yaw = yawTo(agent.x, agent.z, wp.x, wp.z);
+      return false;
+    }
+    function followMove(agent, plan, step, dt) {
+      const tgt = targetOf(step.actor);
+      if (!tgt) { finishPlan(agent, 'target_gone'); return; }
+      const d = dist(agent.x, agent.z, tgt.x, tgt.z);
+      const want = step.dist != null ? +step.dist : 1.5;
+      plan.followCheck = (plan.followCheck || 0) - dt;
+      if (plan.followCheck <= 0) {
+        plan.followCheck = 0.35;
+        if (d > want + 0.3) {
+          const pt = spotNear(agent, tgt, want);
+          const p = pt ? nav.findPath(agent.x, agent.z, pt.x, pt.z) : null;
+          if (p) { plan.path = p; plan.pathI = 1; plan.dest = pt; step.x = pt.x; step.z = pt.z; agent.mode = 'walk'; agent.walking = true; agent.speed = buildSpeed(agent, step); agent.gait = step.gait || null; }
+          else if (!plan.path) { finishPlan(agent, 'no_path'); return; }
+        } else if (d <= want + 0.12) { plan.path = null; agent.walking = false; agent.speed = 0; if (agent.mode === 'walk') agent.mode = 'idle'; }
+      }
+      if (plan.path) {
+        if (moveAlongPath(agent, plan, dt)) { plan.path = null; agent.walking = false; agent.speed = 0; if (agent.mode === 'walk') agent.mode = 'idle'; }
+      }
+      if (!agent.walking || d <= want + 0.5) agent.yaw = yawTo(agent.x, agent.z, tgt.x, tgt.z);
+    }
+    function spotNear(agent, tgt, want) {
+      const dx = agent.x - tgt.x, dz = agent.z - tgt.z, d = Math.hypot(dx, dz);
+      const base = d > 1e-3 ? Math.atan2(dx, dz) : 0;
+      for (const off of [0, 0.5, -0.5, 1.0, -1.0, 1.6, -1.6, 2.4, -2.4, Math.PI]) {
+        const a = base + off, x = tgt.x + Math.sin(a) * want, z = tgt.z + Math.cos(a) * want;
+        if (x <= b.x0 + 0.15 || x >= b.x1 - 0.15 || z <= b.z0 + 0.15 || z >= b.z1 - 0.15) continue;
+        if (nav.isFree(x, z)) return { x, z };
+      }
+      return null;
+    }
+
     function updatePlan(agent, dt) {
       const plan = agent.plan; if (!plan) return;
       const step = plan.step; if (!step) return;
+      if (agent.dead) { finishPlan(agent, 'dead'); return; }
+      plan.tTotal = (plan.tTotal || 0) + dt;
+      if (plan.ttl != null && plan.tTotal > plan.ttl) { finishPlan(agent, 'ttl'); return; }
+      if (agent.overlay && agent.overlay.pause) return;   // startle pause: body freezes the step for the overlay beat
       if (step.type === 'goto') {
-        const path = plan.path; if (!path) return;
-        let remaining = agent.speed * dt;
-        while (remaining > 0 && plan.pathI < path.length) {
-          const wp = path[plan.pathI];
-          const dx = wp.x - agent.x, dz = wp.z - agent.z, d = Math.hypot(dx, dz);
-          if (d <= remaining + 1e-6) { agent.x = wp.x; agent.z = wp.z; remaining -= d; plan.pathI++; }
-          else { const k = remaining / d; agent.x += dx * k; agent.z += dz * k; remaining = 0; }
-        }
-        if (plan.pathI >= path.length) {
+        if (!plan.path) return;
+        if (moveAlongPath(agent, plan, dt)) {
           agent.x = step.x; agent.z = step.z;
           if (step.face != null) agent.yaw = step.face;
           nextStep(agent);
-        } else {
-          const wp = path[plan.pathI];
-          if (Math.hypot(wp.x - agent.x, wp.z - agent.z) > 1e-4) agent.yaw = yawTo(agent.x, agent.z, wp.x, wp.z);
         }
         return;
       }
+      if (step.type === 'follow') { plan.t += dt; followMove(agent, plan, step, dt); return; }
       plan.t += dt;
-      if (step.faceTo) { const t = sim.actors.get(step.faceTo); if (t) agent.yaw = yawTo(agent.x, agent.z, t.x, t.z); }
-      if ((step.type === 'act' || step.type === 'wait' || step.type === 'face') && plan.t >= plan.dur) nextStep(agent);
+      if (step.faceTo) { const t = targetOf(step.faceTo); if (t) agent.yaw = yawTo(agent.x, agent.z, t.x, t.z); }
+      if ((step.type === 'act' || step.type === 'wait' || step.type === 'face' || step.type === 'speech' || step.type === 'hold') && plan.t >= plan.dur) nextStep(agent);
     }
+
+    // --- Motor Interpreter / Validator: semantic MotorProgram -> internal steps. The body executes; facts never change here.
+    function actorRefExists(ref) {
+      if (ref == null) return false;
+      if (ref === 'player') return true;
+      return !!sim.actors.get(String(ref));
+    }
+    function resolveAnchorOrZone(agent, s, pushReserve) {
+      if (s.anchor != null) {
+        const an = anchors[s.anchor];
+        if (!an) throw { code: 'unknown_anchor', anchor: String(s.anchor) };
+        if (!anchorFree(s.anchor, agent.id)) throw { code: 'anchor_busy', anchor: s.anchor };
+        pushReserve(s.anchor);
+        return { x: an.x, z: an.z, yaw: an.yaw, anchor: s.anchor, allowBlocked: !nav.isFree(an.x, an.z) };
+      }
+      if (s.zone != null) {
+        const list = ZONE_ANCHORS[String(s.zone)] || [];
+        const cands = list.filter(k => anchors[k] && anchorFree(k, agent.id))
+          .map(k => ({ k, an: anchors[k], free: nav.isFree(anchors[k].x, anchors[k].z) ? 0 : 1, d: dist(agent.x, agent.z, anchors[k].x, anchors[k].z) }))
+          .sort((p, q) => p.free - q.free || p.d - q.d);
+        for (const c of cands) { pushReserve(c.k); return { x: c.an.x, z: c.an.z, yaw: c.an.yaw, anchor: c.k, allowBlocked: !c.free }; }
+        throw { code: 'anchor_busy', zone: String(s.zone) };
+      }
+      return null;
+    }
+    function compileStep(ctx, s, idx, out) {
+      const agent = ctx.agent;
+      const op = String(s.op || '').toLowerCase();
+      if (!op) throw { code: 'unknown_op' };
+      if (op === 'go_to') {
+        let dest = resolveAnchorOrZone(agent, s, ctx.pushReserve);
+        if (!dest) {
+          if (s.actor != null) { const tgt = targetOf(s.actor); if (!tgt) throw { code: 'unknown_target', target: String(s.actor) }; const pt = spotNear(agent, tgt, s.dist != null ? +s.dist : 1.25); if (!pt) throw { code: 'unreachable', target: String(s.actor) }; dest = { x: pt.x, z: pt.z, yaw: yawTo(pt.x, pt.z, tgt.x, tgt.z), allowBlocked: false }; }
+          else if (Array.isArray(s.point) && s.point.length >= 2) dest = { x: +s.point[0], z: +s.point[1], yaw: s.yaw != null ? +s.yaw : null, allowBlocked: false };
+          else if (s.x != null && s.z != null) dest = { x: +s.x, z: +s.z, yaw: s.yaw != null ? +s.yaw : null, allowBlocked: false };
+          else throw { code: 'missing_target' };
+        }
+        const gait = s.gait != null ? String(s.gait) : null;
+        if (gait && (!actions[gait] || !actions[gait].gait)) throw { code: 'unknown_gait', gait };
+        const st = go(dest.x, dest.z, { gait, run: !!s.run, speed: s.speed != null ? +s.speed : undefined, allowBlocked: !!dest.allowBlocked });
+        if (s.actor != null) st.faceTo = String(s.actor);
+        else if (s.face != null) { if (typeof s.face === 'number') st.face = s.face; else { st.faceTo = String(s.face); if (!actorRefExists(st.faceTo)) throw { code: 'unknown_target', target: st.faceTo }; } }
+        else if (dest.yaw != null) st.face = dest.yaw;
+        out.push(st);
+        return;
+      }
+      if (op === 'face') {
+        const st = { type: 'face', dur: s.dur != null ? +s.dur : 0.1 };
+        if (s.actor != null) { if (!actorRefExists(s.actor)) throw { code: 'unknown_target', target: String(s.actor) }; st.actor = String(s.actor); }
+        else if (s.x != null && s.z != null) { st.x = +s.x; st.z = +s.z; }
+        else if (s.yaw != null) st.yaw = +s.yaw;
+        else throw { code: 'missing_target' };
+        out.push(st);
+        return;
+      }
+      if (op === 'act') {
+        const action = String(s.action || s.mode || '');
+        if (!actions[action] && !catalog.byId[action]) throw { code: 'unknown_action', action };
+        const st = { type: 'act', mode: action };
+        if (s.dur != null) st.dur = +s.dur;
+        if (s.hold === true || s.until === 'event') st.hold = true;
+        if (s.face != null) { if (typeof s.face === 'number') st.face = s.face; else st.faceTo = String(s.face); }
+        else if (s.faceTo != null) st.faceTo = String(s.faceTo);
+        if (st.faceTo != null && !actorRefExists(st.faceTo)) throw { code: 'unknown_target', target: st.faceTo };
+        out.push(st);
+        return;
+      }
+      if (op === 'emote') {
+        const name = String(s.name || s.action || '');
+        if (!actions[name] && !catalog.byId[name]) throw { code: 'unknown_action', action: name };
+        const desc = catalog.byId[name];
+        const dur = s.dur != null ? +s.dur : (desc && desc.kind === 'loop' ? Math.min(2.2, desc.defaultDur || 1.6) : (desc && desc.defaultDur) || 1.2);
+        out.push({ type: 'emote', action: name, dur });
+        return;
+      }
+      if (op === 'set_posture') {
+        const p = String(s.posture || '').toLowerCase();
+        const map = { stand: 'idle', sit: 'sit', kneel: 'kneel', crouch: 'crouch', lean: 'arms_crossed' };
+        const action = map[p];
+        if (!action) throw { code: 'unknown_posture', posture: p };
+        const st = { type: 'act', mode: action };
+        if (s.dur != null) st.dur = +s.dur; else st.hold = true;
+        if (s.face != null) { if (typeof s.face === 'number') st.face = s.face; else st.faceTo = String(s.face); }
+        if (s.faceTo != null) st.faceTo = String(s.faceTo);
+        if (st.faceTo != null && !actorRefExists(st.faceTo)) throw { code: 'unknown_target', target: st.faceTo };
+        if (p === 'sit' && s.anchor != null) { const d = resolveAnchorOrZone(agent, { anchor: s.anchor }, ctx.pushReserve); out.push(go(d.x, d.z, { face: d.yaw, speed: 0.85, allowBlocked: !!d.allowBlocked })); }
+        out.push(st);
+        return;
+      }
+      if (op === 'say') {
+        const raw = s.text == null ? '' : String(s.text).trim();
+        if (!raw) throw { code: 'empty_say' };
+        let words = raw.split(/\s+/);
+        const truncated = words.length > 40;
+        if (truncated) words = words.slice(0, 40);
+        const st = { type: 'speech', text: words.join(' ').slice(0, 260), volume: ['whisper', 'public', 'shout'].indexOf(s.volume) >= 0 ? s.volume : 'public', target: s.target != null ? String(s.target) : null };
+        if (s.target != null && actorRefExists(s.target)) st.faceTo = String(s.target);
+        if (truncated) st.truncated = true;
+        out.push(st);
+        return;
+      }
+      if (op === 'wait') {
+        out.push(waitS(s.dur != null ? +s.dur : (s.until === 'event' ? Infinity : 2.0), 'idle'));
+        return;
+      }
+      if (op === 'hold') {
+        out.push({ type: 'hold', dur: s.dur != null ? +s.dur : Infinity });
+        return;
+      }
+      if (op === 'follow') {
+        if (s.actor == null) throw { code: 'missing_target' };
+        if (!actorRefExists(s.actor)) throw { code: 'unknown_target', target: String(s.actor) };
+        const mode = ['shadow', 'escort', 'hunt'].indexOf(s.mode) >= 0 ? s.mode : 'shadow';
+        const dist = s.dist != null ? +s.dist : (mode === 'escort' ? 1.3 : mode === 'hunt' ? 0.95 : 2.2);
+        const gait = s.gait != null ? String(s.gait) : null;
+        if (gait && (!actions[gait] || !actions[gait].gait)) throw { code: 'unknown_gait', gait };
+        out.push({ type: 'follow', actor: String(s.actor), mode, dist, gait, run: mode === 'hunt' || !!s.run, speed: s.speed != null ? +s.speed : undefined });
+        return;
+      }
+      if (op === 'leave') { out.push({ type: 'leave', via: s.exit || s.via || 'auto' }); return; }
+      if (op === 'hide') {
+        if (s.spot != null) { const d = resolveAnchorOrZone(agent, { anchor: s.spot }, ctx.pushReserve); out.push(go(d.x, d.z, { face: d.yaw, speed: 0.85, allowBlocked: !!d.allowBlocked })); }
+        out.push({ type: 'act', mode: 'crouch', hold: true });
+        return;
+      }
+      if (op === 'attack') {
+        if (s.target == null) throw { code: 'missing_target' };
+        const tgt = targetOf(s.target);
+        if (!tgt) throw { code: 'unknown_target', target: String(s.target) };
+        const style = String(s.style || 'punch');
+        if (!actions[style] && !catalog.byId[style]) throw { code: 'unknown_action', action: style };
+        const pt = spotNear(agent, tgt, s.dist != null ? +s.dist : 1.0);
+        if (!pt) throw { code: 'unreachable' };
+        const p = nav.findPath(agent.x, agent.z, pt.x, pt.z);
+        if (!p) throw { code: 'no_path' };
+        out.push(go(pt.x, pt.z, { path: p, face: yawTo(pt.x, pt.z, tgt.x, tgt.z) }));
+        out.push({ type: 'act', mode: style, dur: s.dur != null ? +s.dur : undefined, faceTo: String(s.target) });
+        return;
+      }
+      if (op === 'defend') {
+        if (s.target != null && actorRefExists(s.target)) out.push({ type: 'face', actor: String(s.target), dur: 0.1 });
+        out.push({ type: 'act', mode: 'guard', dur: s.dur != null ? +s.dur : 2.0, faceTo: s.target != null ? String(s.target) : undefined });
+        return;
+      }
+      if (op === 'flee') {
+        if (s.to != null && anchors[String(s.to)]) { const an = anchors[String(s.to)]; out.push(go(an.x, an.z, { face: an.yaw, run: true })); out.push({ type: 'act', mode: 'crouch', hold: true }); }
+        else out.push({ type: 'leave', via: 'auto' });
+        return;
+      }
+      if (op === 'use_item' || op === 'take_item' || op === 'give_item') {
+        const item = s.itemId != null ? String(s.itemId) : (s.item != null ? String(s.item) : (s.prop != null ? String(s.prop) : ''));
+        if (!item) throw { code: 'missing_item' };
+        if (!hasItem(agent, item)) throw { code: 'prop_missing', item };
+        const target = s.target != null ? s.target : (op === 'give_item' ? s.to : null);
+        if (target != null) {
+          const tgt = targetOf(target);
+          if (!tgt) throw { code: 'unknown_target', target: String(target) };
+          const pt = spotNear(agent, tgt, s.dist != null ? +s.dist : (op === 'use_item' ? 1.1 : 1.2));
+          if (!pt) throw { code: 'unreachable' };
+          const p = nav.findPath(agent.x, agent.z, pt.x, pt.z);
+          if (!p) throw { code: 'no_path' };
+          out.push(go(pt.x, pt.z, { path: p, face: yawTo(pt.x, pt.z, tgt.x, tgt.z) }));
+        }
+        if (op === 'take_item') out.push({ type: 'emote', action: 'offer', dur: 0.9 });
+        else if (op === 'give_item') out.push({ type: 'act', mode: 'offer', dur: s.dur != null ? +s.dur : 2.0, faceTo: target != null ? String(target) : undefined });
+        else {
+          const use = String(s.use || '').toLowerCase();
+          let action = (use && (actions[use] || catalog.byId[use])) ? use : 'offer';
+          if (isSeatedNow(agent) && use === 'drink' && actions.sit_drink) action = 'sit_drink';
+          out.push({ type: 'act', mode: action, dur: s.dur != null ? +s.dur : undefined, faceTo: target != null ? String(target) : undefined });
+        }
+        return;
+      }
+      if (op === 'stop') { out.push({ type: 'stop' }); return; }
+      throw { code: 'unknown_op', op };
+    }
+    function compileProgram(agent, program) {
+      const steps = [], reserves = [];
+      const ctx = { agent, reserves, pushReserve: k => { if (k && reserves.indexOf(k) < 0) reserves.push(k); } };
+      const src = Array.isArray(program.steps) ? program.steps : [];
+      for (let idx = 0; idx < src.length; idx++) {
+        const s = src[idx] || {};
+        try { compileStep(ctx, s, idx, steps); }
+        catch (e) { if (e && e.code) { e.step = idx; if (e.op == null) e.op = s.op; } throw e; }
+      }
+      return { steps, reserves };
+    }
+    function rejectPerform(a, program, code, extra) {
+      selfPercept(a, 'You can\'t do that right now: ' + code + '.', Object.assign({ code, refused: true, intent: (program && program.intent) || null }, extra || {}), 0.5);
+      emit({ type: 'motor.rejected', actor: a.id, code, intent: (program && program.intent) || null });
+      return { ok: false, code };
+    }
+    sim.perform = function (actorId, program, o) {
+      o = o || {};
+      const a = sim.actors.get(actorId);
+      if (!a) return { ok: false, code: 'unknown_actor' };
+      if (!program || typeof program !== 'object' || !Array.isArray(program.steps) || !program.steps.length) return { ok: false, code: 'empty_program' };
+      if (!a.active) sim.setActorActive(actorId, true);
+      if (a.outside) return { ok: false, code: 'actor_outside' };
+      if (a.dead) return { ok: false, code: 'actor_dead' };
+      const prio = program.priority != null ? clamp(+program.priority || 0, 0, 12) : (o.priority != null ? clamp(+o.priority || 0, 0, 12) : 4);
+      const cur = a.plan;
+      if (cur && !o.force) {
+        const cprio = cur.priority == null ? 2 : cur.priority;
+        if (cur.reflex || cur.intent === 'escape' || cur.intent === 'trapped') { if (prio < 10) return rejectPerform(a, program, 'reflex_active'); }
+        else if (cur.steer && cur.hard && prio < 8) return rejectPerform(a, program, 'lower_priority', { current: cur.intent });
+        else if (prio < cprio) return rejectPerform(a, program, 'lower_priority', { current: cur.intent });
+      }
+      if (program.ttl != null && !(+program.ttl > 0)) return { ok: false, code: 'bad_ttl' };
+      let compiled;
+      try { compiled = compileProgram(a, program); }
+      catch (e) {
+        const code = (e && e.code) || 'bad_step';
+        selfPercept(a, 'You can\'t do that: ' + code + '.', { code, step: e && e.step, op: e && e.op, refused: true }, 0.5);
+        emit({ type: 'motor.rejected', actor: a.id, code, step: e && e.step, op: e && e.op, intent: program.intent || null });
+        return { ok: false, code, step: e && e.step, op: e && e.op };
+      }
+      if (!compiled.steps.length) return { ok: false, code: 'empty_program' };
+      // overriding an active reflex (self-preservation / dodge) with a hard directive (priority >= 10) opens a hold window
+      if (cur && (cur.reflex || cur.intent === 'escape' || cur.intent === 'trapped') && prio >= 10) a.reflexHoldUntil = sim.time + (program.reflexHold != null ? +program.reflexHold : 2.5);
+      const planId = program.planId || ('pl_' + (++sim.planSeq));
+      let sourceProgram = null;
+      try { sourceProgram = JSON.parse(JSON.stringify({ steps: program.steps, intent: program.intent || null, label: program.label || null })); } catch (e) { sourceProgram = null; }
+      setPlan(a, compiled.steps, program.intent || program.label || 'directive', {
+        label: program.label != null ? String(program.label).slice(0, 100) : null, reserves: compiled.reserves, priority: prio,
+        ttl: program.ttl != null ? +program.ttl : null, interruptible: program.interruptible !== false, managed: true, planId,
+        sourceBeat: program.sourceBeat || null, sourceProgram
+      });
+      if (!a.plan && a.lastResult && a.lastResult.planId === planId && a.lastResult.ok === false) return { ok: false, code: a.lastResult.code, planId };
+      return { ok: true, planId };
+    };
+    sim.stop = function (actorId, planId) {
+      const a = sim.actors.get(actorId); if (!a) return false;
+      if (planId && a.plan && a.plan.planId && a.plan.planId !== planId) return false;
+      if (a.overlay) a.overlay = null;
+      if (!a.plan) return false;
+      finishPlan(a, 'stopped');
+      return true;
+    };
+    sim.playOverlay = function (actorId, action, dur, kind) {
+      const a = sim.actors.get(actorId); if (!a || a.outside || a.dead) return false;
+      return setOverlay(a, action, dur, kind || 'emote', false);
+    };
+    sim.setBrainMode = function (mode) {
+      if (mode !== 'offline' && mode !== 'mock' && mode !== 'llm') return false;
+      if (sim.brainMode === mode) return true;
+      const prev = sim.brainMode; sim.brainMode = mode;
+      // drop running plans on a mode change so no utility routine survives into LLM/mock mode (and vice versa)
+      for (const a of actorArr) { if (a.plan) cancelPlan(a, true); a.overlay = null; a.nextDecision = 0; a.idleNext = 0; a.gaze.nextAt = 0; a.lastResult = null; }
+      emit({ type: 'brain.mode', mode, prev });
+      return true;
+    };
+    sim.getBrainMode = () => sim.brainMode;
+    sim.setBodyMood = function (actorId, patch) {
+      const a = sim.actors.get(actorId); if (!a || !patch || typeof patch !== 'object') return false;
+      for (const k of BODY_KEYS) if (patch[k] != null && Number.isFinite(+patch[k])) a.body[k] = clamp(+patch[k], 0, 1);
+      if (patch.fear != null && Number.isFinite(+patch.fear)) a.fear = clamp(+patch.fear, 0, 1);
+      return true;
+    };
+    sim.setMotionStyle = function (actorId, style) {
+      const a = sim.actors.get(actorId); if (!a || !style || typeof style !== 'object') return false;
+      if (style.gaitSpeed != null) a.motionStyle.gaitSpeed = clamp(+style.gaitSpeed || 1, 0.6, 1.6);
+      if (style.gestureScale != null) a.motionStyle.gestureScale = clamp(+style.gestureScale || 1, 0.5, 1.6);
+      if (style.postureBias != null) a.motionStyle.postureBias = clamp(+style.postureBias || 0, -1, 1);
+      if (style.idleSet != null && typeof style.idleSet === 'string') a.motionStyle.idleSet = style.idleSet.slice(0, 24);
+      return true;
+    };
+    sim.giveItem = function (actorId, item, on) {
+      const a = sim.actors.get(actorId); if (!a || !item) return false;
+      const it = String(item); const i = a.items.indexOf(it);
+      if (on === false) { if (i >= 0) a.items.splice(i, 1); } else if (i < 0) a.items.push(it);
+      return true;
+    };
+    sim.setPlayer = function (p) {
+      if (!p || typeof p !== 'object') return false;
+      if (p.x != null) sim.player.x = +p.x; if (p.z != null) sim.player.z = +p.z;
+      if (p.name != null) sim.player.name = String(p.name);
+      if (p.active != null) sim.player.active = !!p.active;
+      return true;
+    };
+    sim.setActorFlag = function (actorId, flag, on) {
+      const a = sim.actors.get(actorId); if (!a) return false;
+      if (flag === 'hidden') a.hidden = !!on;
+      else if (flag === 'dead' || flag === 'down') {
+        a.dead = !!on;
+        if (a.dead) { if (a.plan) cancelPlan(a, true); a.overlay = null; a.walking = false; a.speed = 0; a.gait = null; a.mode = 'dead'; }
+        else if (a.mode === 'dead') a.mode = 'idle';
+      }
+      return true;
+    };
 
     // --- perception / fire
     function anyBurning() { for (const o of sim.objectList) if (o.state === 'burning') return true; return false; }
@@ -1038,14 +1707,15 @@
       steps.push(go(a.x, a.z, { face: a.yaw, run: true, path: r.path }));
       if (r.via === 'window') steps.push(act('jump', 0.95, { face: -90 }));
       steps.push(exitS(r.via));
-      setPlan(agent, steps, 'escape', {});
+      setPlan(agent, steps, 'escape', { priority: 10, reflex: true });
       agent.escapeVia = r.via;
       agent.nextRouteCheck = sim.time + 0.45;
     }
     function startTrapped(agent) {
       if (!agent.plan || agent.plan.intent !== 'trapped') {
-        say(agent, 'trapped');
-        setPlan(agent, [act('crouch', 1.5, { face: 180 }), act('kneel', 1.4, { face: 180 })], 'trapped', {});
+        if (sim.brainMode === 'offline') say(agent, 'trapped');
+        else selfPercept(agent, 'You are cut off — flames block every way out.', { reflex: 'trapped', code: 'no_route' }, 1.0, 'proprio');
+        setPlan(agent, [act('crouch', 1.5, { face: 180 }), act('kneel', 1.4, { face: 180 })], 'trapped', { priority: 10, reflex: true });
       }
       agent.nextRouteCheck = sim.time + 1.3;
     }
@@ -1079,9 +1749,13 @@
       if (agent.lockWith) { const o = sim.actors.get(agent.lockWith); agent.lockWith = null; if (o && o.lockWith === agent.id) { o.lockWith = null; if (o.plan && o.plan.intent && o.plan.intent.indexOf('social') === 0) { o.plan = null; o.intent = null; o.walking = false; if (o.mode === 'walk') o.mode = 'idle'; o.nextDecision = sim.time + 0.15; releaseReserves(o); } } }
       agent.plan = null; agent.intent = null; agent.walking = false; agent.speed = 0; agent.mode = 'idle';
       agent.outside = true;
+      agent.overlay = null;
       const vx = via === 'window' ? -5.9 : -4.2, vz = via === 'window' ? -3.0 : -4.9;
       emit({ type: 'actor.escape', actor: agent.id, name: agent.name, via, x: vx, z: vz });
-      say(agent, via === 'window' ? 'escapeWindow' : 'escapeDoor', true);
+      if (sim.brainMode === 'offline') say(agent, via === 'window' ? 'escapeWindow' : 'escapeDoor', true);
+      selfPercept(agent, via === 'window' ? 'You climbed out through the window — cold air, smoke behind you.' : 'You burst out through the front door — you are outside.', { reflex: 'escaped', via }, 0.9);
+      perceiveToWitnesses({ x: agent.x, z: agent.z }, { range: 9, kind: 'sight', src: { type: 'actor', id: agent.id, name: agent.name }, salience: 0.85, exclude: agent.id,
+        percept: { summary: agent.name + (via === 'window' ? ' climbs out through the window!' : ' bursts out through the front door!'), data: { actor: agent.id, via, action: 'escape' } } });
       let left = 0;
       for (const a of sim.actors.values()) if (a.active && !a.outside) left++;
       if (left === 0) emit({ type: 'all.escaped' });
@@ -1094,6 +1768,8 @@
       o.spreads = (o.next || []).map(n => ({ id: n[0], at: n[1], done: false }));
       sim.fire.active = true;
       emit({ type: 'object.ignite', id: o.id, label: o.label, x: o.fx[0], y: o.fx[1], z: o.fx[2], kind: o.kind });
+      perceiveToWitnesses({ x: o.fx[0], z: o.fx[2] }, { range: 8, kind: 'sight', src: { type: 'object', id: o.id, name: o.label }, salience: 0.75,
+        percept: { summary: 'Fire catches the ' + o.label + '.', data: { object: o.id, action: 'ignite' } } });
     }
     function ignite(id, delay) {
       const o = sim.objects[id]; if (!o || o.state !== 'intact') return false;
@@ -1134,6 +1810,8 @@
           if (bs) while (o.burstIdx < bs.length && o.t >= bs[o.burstIdx][4]) {
             const b = bs[o.burstIdx++];
             emit({ type: 'object.burst', id: o.id, x: b[0], y: b[1], z: b[2], kind: b[3] });
+            if (sim.brainMode !== 'offline') perceiveToWitnesses({ x: b[0], z: b[2] }, { range: 7, kind: 'sound', src: { type: 'object', id: o.id, name: o.label }, salience: 0.65,
+              percept: { summary: (b[3] === 'glass' ? 'Something shatters in the heat' : b[3] === 'ceramic' ? 'Pottery cracks apart in the heat' : 'Charred wood splinters and bursts') + ' (' + o.label + ').', data: { object: o.id, burst: b[3], action: 'burst' } } });
           }
           level += o.intensity * (o.kind === 'runner' ? 0.45 : o.kind === 'structure' ? 0.8 : 1);
           o._prog = clamp(0.12 + 0.88 * o.t / (o.fuel * 0.62), 0, 1);
@@ -1397,10 +2075,12 @@
       }
     }
 
-    // ------------------------------------------------ brain tick / needs / fear
+    // ------------------------------------------------ brain tick / reflexes / needs / body
+    // Offline demo: utility-driven choices. In 'llm'/'mock' mode NO utility decisions run — only reflexTick (survival reflexes + percepts).
     function brainTick(agent, dt) {
       if (!agent.active) return;
       if (agent.outside) { return; }
+      if (sim.brainMode !== 'offline') { reflexTick(agent, dt); return; }
       const plan = agent.plan;
       if (fireActiveNow()) {
         // notice the fire
@@ -1450,6 +2130,130 @@
       const v = venue();
       if (v.routine && agent.role === 'guest') { guestTick(agent); return; }
       if (!agent.plan) chooseIntent(agent);
+    }
+
+    // V2 reflex tick (llm/mock): local survival reflexes + percepts only. No utility goals, no template speech.
+    function reflexTick(agent, dt) {
+      const plan = agent.plan;
+      if (fireActiveNow()) {
+        if (!agent.knownFire && sim.time >= agent.noticeAt && agent.noticeAt > 0) {
+          agent.knownFire = true;
+          agent.fear = Math.max(agent.fear, 0.46);
+          const nf = nearestFire(agent);
+          const fy = nf ? nf.o : null;
+          const yaw = fy ? yawTo(agent.x, agent.z, fy.fx[0], fy.fx[2]) : 180;
+          const st = 0.55 + rng() * 0.35;
+          agent.startleUntil = sim.time + st;
+          const firstWitness = (sim.fire.witnesses || 0) === 0;
+          sim.fire.witnesses = (sim.fire.witnesses || 0) + 1;
+          agent.yaw = yaw;
+          setOverlay(agent, 'idle_look', st, 'startle', true);   // frozen beat, then the current directive plan resumes
+          selfPercept(agent, 'Fire! Flames are catching' + (fy ? ' at the ' + fy.label : '') + '.', { fire: true, object: fy ? fy.id : null, firstWitness, reflex: 'notice' }, 1.0, 'sight');
+          emit({ type: 'actor.notice', actor: agent.id, name: agent.name });
+          emit({ type: 'reflex', actor: agent.id, reflex: 'notice' });
+          return;
+        }
+        const nf = nearestFire(agent);
+        const prox = nf ? clamp(1 - nf.d / 6.5, 0, 1) : 0;
+        const rate = (0.03 + 0.12 * prox + 0.1 * sim.fire.level) * (1.15 - (agent.traits.brave || 0.5) * 0.45);
+        if (agent.knownFire) agent.fear = clamp(agent.fear + dt * rate, 0, 1);
+        else agent.fear = Math.min(0.35, agent.fear + dt * 0.05);
+        if (agent.knownFire && agent.fear > 0.42 && sim.time >= (agent.reflexHoldUntil || 0)) {
+          if (plan && plan.intent === 'startle' && sim.time < (agent.startleUntil || 0)) return;
+          if (plan && (plan.reflex || plan.intent === 'escape' || plan.intent === 'trapped')) { emergencyTick(agent); return; }
+          // self-preservation reflex: nearest safe exit, not through fire. A priority>=10 directive may override it (reflexHoldUntil).
+          startEscape(agent);
+          if (agent.plan && agent.plan.intent === 'escape') {
+            selfPercept(agent, 'Your nerves snap — you bolt for the nearest way out.', { reflex: 'evacuate', via: agent.escapeVia || null }, 0.95);
+            emit({ type: 'reflex', actor: agent.id, reflex: 'evacuate' });
+          }
+          return;
+        }
+      } else {
+        if (agent.knownFire && !fireActiveNow()) {
+          agent.fear = Math.max(0, agent.fear - dt * 0.12);
+          if (agent.fear < 0.2) { agent.knownFire = false; agent.startle = 0; }
+        } else agent.fear = Math.max(0, agent.fear - dt * 0.05);
+        if (plan && (plan.intent === 'escape' || plan.intent === 'trapped') && !anyBurning() && !sim.pending.length) finishPlan(agent, 'cancelled');
+      }
+    }
+
+    // Body physics + procedural idle/gaze layer. Never chooses goals; only modulates motion and plays safe upper-body overlays.
+    function updateBody(agent, dt) {
+      const bd = agent.body, t = sim.time;
+      if (agent.overlay) { agent.overlay.t += dt; if (agent.overlay.t >= agent.overlay.dur) agent.overlay = null; }
+      const moving = agent.walking, fast = moving && agent.speed > 1.55;
+      if (moving) bd.energy = clamp(bd.energy - dt * (fast ? 0.012 : 0.004), 0, 1); else bd.energy = clamp(bd.energy + dt * 0.0025, 0, 1);
+      const breathT = clamp(0.34 + (moving ? agent.speed * 0.07 : 0) + agent.fear * 0.22 + bd.adrenaline * 0.25, 0, 1);
+      bd.breath += (breathT - bd.breath) * (1 - Math.exp(-dt * 1.6));
+      const adrT = clamp(agent.fear * 0.7 + (bd.pain > 0.2 ? 0.15 : 0), 0, 1);
+      bd.adrenaline += (adrT - bd.adrenaline) * (1 - Math.exp(-dt * 1.2));
+      bd.fearBody += (agent.fear - bd.fearBody) * (1 - Math.exp(-dt * 1.2));
+      if (bd.pain > 0) bd.pain = clamp(bd.pain - dt * 0.02, 0, 1);
+      if (bd.intoxication > 0) bd.intoxication = clamp(bd.intoxication - dt * 0.003, 0, 1);
+      const nearHearth = dist(agent.x, agent.z, -0.9, -2.6) < 2.2;
+      const cold = sim.env.weather === 'storm' || sim.env.weather === 'rain' || sim.env.weather === 'snow' || sim.env.timeOfDay === 'night';
+      const tempT = nearHearth ? 0.8 : cold ? 0.32 : 0.5;
+      bd.temperature += (tempT - bd.temperature) * (1 - Math.exp(-dt * 0.25));
+      if (sim.brainMode === 'offline') return;
+      // gaze: active face target -> recent speaker in sight -> player in sight -> deterministic glance / random look-off
+      if (t >= (agent.gaze.nextAt || 0)) {
+        agent.gaze.nextAt = t + 0.8 + rng() * 1.4;
+        let target = null;
+        const st = agent.plan && agent.plan.step;
+        const faceRef = st && (st.faceTo || st.actor);
+        if (faceRef && faceRef !== 'player' && sim.actors.get(faceRef)) target = sim.actors.get(faceRef);
+        else if (faceRef === 'player' && sim.player.active) target = { id: 'player', x: sim.player.x, z: sim.player.z };
+        if (!target) {
+          for (let i = agent.percepts.length - 1; i >= 0; i--) {
+            const p = agent.percepts[i]; if (t - p.t > 2.5) break;
+            if (p.kind === 'sound' && p.source && p.source.type === 'actor' && p.source.id !== agent.id) { const o = sim.actors.get(p.source.id); if (o && o.active && !o.outside && inSight(agent, o.x, o.z, o)) { target = o; break; } }
+          }
+        }
+        if (!target && sim.player.active && rng() < 0.5 && dist(agent.x, agent.z, sim.player.x, sim.player.z) < 5.5 && inSight(agent, sim.player.x, sim.player.z, null)) target = { id: 'player', x: sim.player.x, z: sim.player.z };
+        if (!target && rng() < 0.45) {
+          const vis = [];
+          for (const o of actorArr) if (o !== agent && o.active && !o.outside && !o.hidden && !o.dead && inSight(agent, o.x, o.z, o)) vis.push(o);
+          if (vis.length) target = vis[Math.floor(rng() * vis.length) % vis.length];
+        }
+        agent.gaze.actor = target ? target.id : null;
+        agent.gaze.off = target ? 0 : (rng() * 50 - 25);
+      }
+      // idle micro-gestures (safe upper-body actions from the actor's idleSet / mood); only when truly idle or holding
+      if (!agent.overlay && isIdleish(agent) && !agent.walking) {
+        if (!agent.idleNext) agent.idleNext = t + 3 + rng() * 6;
+        else if (t >= agent.idleNext) {
+          agent.idleNext = t + 5 + rng() * 9;
+          const set = IDLE_SETS[agent.motionStyle.idleSet] || IDLE_SETS.default;
+          let name;
+          if (agent.fear > 0.45) name = rng() < 0.5 ? 'shiver' : 'tense';
+          else if (agent.body.pain > 0.35) name = 'tense';
+          else if (agent.body.energy < 0.35) name = rng() < 0.5 ? 'yawn' : 'stretch';
+          else name = set[Math.floor(rng() * set.length) % set.length];
+          if (name && UPPER_BODY_ACTIONS.has(name)) setOverlay(agent, name, 1.3 + rng() * 1.1, 'idle', false);
+        }
+      } else agent.idleNext = 0;
+    }
+    // 10 Hz sensor-side reflexes that depend on the environment (smoke coughing). Sight/hearing are event-driven percepts.
+    function sensoryTick(dt) {
+      if (sim.brainMode === 'offline') return;
+      const smoke = sim.fire.smoke || 0;
+      if (smoke < 0.22) return;
+      for (const a of actorArr) {
+        if (!a.active || a.outside || a.dead) continue;
+        if (a.overlay && (a.overlay.kind === 'cough' || a.overlay.kind === 'startle')) continue;
+        if (a.plan && a.plan.intent === 'escape' && a.plan.reflex) continue;
+        a.coughAt = (a.coughAt || 0) - dt;
+        if (a.coughAt > 0) continue;
+        a.coughAt = 2.2 + rng() * 2.4;
+        const nf = nearestFire(a);
+        const heavy = !!(nf && nf.d < 2.6);
+        if (heavy || smoke > 0.4) {
+          setOverlay(a, 'tense', heavy ? 1.2 : 0.9, 'cough', false);
+          selfPercept(a, heavy ? 'Smoke and heat sear your throat — you cough hard.' : 'The smoke makes you cough.', { reflex: 'cough', smoke: +smoke.toFixed(2) }, 0.7);
+          emit({ type: 'reflex', actor: a.id, reflex: 'cough' });
+        }
+      }
     }
 
     function updateNeeds(agent, dt) {
@@ -1502,8 +2306,13 @@
     sim.stimulus = function (ev) {
       if (!ev || !ev.type) return;
       const type = String(ev.type).toLowerCase();
+      const offline = sim.brainMode === 'offline';
       if (type === 'say') {
         const who = ev.actor && sim.actors.get(ev.actor);
+        const text = ev.text != null ? String(ev.text) : (ev.line != null ? String(ev.line) : '');
+        // sensor path: speech percepts for listeners within earshot (no event emitted here; the stage/commit owns the say event)
+        if (who && text) perceiveSpeech(who, { actor: who.id, text, volume: ev.volume || 'public', target: ev.target || null });
+        if (!offline) return;
         for (const a of sim.actors.values()) {
           if (!a.active || a.outside || a === who || emergencyNow(a)) continue;
           if (a.lockWith || (a.plan && (a.plan.steer || (a.plan.intent || '').indexOf('fight') === 0))) continue;
@@ -1515,25 +2324,96 @@
         }
       } else if (type === 'shake' || type === 'impact') {
         for (const a of sim.actors.values()) {
-          if (!a.active || a.outside || (a.plan && (a.plan.intent || '').indexOf('fight') === 0 && sim.venueId === 'fight_club')) continue;
+          if (!a.active || a.outside || a.dead || (a.plan && (a.plan.intent || '').indexOf('fight') === 0 && sim.venueId === 'fight_club')) continue;
           if (a.plan && (a.plan.intent === 'escape' || a.plan.intent === 'trapped' || a.plan.steer)) continue;
           if (a.knownFire && emergencyNow(a)) continue;
-          if (a.plan) cancelPlan(a);
-          const st = 0.5 + rng() * 0.25;
-          setPlan(a, [act('crouch', 0.01, { face: a.yaw }), act('idle_look', st, { face: a.yaw })], 'startle', {});
-          a.fear = Math.min(1, a.fear + 0.08);
+          if (offline) {
+            if (a.plan) cancelPlan(a);
+            const st = 0.5 + rng() * 0.25;
+            setPlan(a, [act('crouch', 0.01, { face: a.yaw }), act('idle_look', st, { face: a.yaw })], 'startle', {});
+            a.fear = Math.min(1, a.fear + 0.08);
+          } else {
+            // reflex only: flinch overlay pauses the current directive plan for a beat; it never replaces it with a utility choice
+            const st = 0.35 + rng() * 0.2;
+            setOverlay(a, 'tense', st, 'flinch', true);
+            a.fear = Math.min(1, a.fear + 0.08);
+            selfPercept(a, 'You flinch at the sudden ' + (type === 'shake' ? 'tremor' : 'bang') + '.', { reflex: 'flinch' }, 0.85);
+            emit({ type: 'reflex', actor: a.id, reflex: 'flinch' });
+          }
         }
       } else if (type === 'chandelier_fall') {
         const cx = 2.55 + 0.34, cz = 0.75 + 0.22;
         for (const a of sim.actors.values()) {
-          if (!a.active || a.outside) continue;
-          if (dist(a.x, a.z, cx, cz) < 2.6) {
-            const dx = a.x - cx, dz = a.z - cz, d = Math.hypot(dx, dz) || 1;
-            let ex = clamp(a.x + dx / d * 0.9, b.x0 + 0.2, b.x1 - 0.2), ez = clamp(a.z + dz / d * 0.9, b.z0 + 0.2, b.z1 - 0.2);
+          if (!a.active || a.outside || a.dead) continue;
+          const d = dist(a.x, a.z, cx, cz);
+          if (d < 2.6) {
+            const dx = a.x - cx, dz = a.z - cz, dd = Math.hypot(dx, dz) || 1;
+            let ex = clamp(a.x + dx / dd * 0.9, b.x0 + 0.2, b.x1 - 0.2), ez = clamp(a.z + dz / dd * 0.9, b.z0 + 0.2, b.z1 - 0.2);
             if (!nav.isFree(ex, ez)) { const p = nav.nearestFreeXZ(ex, ez); if (p) { ex = p.x; ez = p.z; } else { ex = a.x; ez = a.z; } }
             const p = nav.findPath(a.x, a.z, ex, ez);
-            if (p) setPlan(a, [go(ex, ez, { run: true, path: p }), act('crouch', 1.1, { face: yawTo(ex, ez, cx, cz) })], 'startle', {});
+            if (p) {
+              const steps = [go(ex, ez, { run: true, path: p }), act('crouch', 1.1, { face: yawTo(ex, ez, cx, cz) })];
+              if (offline) setPlan(a, steps, 'startle', {});
+              else {
+                setPlan(a, steps, 'reflex:dodge', { priority: 10, reflex: true, managed: true, label: 'dodging the chandelier' });
+                a.fear = Math.min(1, a.fear + 0.15);
+                selfPercept(a, 'The chandelier tears loose above you — you lunge aside.', { reflex: 'dodge', hazard: 'chandelier' }, 1.0);
+                emit({ type: 'reflex', actor: a.id, reflex: 'dodge' });
+              }
+            }
+          } else if (!offline && d < 9) {
+            pushPercept(a, { kind: 'sound', source: { type: 'environment', id: 'chandelier', name: 'chandelier' }, zone: zoneOf(cx, cz), dist: +d.toFixed(2), certainty: 0.9, summary: 'A crash of iron and glass — the chandelier has fallen.', data: { hazard: 'chandelier', action: 'fall' }, salience: 0.8 });
           }
+        }
+      } else if (type === 'flinch' || type === 'startle') {
+        const targets = ev.actor ? [sim.actors.get(ev.actor)] : actorArr;
+        const who = ev.by && sim.actors.get(ev.by);
+        for (const a of targets) {
+          if (!a || !a.active || a.outside || a.dead) continue;
+          if (who) a.yaw = yawTo(a.x, a.z, who.x, who.z);
+          setOverlay(a, ev.action || 'tense', ev.dur != null ? +ev.dur : 0.35, 'flinch', true);
+          a.fear = Math.min(1, a.fear + 0.05);
+          selfPercept(a, ev.summary || 'You flinch.', { reflex: 'flinch' }, 0.75);
+          emit({ type: 'reflex', actor: a.id, reflex: 'flinch' });
+        }
+      } else if (type === 'recoil' || type === 'burn') {
+        const a = ev.actor ? sim.actors.get(ev.actor) : null;
+        if (a && a.active && !a.outside && !a.dead) {
+          const sx = ev.x != null ? +ev.x : a.x + Math.sin(a.yaw * DEG), sz = ev.z != null ? +ev.z : a.z + Math.cos(a.yaw * DEG);
+          const dx = a.x - sx, dz = a.z - sz, dd = Math.hypot(dx, dz) || 1;
+          let ex = clamp(a.x + dx / dd * 0.55, b.x0 + 0.2, b.x1 - 0.2), ez = clamp(a.z + dz / dd * 0.55, b.z0 + 0.2, b.z1 - 0.2);
+          if (!nav.isFree(ex, ez)) { const p = nav.nearestFreeXZ(ex, ez); if (p) { ex = p.x; ez = p.z; } else { ex = a.x; ez = a.z; } }
+          a.x = ex; a.z = ez; a.yaw = yawTo(a.x, a.z, sx, sz);
+          a.body.pain = clamp(a.body.pain + (ev.pain != null ? +ev.pain : 0.35), 0, 1);
+          a.fear = Math.min(1, a.fear + 0.1);
+          setOverlay(a, ev.action || 'stagger', ev.dur != null ? +ev.dur : 0.55, 'recoil', false);
+          selfPercept(a, ev.summary || 'You recoil from the heat — it burns!', { reflex: 'recoil', pain: +a.body.pain.toFixed(2) }, 1.0, 'thermal');
+          emit({ type: 'reflex', actor: a.id, reflex: 'recoil' });
+        }
+      } else if (type === 'guard') {
+        const a = ev.actor ? sim.actors.get(ev.actor) : null;
+        if (a && a.active && !a.outside && !a.dead) {
+          const w = ev.by && sim.actors.get(ev.by);
+          if (w) a.yaw = yawTo(a.x, a.z, w.x, w.z);
+          setOverlay(a, ev.action || 'block', ev.dur != null ? +ev.dur : 0.4, 'guard', false);
+          a.body.adrenaline = clamp(a.body.adrenaline + 0.15, 0, 1);
+          selfPercept(a, ev.summary || 'Something swings at you — you throw up your guard.', { reflex: 'guard', by: ev.by || null }, 0.95);
+          emit({ type: 'reflex', actor: a.id, reflex: 'guard' });
+        }
+      } else if (type === 'voice' || type === 'turn') {
+        const a = ev.actor ? sim.actors.get(ev.actor) : null;
+        const w = ev.by && sim.actors.get(ev.by);
+        if (a && a.active && !a.outside && !a.dead && w) {
+          if (!a.plan || !a.plan.step || a.plan.step.type === 'wait' || a.plan.step.type === 'hold' || (a.plan.step.type === 'act' && IDLE_ISH_MODES.has(a.plan.step.mode || ''))) a.yaw = yawTo(a.x, a.z, w.x, w.z);
+          else { a.gaze.actor = w.id; a.gaze.off = 0; }
+          emit({ type: 'reflex', actor: a.id, reflex: 'turn' });
+        }
+      } else if (type === 'cough') {
+        const a = ev.actor ? sim.actors.get(ev.actor) : null;
+        if (a && a.active && !a.outside && !a.dead) {
+          setOverlay(a, 'tense', ev.dur != null ? +ev.dur : 1.1, 'cough', false);
+          selfPercept(a, 'Smoke catches in your throat — you cough.', { reflex: 'cough' }, 0.7);
+          emit({ type: 'reflex', actor: a.id, reflex: 'cough' });
         }
       }
     };
@@ -1547,23 +2427,25 @@
         resetActorState(a, true);
         a.active = true;
       } else {
-        cancelPlan(a); a.outside = false; a.walking = false; a.mode = 'idle';
+        cancelPlan(a); a.outside = false; a.walking = false; a.mode = 'idle'; a.overlay = null;
       }
       return true;
     };
     sim.activeActors = function () {
       const out = [];
-      for (const a of sim.actors.values()) if (a.active && !a.outside) out.push({ id: a.id, name: a.name, role: a.role, x: a.x, z: a.z, yaw: a.yaw, mode: a.mode, intent: a.intent || a.lastIntent || 'idle', activity: a.activity || a.intent || a.mode || 'idle', gait: a.gait || null, fear: a.fear, order: a.order ? a.order.state : null });
+      for (const a of sim.actors.values()) if (a.active && !a.outside) out.push({ id: a.id, name: a.name, role: a.role, x: a.x, z: a.z, yaw: a.yaw, mode: displayedAction(a), walking: a.walking, intent: a.intent || a.lastIntent || 'idle', activity: activityOf(a), gait: a.gait || null, fear: a.fear, order: a.order ? a.order.state : null, overlay: a.overlay ? (a.overlay.kind + ':' + a.overlay.action) : null });
       return out;
     };
     sim.observe = function (id) {
       const a = sim.actors.get(id); if (!a) return null;
       return {
-        id: a.id, name: a.name, active: a.active, outside: a.outside, role: a.role, x: +a.x.toFixed(3), z: +a.z.toFixed(3), yaw: +a.yaw.toFixed(1),
-        mode: a.mode, walking: a.walking, intent: a.intent, activity: a.activity || a.intent || a.mode || 'idle', lastIntent: a.lastIntent, fear: +a.fear.toFixed(3), knownFire: a.knownFire,
+        id: a.id, name: a.name, active: a.active, outside: a.outside, hidden: !!a.hidden, dead: !!a.dead, role: a.role, x: +a.x.toFixed(3), z: +a.z.toFixed(3), yaw: +a.yaw.toFixed(1),
+        mode: a.mode, action: displayedAction(a), walking: a.walking, intent: a.intent, activity: a.activity || a.intent || a.mode || 'idle', lastIntent: a.lastIntent, fear: +a.fear.toFixed(3), knownFire: a.knownFire,
         order: a.order ? a.order.state : null,
         needs: { energy: +a.needs.energy.toFixed(2), warmth: +a.needs.warmth.toFixed(2), thirst: +a.needs.thirst.toFixed(2), social: +a.needs.social.toFixed(2), fun: +a.needs.fun.toFixed(2) },
-        plan: a.plan ? { intent: a.plan.intent, step: a.plan.i + '/' + a.plan.steps.length, type: a.plan.step && a.plan.step.type } : null,
+        body: { energy: +a.body.energy.toFixed(2), breath: +a.body.breath.toFixed(2), pain: +a.body.pain.toFixed(2), intoxication: +a.body.intoxication.toFixed(2), adrenaline: +a.body.adrenaline.toFixed(2), fearBody: +a.body.fearBody.toFixed(2), temperature: +a.body.temperature.toFixed(2) },
+        overlay: a.overlay ? { action: a.overlay.action, kind: a.overlay.kind } : null,
+        plan: a.plan ? { intent: a.plan.intent, step: a.plan.i + '/' + a.plan.steps.length, type: a.plan.step && (a.plan.step.type === 'goto' && a.plan.step.faceTo ? 'goto' : a.plan.step.type === 'speech' ? 'speech' : a.plan.step.type), priority: a.plan.priority, planId: a.plan.planId || null, stepType: a.plan.step && a.plan.step.type } : null,
         steering: !!(a.plan && a.plan.steer)
       };
     };
@@ -1571,7 +2453,137 @@
       const actors = []; for (const a of sim.actors.values()) actors.push(sim.observe(a.id));
       const objects = {};
       for (const o of sim.objectList) if (o.state !== 'intact') objects[o.id] = { state: o.state, k: +(clamp(o.t / o.fuel, 0, 1)).toFixed(2), intensity: +o.intensity.toFixed(2) };
-      return { time: +sim.time.toFixed(2), venue: sim.venueId, paused: sim.paused, env: Object.assign({}, sim.env), actors, objects, fire: { active: fireActiveNow(), level: +sim.fire.level.toFixed(2), smoke: +sim.fire.smoke.toFixed(2), burntOut: sim.fire.burntOut }, soot: { back: +sim.soot.back.toFixed(2), left: +sim.soot.left.toFixed(2), right: +sim.soot.right.toFixed(2), ceil: +sim.soot.ceil.toFixed(2), floor: +sim.soot.floor.toFixed(2) }, match: { phase: sim.match.phase, winner: sim.match.winner, hp: Object.assign({}, sim.match.hp) } };
+      return { time: +sim.time.toFixed(2), venue: sim.venueId, brainMode: sim.brainMode, paused: sim.paused, env: Object.assign({}, sim.env), actors, objects, fire: { active: fireActiveNow(), level: +sim.fire.level.toFixed(2), smoke: +sim.fire.smoke.toFixed(2), burntOut: sim.fire.burntOut }, soot: { back: +sim.soot.back.toFixed(2), left: +sim.soot.left.toFixed(2), right: +sim.soot.right.toFixed(2), ceil: +sim.soot.ceil.toFixed(2), floor: +sim.soot.floor.toFixed(2) }, match: { phase: sim.match.phase, winner: sim.match.winner, hp: Object.assign({}, sim.match.hp) } };
+    };
+    // --- V2 mind-facing observation / digest / checkpoint API
+    function availableActionsFor(a) {
+      const seated = isSeatedNow(a);
+      const out = [];
+      for (const d of catalog.list) {
+        if (d.kind === 'gait') continue;
+        if (seated) { if (d.posture && d.posture.indexOf('sit') < 0) continue; if (d.kind === 'pose' && d.id !== 'sit') continue; }
+        else { if (d.posture && d.posture.indexOf('stand') < 0) continue; }
+        out.push(d.id);
+      }
+      return out;
+    }
+    sim.observeForMind = function (actorId, sinceSeq) {
+      const a = sim.actors.get(actorId); if (!a) return null;
+      const since = sinceSeq == null ? 0 : +sinceSeq;
+      const per = []; let lastSeq = since;
+      for (const p of a.percepts) if (p.seq > since) { per.push(p); if (p.seq > lastSeq) lastSeq = p.seq; }
+      const vis = [];
+      if (!a.outside) {
+        for (const b of actorArr) {
+          if (b === a || !b.active || b.outside || b.hidden || b.dead) continue;
+          if (!inSight(a, b.x, b.z, b)) continue;
+          const d = dist(a.x, a.z, b.x, b.z);
+          vis.push({ id: b.id, name: b.name, role: b.role, zone: zoneOf(b.x, b.z), dist: +d.toFixed(2), facing: facingMe(b, a), doing: activityOf(b), action: displayedAction(b), posture: postureOf(b), holding: propsOf(b),
+            state: b.walking ? 'moving' : b.overlay && b.overlay.kind === 'startle' ? 'startled' : b.overlay && b.overlay.kind === 'flinch' ? 'flinching' : 'idle' });
+        }
+        const pl = sim.player;
+        if (pl && pl.active) {
+          const d = dist(a.x, a.z, pl.x, pl.z);
+          if (d <= sightRange() && (d < 2.4 || nav.lineFree(a.x, a.z, pl.x, pl.z))) vis.push({ id: 'player', name: pl.name || 'The stranger', role: 'player', zone: zoneOf(pl.x, pl.z), dist: +d.toFixed(2), facing: true, doing: 'standing', action: 'idle', posture: 'stand', holding: [], state: 'idle' });
+        }
+      }
+      const burning = [], burnt = [];
+      for (const o of sim.objectList) { if (o.state === 'burning') burning.push(o.id); else if (o.state === 'charred') burnt.push(o.id); }
+      const plan = a.plan;
+      const activePlan = plan ? { planId: plan.planId || null, intent: plan.intent || null, label: plan.label || null, step: plan.i, steps: plan.steps.length, stepType: plan.step ? (plan.step.op || plan.step.type) : null, priority: plan.priority == null ? 2 : plan.priority,
+        ttlLeft: plan.ttl != null ? +Math.max(0, plan.ttl - (plan.tTotal || 0)).toFixed(2) : null, elapsed: +(plan.tTotal || 0).toFixed(2), interruptible: plan.interruptible !== false, reflex: !!plan.reflex } : null;
+      const fireOn = fireActiveNow() || !!sim.fire.burntOut;
+      return {
+        actor: a.id,
+        self: { id: a.id, name: a.name, role: a.role, location: 'tavern', zone: a.outside ? null : zoneOf(a.x, a.z), posture: postureOf(a), action: displayedAction(a), walking: !!a.walking, speed: a.walking ? +a.speed.toFixed(2) : 0, gait: a.gait || null, holding: propsOf(a),
+          body: { energy: +a.body.energy.toFixed(2), breath: +a.body.breath.toFixed(2), pain: +a.body.pain.toFixed(2), intoxication: +a.body.intoxication.toFixed(2), adrenaline: +a.body.adrenaline.toFixed(2), fear: +a.fear.toFixed(2), temperature: +a.body.temperature.toFixed(2) },
+          activePlan, lastResult: a.lastResult ? Object.assign({}, a.lastResult) : null, overlay: a.overlay ? { action: a.overlay.action, kind: a.overlay.kind } : null, hidden: !!a.hidden, down: !!a.dead, outside: !!a.outside, x: +a.x.toFixed(2), z: +a.z.toFixed(2), yaw: +a.yaw.toFixed(1) },
+        scene: { venue: sim.venueId, timeOfDay: sim.env.timeOfDay, weather: sim.env.weather, smoke: +sim.fire.smoke.toFixed(2),
+          fire: fireOn ? { active: fireActiveNow(), level: +sim.fire.level.toFixed(2), smoke: +sim.fire.smoke.toFixed(2), burntOut: !!sim.fire.burntOut, burning, burnt } : null,
+          visible: vis, exits: ['door', 'window'], doorBlocked: doorBlocked(), anchors: Object.keys(anchors).filter(k => anchorFree(k, a.id)) },
+        percepts: per, lastSeq, availableVerbs: AVAILABLE_VERBS.slice(), availableActions: availableActionsFor(a)
+      };
+    };
+    sim.digest = function () {
+      const actors = [];
+      for (const a of actorArr) {
+        actors.push({ id: a.id, name: a.name, present: !!(a.active && !a.outside), active: !!a.active, outside: !!a.outside, zone: a.outside ? null : zoneOf(a.x, a.z), activity: activityOf(a), action: a.outside ? null : displayedAction(a), posture: postureOf(a),
+          intent: a.plan ? (a.plan.intent || null) : null, state: a.outside ? 'escaped' : a.dead ? 'down' : (a.overlay && a.overlay.kind === 'startle') ? 'startled' : 'ok', fear: +a.fear.toFixed(2) });
+      }
+      const burning = [], burnt = [];
+      for (const o of sim.objectList) { if (o.state === 'burning') burning.push(o.id); else if (o.state === 'charred') burnt.push(o.id); }
+      const d = { v: 1, time: +sim.time.toFixed(2), venue: sim.venueId, brainMode: sim.brainMode,
+        fire: { active: fireActiveNow(), level: +sim.fire.level.toFixed(2), smoke: +sim.fire.smoke.toFixed(2), burntOut: !!sim.fire.burntOut, burning, burnt },
+        actors, activeScene: sim.activeScene || null, notable: sim.notable.slice(-12), liveBeats: [] };
+      sim.lastDigest = d;
+      return d;
+    };
+    sim.drainNotable = function () { if (!sim.notable.length) return []; const o = sim.notable.slice(); sim.notable.length = 0; return o; };
+    function restoreObject(o, state, t) {
+      o.t = Math.max(0, +t || 0); o.burstIdx = 0; o._prog = 0; o.intensity = 0; o.spreads = [];
+      if (state === 'burning') {
+        o.state = 'burning'; o.spreads = (o.next || []).map(n => ({ id: n[0], at: n[1], done: o.t >= n[1] }));
+        if (o.bursts) while (o.burstIdx < o.bursts.length && o.t >= o.bursts[o.burstIdx][4]) o.burstIdx++;
+        o.intensity = clamp(o.t / 1.4, 0, 1) * (0.35 + 0.65 * clamp((o.fuel - o.t) / 2.2, 0, 1));
+        o._prog = clamp(0.12 + 0.88 * o.t / (o.fuel * 0.62), 0, 1);
+      } else if (state === 'charred') { o.state = 'charred'; o.t = Math.max(o.t, o.fuel || 0); o._prog = 1; o.intensity = 0; }
+      else { o.state = 'intact'; o.t = 0; }
+    }
+    sim.getCheckpoint = function () {
+      const objects = {};
+      for (const o of sim.objectList) if (o.state !== 'intact') objects[o.id] = { state: o.state, t: +o.t.toFixed(2) };
+      const actors = {};
+      for (const a of actorArr) {
+        const e = { active: !!a.active, present: !!(a.active && !a.outside), outside: !!a.outside, x: +a.x.toFixed(2), z: +a.z.toFixed(2), yaw: +a.yaw.toFixed(1), mode: a.mode, fear: +a.fear.toFixed(2), knownFire: !!a.knownFire,
+          body: { energy: +a.body.energy.toFixed(2), breath: +a.body.breath.toFixed(2), pain: +a.body.pain.toFixed(2), intoxication: +a.body.intoxication.toFixed(2), adrenaline: +a.body.adrenaline.toFixed(2), fearBody: +a.body.fearBody.toFixed(2), temperature: +a.body.temperature.toFixed(2) },
+          hidden: !!a.hidden, dead: !!a.dead, items: (a.items || []).slice() };
+        if (a.plan && a.plan.managed && !a.plan.reflex && a.plan.sourceProgram) e.plan = { intent: a.plan.intent, label: a.plan.label || null, priority: a.plan.priority, ttl: a.plan.ttl, interruptible: a.plan.interruptible, stepIndex: Math.min(a.plan.i, Math.max(0, a.plan.steps.length - 1)), elapsed: +(a.plan.tTotal || 0).toFixed(2), program: a.plan.sourceProgram };
+        actors[a.id] = e;
+      }
+      return { v: 1, venue: sim.venueId, time: +sim.time.toFixed(2), fire: { active: fireActiveNow(), burntOut: !!sim.fire.burntOut }, objects,
+        pending: sim.pending.map(p => ({ id: p.id, in: +Math.max(0, p.at - sim.time).toFixed(2) })),
+        soot: { back: +sim.soot.back.toFixed(3), left: +sim.soot.left.toFixed(3), right: +sim.soot.right.toFixed(3), ceil: +sim.soot.ceil.toFixed(3), floor: +sim.soot.floor.toFixed(3) }, actors };
+    };
+    sim.applyCheckpoint = function (cp) {
+      if (!cp || typeof cp !== 'object' || cp.v !== 1) return false;
+      // scene resets first (venue layout, objects, nav), then checkpoint state is laid on top
+      if (cp.venue && venues[cp.venue] && cp.venue !== sim.venueId) sim.setVenue(cp.venue); else sim.reset();
+      sim.drainEvents();
+      for (const id of Object.keys(cp.objects || {})) { const o = sim.objects[id], st = cp.objects[id]; if (o && st) restoreObject(o, st.state, st.t); }
+      // scheduled ignitions (spread start delays) are part of the fire timeline
+      if (Array.isArray(cp.pending)) for (const p of cp.pending) if (p && p.id && sim.objects[p.id] && sim.objects[p.id].state === 'intact') { const inS = Math.max(0, +p.in || 0); if (inS > 0) sim.pending.push({ id: p.id, at: sim.time + inS }); else { const o = sim.objects[p.id]; o.state = 'burning'; o.t = 0; o.spreads = (o.next || []).map(n => ({ id: n[0], at: n[1], done: false })); } }
+      if (cp.soot) for (const k of Object.keys(sim.soot)) sim.soot[k] = clamp(+cp.soot[k] || 0, 0, 1);
+      sim.fire.active = fireActiveNow(); sim.fire.burntOut = !!(cp.fire && cp.fire.burntOut); sim.fire.level = 0; sim.fire.smoke = sim.fire.burntOut ? 0.45 : 0;
+      for (const o of sim.objectList) if (o.state === 'burning') { sim.fire.active = true; sim.fire.level = clamp(sim.fire.level + o.intensity, 0, 1); sim.fire.smoke = Math.min(0.62, Math.max(sim.fire.smoke, 0.1)); }
+      rebuildNav();
+      for (const id of Object.keys(cp.actors || {})) {
+        const a = sim.actors.get(id), s = cp.actors[id]; if (!a || !s) continue;
+        if (a.plan) cancelPlan(a, true);
+        a.overlay = null; a.active = !!s.active; a.outside = !!s.outside; a.hidden = !!s.hidden; a.dead = !!s.dead;
+        a.x = +s.x || 0; a.z = +s.z || 0; a.yaw = +s.yaw || 0; a.mode = s.mode || 'idle'; a.walking = false; a.speed = 0; a.gait = null;
+        a.fear = clamp(+s.fear || 0, 0, 1); a.knownFire = !!s.knownFire; a.startleUntil = 0; a.reflexHoldUntil = 0;
+        if (s.body) for (const k of BODY_KEYS) if (s.body[k] != null) a.body[k] = clamp(+s.body[k] || 0, 0, 1);
+        a.items = Array.isArray(s.items) ? s.items.slice() : [];
+        a.percepts.length = 0; a.lastResult = null; a.overlay = null; a.gaze = { actor: null, off: 0, nextAt: 0 }; a.idleNext = 0; a.coughAt = 0; a.activity = ''; a.label = '';
+        if (a.outside) continue;
+        if (s.plan && s.plan.program) {
+          try {
+            const compiled = compileProgram(a, s.plan.program);
+            if (compiled.steps.length) {
+              const pi = clamp((s.plan.stepIndex | 0), 0, compiled.steps.length - 1);
+              setPlan(a, compiled.steps, s.plan.intent || 'directive', { label: s.plan.label || null, reserves: compiled.reserves, priority: s.plan.priority != null ? s.plan.priority : 4, startAt: pi, elapsed: +s.plan.elapsed || 0,
+                ttl: s.plan.ttl != null ? Math.max(0.5, +s.plan.ttl - (+s.plan.elapsed || 0)) : null, interruptible: s.plan.interruptible !== false, managed: true, planId: 'pl_resume_' + id + '_' + Math.round(sim.time * 10), sourceProgram: s.plan.program });
+            }
+          } catch (e) { /* stale program on resume -> body keeps idle */ }
+        }
+      }
+      // a room that is still on fire after resume: present actors will notice it shortly (reflex notice -> percept -> mind decides)
+      if (fireActiveNow() || sim.pending.length) {
+        for (const a of actorArr) if (a.active && !a.outside && !a.knownFire) a.noticeAt = sim.time + 0.3 + a.voice * 0.5 + rng() * 0.2;
+      }
+      updatePartPoses();
+      emit({ type: 'checkpoint.applied' });
+      return true;
     };
     const validSteps = new Set(['goto', 'act', 'wait', 'face', 'say', 'exit']);
     sim.steer = (function (orig) {
@@ -1602,8 +2614,11 @@
         a.needs = { energy: 0.86, warmth: 0.82, thirst: 0.8, social: 0.72, fun: 0.68 };
         a.workDrive = 0.25 + a.voice * 0.35; a.hp = 100; a.guardUntil = 0;
         a.mode = 'idle'; a.walking = false; a.speed = 0;
+        resetBodyState(a);
       }
       sim.reserved.clear();
+      sim.notable.length = 0;
+      sim.activeScene = null;
       sim.scheduledSays.length = 0;
       sim.event = { kind: null, by: null, until: 0, id: (sim.event && sim.event.id) || 0 };
       sim.musicAt = sim.time + 24 + rng() * 8;
@@ -1707,7 +2722,30 @@
     };
     sim.choreo = function (state, id, info, t, idx) {
       const a = sim.actors.get(id); if (!a) return null;
-      return { x: a.x, z: a.z, yaw: a.yaw, mode: a.mode || 'idle', walking: !!a.walking, speed: a.speed || 0.78, gait: a.walking && a.gait ? a.gait : undefined };
+      const out = { x: a.x, z: a.z, yaw: a.yaw, mode: a.mode || 'idle', walking: !!a.walking, speed: a.speed || 0.78, gait: a.walking && a.gait ? a.gait : undefined };
+      if (sim.brainMode !== 'offline') {
+        // overlays (reflex / emote / idle fidget): shown instead of the base action; a 'pause' overlay also freezes the current step
+        if (a.overlay) {
+          if (a.overlay.pause) { out.mode = a.overlay.action; out.walking = false; out.gait = undefined; out.speed = 0.78; return out; }
+          if (!a.walking) out.mode = a.overlay.action;
+        }
+        // gaze: subtle yaw offset only when idle-like and not already facing a step target
+        if (!out.walking) {
+          const m = out.mode || 'idle';
+          const st = a.plan && a.plan.step;
+          const facing = !!(st && (st.faceTo || st.actor || st.face != null || st.type === 'speech' || st.type === 'face'));
+          if (!facing && IDLE_ISH_MODES.has(m) && a.gaze) {
+            const g = a.gaze; let tx = null, tz = null;
+            if (g.actor === 'player') { if (sim.player.active) { tx = sim.player.x; tz = sim.player.z; } }
+            else if (g.actor) { const o = sim.actors.get(g.actor); if (o && o.active && !o.outside && !o.hidden && !o.dead && inSight(a, o.x, o.z, o)) { tx = o.x; tz = o.z; } }
+            if (tx != null) {
+              const dy = ((yawTo(a.x, a.z, tx, tz) - out.yaw + 540) % 360) - 180;
+              out.yaw = out.yaw + clamp(dy, -24, 24) * 0.85;
+            } else if (g.off) out.yaw = out.yaw + g.off;
+          }
+        }
+      }
+      return out;
     };
     sim.drainEvents = function () { if (!sim.events.length) return noEvents; const out = sim.events; sim.events = []; return out; };
     sim.fireSmokeLevel = () => clamp(sim.fire.smoke, 0, 0.92);
@@ -1723,13 +2761,18 @@
           if (sim.time < q.at) continue;
           sim.scheduledSays.splice(i, 1);
           const a = sim.actors.get(q.id);
-          if (a && a.active && !a.outside) emit({ type: 'say', actor: a.id, name: a.name, text: q.text, kind: 'bark' });
+          if (a && a.active && !a.outside) emitSay(a, q.text, 'bark');
         }
       }
       if (sim.event.kind && sim.time >= sim.event.until) sim.event.kind = null;
       updateFire(dt);
-      updateMatch(dt);
-      for (const a of actorArr) if (a.active && !a.outside) { updateNeeds(a, dt); updatePlan(a, dt); }
+      const offline = sim.brainMode === 'offline';
+      if (offline) updateMatch(dt);
+      for (const a of actorArr) if (a.active && !a.outside) { if (offline) updateNeeds(a, dt); updateBody(a, dt); updatePlan(a, dt); }
+      if (!offline) {
+        sim.senseAcc = (sim.senseAcc || 0) + dt;
+        if (sim.senseAcc >= 0.1) { const sdt = sim.senseAcc; sim.senseAcc = 0; sensoryTick(sdt); }
+      }
       sim.brainAcc = (sim.brainAcc || 0) + dt;
       if (sim.brainAcc >= BRAIN_DT) {
         const step = sim.brainAcc; sim.brainAcc = 0;
@@ -1763,7 +2806,7 @@
     0x9a8d7c
   ];
 
-  const api = { createSim, DEFAULT_SCENE, BURNT_PALETTE, makeActions };
+  const api = { createSim, DEFAULT_SCENE, BURNT_PALETTE, makeActions, describeActions, actionDescriptor, SCENE_DESCRIPTORS, ZONE_ANCHORS, DEFAULT_STYLE, DEFAULT_BODY };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.EGLiving = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
