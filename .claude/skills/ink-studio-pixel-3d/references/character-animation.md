@@ -1440,3 +1440,23 @@ default and is byte-identical to the previous utility demo (event stream + snaps
 - The player proxy is only visible to `observeForMind`/gaze when `setPlayer({active:true})`; the stage activates it during game tavern scenes.
 - Checkpoint never stores splat/palette/bone data; the stage restores soot/palette/burn from `state.scene`/`checkpoint` (wiring into `/api/turn` + resume is M3/M4).
 - Next (M1): `public/scene/mock-mind.js`, `public/scene/mind.js` scheduler (wakeups P0–P5, deadlines, coalescing, stale drop, budgets), Lab `Mind mode` switch + Mind Inspector.
+
+## 8. Story core prototype S0 + inventory of existing location assets
+
+Feature: **unique detective cases for the LLM-mind simulation** (`docs/STORY_CORE_V2.md`).
+
+### Existing locations found (before prototyping the rest)
+- **Tavern interior (ready, v2 diorama + living sim):** `examples/elderglen-v2/public/scene/tavern.js`, `tavern-stage.js`, `living.js`, `cast.js`.
+- **Village square (preliminary, legacy Ink Studio scene):** `examples/elderglen/square.js` (`EGMakeSquare`, scene `village_square`, 7 hotspots: `goto_tavern`, `goto_stables`, `goto_herbalist`, `goto_castle`, `goto_forest`, `well`, `stalls`), preview `docs/previews/village-square.png`, reference `.claude/skills/ink-studio-pixel-3d/references/square.reference.js`. Doubles as the exterior hub for the tavern and the stables.
+- **Castle exterior (exists in the `castle` worktree, not in `main`):** `D:\eg\end-of-eg-castle\examples\elderglen\castle.js` + `keep-paint.js` (branch `feat/castle-exterior`), previews `castle-720p.png`, `castle-awake-720p.png`.
+- **Herbalist hut exterior (exists in the `castle` worktree, not in `main`):** `herbalist.js` + `hut-paint.js` (branches `feat/heartwood-v19`, `feat/herbalist-mere-v7`), previews `herbalist-720p.png`, `herbalist-scene-app.png`.
+- **Still to prototype (S1):** `stables_in` (barn/yard), `hut_in` (hearth/shelves), `castle_in` (great hall/solar/stair), `forest` (path/clearing/mere bank). Eight spaces total; see `EGStoryCore.SPACES` and `SPACES_BY_LOCATION`.
+- Legacy 256×256 location icons (UI/map): `examples/elderglen/assets/locations/*.png`. Cast looks for all 24 characters already exist in `cast.js` (`LOOKS`, `ALL_IDS`); the live sim currently runs only `mira, bram, igan, elyra` (`SIM_IDS` in `tavern-stage.js`).
+
+### `public/scene/story-core.js` (pure module, browser `EGStoryCore` + Node)
+- Kernel-compatible draws: `skeletonDraw(seed)` uses the same `rngFor(seed,'skeleton','world')` order (killer → frame → victim) and `clueLayout(seed)` as `engine/world.js` (seed 12345 → Mira / Bram / Willa Ash with the same 9 clue locations).
+- `generateCase(seed)` → case constellation (JSON ≤ ~25 KB): `truth`, `murder` site (place + space), `source` (who held the missing means), `witness` + `witness2` (saw / why silent / breaking point), `frameSetup` (planted lead), 1–2 `layers` of 7 (ledger/writ, Lady's letters, Igan's debt, Mira's road, rebel pledge, old pact, wyrm), `magic` (+ `omenClue o1` only lore-aware actors can read), 9 clue passports (`c1–c3` definitive implicate killer, `c4` implicates the frame, `c5–c6` generic false leads, `c7–c9` layer hooks; physical flags burnable/stealable/plantable), cast sheets (secret/alibi/knows/tells/breakingPoint) for 6 core + 18 extra profiles, and `gates` for the 8 spaces (locked `hut_in` ward, locked `castle_in` guards, night-locked `forest`; per-seed methods: offering/invite/stealth/night/token, report/lady_invite/service/summons-or-disguise, daylight/elyra_token/forest_bond).
+- `checkCase(cs)` invariants (tamper-proof), `varietyReport(cases)`, `caseSummary(cs)`.
+- Variety measured on 300 seeds (`i*7919+13`): all 5 killers, all 6 frames, 10 sources, 12 sites, 17 witnesses, 21 layer pairs, 16 gate variants, **299 unique combos / 300**, 0 check failures. `tools/test-story.cjs` — **10/10**.
+- Docs: `docs/STORY_CORE_V2.md` (thesis, inventory, spaces/gates, constellation schema, clue/character passports, old magic, testimony/pressure, Director v2, endings, playtest protocol, state contracts, S0–S6 milestones, risks).
+- Next: S1 location prototypes + `setLocation` stage registry; S2 village cast (Lord, Lady, guards, spies) in the living sim; S3 kernel wiring (`state.case/gates/testimony`, physical clues, burning evidence); S4 magic; S5 Director v2 scenes; S6 playtests.
