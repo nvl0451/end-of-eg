@@ -162,7 +162,15 @@
       h.intervention(0,2,-4.89,2.7,2.85,'lattice');
     },
     castle_in(h){
-      const {variant}=h;
+      const {variant}=h, dynasty=variant===3;
+      const jade=[0x050c0d,0x0b1919,0x142b28,0x23443c,0x40655a,0x759584,0xb7c7aa];
+      const bronze=[0x140f0b,0x30271c,0x5b482c,0x8e723e,0xc0a067,0xf1d49a];
+      // Veins follow a warped field across the polished stone, with fine mineral inclusions.
+      function marble(x,y,t){
+        const p=x*.13+y*.066+sin(y*.17+x*.034)+.38*sin(x*.32-y*.23)+.1*cos(x*.74+y*.4);
+        const grain=abs(sin(p+.1*sin(p*13)));
+        return shade(jade,t+.21*cos(p*2)+.18*sin(y*.26+x*.14)+(grain<.049?1.31:grain<.13?.47:0));
+      }
       const {box,ball,tube,limb,face,pane,haze,hs,L,atlas,stone,table}=h;
       const slate=mat(0,1,1,2,3,4), basalt=mat(0,0,1,2,3), rim=mat(1,2,3,4,5);
       // Soft transitions within one hue ramp keep the coloured glass free of stipple.
@@ -187,22 +195,38 @@
           const light=2.2*(1-distance)**2+.95*hs(block,course,2);
           const streak=hs(floor(i/3),floor(j/61),3)*.28+.17*sin(i*.36+j*.046);
           if(edge===0||v===11||chip>.91&&(edge<3||v<2))return 0x080d15;
+          if(dynasty)return marble(i,j,light+.47+streak+(v===0?.85:0));
           return shade(slateTones,.52+light+streak+(v===0?.85:0)+(edge===1?.26:0));
         });
       }
       // The centre aisle has deep joints and broken reflections from the high glass.
       face([-19,.012,10],[38,0,0],[0,0,-36],768,720,(u,v)=>{
         const x=abs(u-384), a=floor(v/28), b=floor((x+28*(a%2))/56);
+        if(dynasty&&x<33&&v>365){
+          const y=abs(v%48-24),fold=.22*sin(x*.58)+.11*cos(v*.43)+.11*hs(floor(x/2),floor(v/5));
+          if(x===31||x===25||x>25&&abs(v%10-5)===x-26)return shade(bronze,3.2+fold);
+          if(x>24)return 0x111a14;
+          const knot=abs(x+y-18)<1.15||abs(x+abs(y-12)-9)<.9;
+          return shade(jade,1.14+fold+(knot?.85:0)+.36*cos(v*.13));
+        }
         if(x<33&&v>365){
           if(x===31||x===26||x>26&&abs(v%14-7)===x-26)return 0x784736;
           return shade([0x100b12,0x210b14,0x340e18,0x541522],1.68+.18*hs(floor(x/3),floor(v/6))+.21*sin(v*.045)+.22*cos(x*.33)+.1*cos(v*.31));
         }
         const bands=abs(x-57), joint=(x+28*(a%2))%56;
+        if(dynasty&&bands<9){
+          const inlay=bands<1||bands===8||abs(bands-abs(v%16-8))<.8;
+          return inlay?shade(bronze,2.1+.52*cos(v*.07)):0x0b1111;
+        }
         if(bands<1||abs(bands-8)<1)return 0x464042;
         if(bands<8)return 0x1c2633;
         const axis=x+sin(v*.19)*0.37+hs(b,a)*2,beam=Math.exp(-axis*axis/1200);
         const edge=v%28===0||joint===0;
         const ref=beam*(.9+.3*cos(axis*.21)+.16*sin(v*.27));
+        if(dynasty){
+          const pool=Math.exp(-((axis-103)**2)/360);
+          return marble(u+hs(a,b)*38,v,1.03+hs(a,b)*.62+pool*1.35+ref*2.7-(edge?1.25:0));
+        }
         return shade([0x06090e,0x0e151e,0x192431,0x2d3944,0x495258,0x65584d],
           .58+hs(a,b)*.34+ref*2.7+.23*sin(v*.43+x*.048)+.18*hs(floor(u/9),floor(v/3))+Math.exp(-((axis-106)**2)/440)*.96-(edge?.79:0));
       });
@@ -279,6 +303,14 @@
         pane(s*5.92,2.32,-11,1.55,8.5,42,238,(u,v)=>{
           const a=u-21,n=hs(floor(u/4),floor(v/18));
           if(v>222-abs(a)*1.8+hs(u,1)*18)return null;
+          if(dynasty){
+            const fold=sin(u*.53+v*.009)+.43*cos(u*.93);
+            const d=abs(a),crest=hypot(a,v-72),border=d===18||d===15&&v%7<4;
+            const crown=v>37&&v<54&&d<12&&v>38+abs(d%6-3)*3;
+            const sigil=abs(crest-13)<1||crown||v>61&&v<152&&abs(a-s*8*sin(v*.093))<1.6;
+            if(border||sigil)return shade(bronze,3.07+fold*.75+n*.38);
+            return shade(jade,1.65+fold*.78+n*.26-v*.003);
+          }
           if(abs(abs(a)-18)<1||v>38&&v<151&&abs(a-10*sin(v*.085))<1.6)return n<.45?0x604137:0x7f6041;
           return shade([0x08070b,0x190b13,0x300f19,0x481320,0x591e27],1.84+sin(u*.48)+n*.26-v*.004);
         });
@@ -288,7 +320,7 @@
         const x=s*6.86,z=-2.41;
         box(x,0,z,1.58,1.46,1.3,stone,.29); facing(x,z+.79,1.58,1.46,s);
         box(x,1.43,z,1.79,.16,1.47,slate,.21);
-        const robes=mat(0,1,29,2,23,3,4);
+        const robes=dynasty?mat(0,1,29,2,3,4,5):mat(0,1,29,2,23,3,4);
         tube([x,1.72,z],[x,4.78,z],.81,.49,robes,.22);
         for(let i=-4;i<=4;i++){
           const a=i*.34;
@@ -304,6 +336,23 @@
         tube([x,4.35,z+1],[x,1.71,z+1],.094,.018,rim,.11);
         box(x,3.79,z+1,.92,.077,.11,gold,.11);
         ball(x,4.41,z+1,.119,.149,.12,gold,.1);
+        if(dynasty){
+          // A weathered gorget with linked plates and a cast brass clasp.
+          for(const dir of sides){
+            limb([[x+dir*.42,5.02,z+.43],[x+dir*.29,4.72,z+.58],[x,4.56,z+.68]],.041,.033,gold);
+            for(let k=0;k<4;k++){
+              const y=4.81-.144*k;
+              limb([[x+dir*.14,y,z+.59],[x+dir*.41,y-.05,z+.61],[x+dir*.55,y+.06,z+.45]],.046,.026,rim);
+            }
+          }
+          ball(x,4.57,z+.705,.12,.17,.061,gold,.079);
+          pane(x,5.24,z+.697,.59,.56,25,26,(i,j)=>{
+            const a=abs(i-12);
+            if(j<2+a*.7||a>9-j*.19)return null;
+            if(j===10&&a>2&&a<7)return 0x020609;
+            return shade(jade,.65+1.35*cos(i*1.04)+.37*cos(j*.47));
+          });
+        }
         // Engraved borders follow the robe's folds, broken by the sword arm.
         for(const t of sides){
           face([x+t*.22,1.72,z+.78],[t*.127,0,-.045],[t*.22,2.1,-.38],7,100,(u,v)=>{
@@ -315,6 +364,11 @@
         // Cut facets catch cold light on the blade. Recesses stay black.
         pane(x,1.76,z+1.15,.22,2,11,94,(u,v)=>{
           if(v>82+2*Math.min(u,10-u))return null;
+          if(dynasty){
+            const edge=u===0||u===10||u===5;
+            if(u===4&&v%12<6)return 0x937941;
+            return shade([0x0c1819,0x233434,0x526b65,0x89a69a,0xe5dfb9],(edge?3.5:u<5?1.04:2.26)+.27*sin(v*.38));
+          }
           return shade(rock,u===5?6:u<5?2.36+v*.013:4.96-v*.012);
         });
         for(const t of sides){
@@ -350,7 +404,7 @@
       }
       // The assize throne. Each projecting finial breaks the silhouette of the moon.
       const gilt=[0x180f11,0x382121,0x69412a,0x96603b,0xcd9254,0xffdb8b];
-      const velvet=[0x0b080e,0x200b14,0x3c0e18,0x5c1621,0x802130];
+      const velvet=dynasty?jade:[0x0b080e,0x200b14,0x3c0e18,0x5c1621,0x802130];
       const dusk=[0x05080d,0x101622,0x192331,0x2d3e50,0x557180,0x91abb3];
       pane(0,2.4,-20.3,12,16,324,432,(i,j)=>{
         const x=i-162,a=abs(x),y=j-180,r=hypot(x,y);
@@ -363,11 +417,15 @@
           return shade([0x260610,0x630b19,0x9e1520,0xe64325,0xff9750],3.7-u*.07-.008*abs(j-193)+.38*sin(j*.093+bay)-(lead?1.6:0));
         }
         if(variant===3){
-          const vein=sin(j*.037)*8+cos(j*.104)*3;
-          const span=9+j*.21+16*sin(j*.055)+8*sin(j*.12);
-          const edge=abs(x-vein)-span;
-          if(edge>0)return shade(rock,.63+.55*cos(x*.17+j*.023)+Math.max(0,2-edge*.19));
-          return shade([0x072129,0x105045,0x209975,0x7ad59c,0xd7ffb9],1.3-edge*.043+.34*sin(j*.038)+.22*sin(x*.52));
+          const vein=sin(j*.037)*7+cos(j*.104)*3;
+          const span=15+j*.24+7*sin(j*.055)+3*sin(j*.12);
+          const edge=abs(x-vein)-span+3*sin(j*.24+x*.08)+2*sin(j*.49);
+          if(edge>0)return marble(x*.6,j*.6,.42+.45*cos(x*.17+j*.023)+Math.max(0,2-edge*.19));
+          const shaft=.6*cos(x*.16+j*.009)+.22*cos(x*.35+j*.024);
+          const spire=floor((x+180)/16);
+          const skyline=161+hs(spire,7)*74+abs((x+180)%16-8)*4;
+          if(j>skyline&&a>14)return shade(jade,1.08+hs(spire,3)*.65+(j-skyline)*.008);
+          return shade([0x061516,0x0a3b30,0x218660,0x6cd69b,0xd7ffb9],1.7-edge*.039+shaft-abs(j-160)*.005);
         }
         const sky=3.6-r*.018+.25*sin(j*.09+.49*sin(x*.05));
         if((a+26)%53<3||abs(j-28-a*.93)<3)return 0x080c12;
@@ -388,6 +446,21 @@
         haze([0,10,-18],6.8,.071,'#b02426');
       }
       if(variant===3){
+        // Tapered ridges on the hanging roots. Lit edges follow the bends.
+        let rootId=0;
+        function tendril(a,b,r,seed){
+          const points=[],uvs=[],triangles=[];
+          for(let q=0;q<=12;q++){
+            const t=q/12,w=r*(1-t*.98),bend=sin(PI*t)*r*(sin(t*8+seed)*1.13+.34*cos(t*19));
+            for(const sign of sides){
+              points.push(a[0]+(b[0]-a[0])*t+bend+sign*w,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t);
+              uvs.push((1+sign)/2,t);
+            }
+            const n=q*2;
+            if(q)triangles.push(n-2,n-1,n,n,n-1,n+1);
+          }
+          atlas.mesh({points,uvs,triangles},12,80,(u,v)=>shade(jade,.24+.73*sin(u*1.6+v*.11)+2.25*(u/11)**4),{id:'hang-'+rootId++});
+        }
         // Fractured ribs on either side of the breach. Roots descend from the vault.
         for(const s of sides){
           for(let k=0;k<7;k++){
@@ -397,11 +470,13 @@
             const base=[s*(6.55+k*.24),16,-12+k*.54];
             const elbow=[s*(4.41+hs(k,s)*1.7),11.47+hs(k,1)*2,-12+k*.54];
             const tip=[s*(1.14+hs(k,8)*3),8+hs(k,6)*4,-12+k*.54];
-            limb([base,elbow,tip,[tip[0]-.67*s,tip[1]-1,tip[2]]],.29,.018,basalt);
-            limb([elbow,[elbow[0]-.83*s,elbow[1]-1.74,elbow[2]], [elbow[0]-.56*s,elbow[1]-3.4,elbow[2]]],.12,.012,slate);
+            tendril(base,elbow,.24,k);
+            tendril(elbow,tip,.174,k+3);
+            tendril(elbow,[elbow[0]-.73*s,elbow[1]-1.71-hs(k,s)*2.34,elbow[2]],.098,k);
+            tendril(tip,[tip[0]-.26*s,tip[1]-hs(k,s)*1.62,tip[2]],.045,k+7);
           }
         }
-        haze([0,9,-18],6.3,.092,'#198764');
+        haze([0,9,-18],6.3,.057,'#198764');
       }
       // Recesses of black iron, gold leaf worn away along the ribs.
       for(let i=-6;i<=6;i++){
@@ -425,6 +500,15 @@
         if(abs(edge-9)<1||x===24)return 0x905637;
         return shade(velvet,3.6-x*.079+.38*cos(i*.53)-j*.008);
       });
+      // Inlaid imperial sunburst around the removable seal.
+      if(dynasty)for(const side of sides){
+        pane(side*1.22,2.93,-15.08,.46,1.96,19,78,(i,j)=>{
+          const a=abs(i-9);
+          if(a>8)return null;
+          if(a===7||abs(a-5*sin(j*.21))<1)return shade(bronze,3.5+.7*sin(j*.37));
+          return marble(i,j,1.6);
+        });
+      }
       h.intervention(0,4.65,-16.14,1.3,1.6,'seal');
       for(const s of sides){
         for(const x of [1.23,1.62]){
@@ -757,8 +841,8 @@
     opts = opts || {};
     const kit = opts.kit, G = opts.G || root.EGCast;
     // Keep cast indices intact. Use the landscape slots for additional slate tones.
-    // Art review: ?hall=1, 2 or 3. No parameter keeps the released hall.
-    const variant=def.id==='castle_in' ? Number(opts.hall ?? new URLSearchParams(root.location?.search || '').get('hall')) : 0;
+    // Art review: ?hall=1, 2 or 3. The green court is the default. Use hall=0 for the original.
+    const variant=def.id==='castle_in' ? Number(opts.hall ?? new URLSearchParams(root.location?.search || '').get('hall') ?? 3) : 0;
     const env = def.id === 'castle_in' ? [
       0x06080e,0x101621,0x202c3b,0x36495a,0x566d7c,0x829eaa,0xa2b4bf,0xe1e7de,
       0x100d12,0x22181b,0x392226,0x603329,0x874732,0xa76140,0xd18e56,
@@ -769,13 +853,16 @@
     const schemes = {
       1:[0x08090c,0x151619,0x2a2929,0x48433d,0x686153,0x968870,0xcac1aa,0xffefd0],
       2:[0x070810,0x15131f,0x282437,0x41364b,0x68495b,0x97737c,0xc6abb0,0xffe6d3],
-      3:[0x030a0c,0x0b191c,0x132e32,0x204844,0x33675c,0x549485,0x99ccaf,0xe2ffda]
+      3:[0x030708,0x0d1616,0x192b29,0x2d4640,0x536d61,0x859d88,0xb6c4a4,0xe2e1bb]
     };
     if(schemes[variant]){
       env.splice(0,8,...schemes[variant]);
       env.splice(29,4,...schemes[variant].slice(1,5));
       if(variant===2)env.splice(18,4,0x300913,0x640c19,0xa52025,0xed5235);
-      if(variant===3)env.splice(18,4,0x0b1014,0x122127,0x1f4242,0x409b87);
+      if(variant===3){
+        env.splice(8,14,0x120f0c,0x241d16,0x392f21,0x5a492f,0x816337,0xb59459,0xdaba7b,0x6a542d,0xb19454,0xe2c688,0x091315,0x102420,0x235246,0x4ea480);
+        env.splice(29,5,0x122021,0x233634,0x296964,0x62baa0,0xd7d4a9);
+      }
     }
     const PAL = G && G.padPalette ? G.padPalette(env) : env.slice();
     const KIT = kit.KIT, V = KIT.V;
