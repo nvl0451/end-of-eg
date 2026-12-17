@@ -24,7 +24,7 @@
       [['hearth','The green still',-3,1.4,-3],['shelves','Nightshade press',3,2,-4],['table','Herbarium',0,1,-1.7],['ward','Rowan lattice',0,3,-5],['go_square','Door to the mere',5,1,2]]),
     castle_in:place('castle_in','castle_in','lord_castle','Hall of the Shed Skin',53,14,3.55,
       [[-1.95,-5,15],[2.1,-3,-30],[-3.4,-1,25],[4.4,1,-35],[-4.8,1,35],[-2.65,2,35],[1.2,2,0],[3,3,-30]],
-      [['throne','The coiled throne',0,4,-16],['banner_w','Harmon standard',-6,5,-12],['table','Treaty table',-6,1,-2],['solar','Lady’s solar',9,4,-11],['go_square','Keep gate',0,1,5]]),
+      [['throne','The coiled throne',0,4,-16],['banner_w','Harmon standard',-6,5,-12],['table','Treaty table',-5.36,1,-2],['solar','Lady’s solar',9,4,-11],['go_square','Keep gate',0,1,5]]),
     stables:place('stables','stables_in','stables','The Night Yard',21,10,2,
       [[-1,0,20],[1,1,-10],[-3,2,40],[3,2,-40],[0,3,0],[3,0,-30]],
       [['horse','The black mare',-3,1.8,-2],['middle_stall','Hayloft ladder',0,2,-4],['trough','Water trough',3,1,-2],['go_square','Yard gate',0,1,4]]),
@@ -164,22 +164,30 @@
     castle_in(h){
       const {box,ball,tube,limb,face,pane,haze,hs,L,atlas,stone,table}=h;
       const slate=mat(0,1,1,2,3,4), basalt=mat(0,0,1,2,3), rim=mat(1,2,3,4,5);
+      // Soft transitions within one hue ramp keep the coloured glass free of stipple.
+      function shade(r,t){
+        const q=Math.max(0,Math.min(r.length-1.001,t)),i=floor(q),k=q-i;
+        let c=0;
+        for(const shift of [16,8,0])c|=Math.round(((r[i]>>shift)&255)*(1-k)+((r[i+1]>>shift)&255)*k)<<shift;
+        return c;
+      }
       const pick=(r,v)=>r[Math.min(r.length-1,Math.max(0,floor(v)))];
       const rock=[0x050810,0x0b101e,0x11192b,0x18263b,0x253650,0x374963,0x536281];
-      const glassBlue=[0x0b111c,0x142034,0x203347,0x38556a,0x54758b,0x7394b6,0xc0d8d1];
+      const glassBlue=[0x070b13,0x101a22,0x182b36,0x304550,0x587481,0x8eabb3,0xc6d3cc];
       // The centre aisle has deep joints and broken reflections from the high glass.
       face([-19,.012,10],[38,0,0],[0,0,-36],768,720,(u,v)=>{
-        const x=abs(u-384), t=hs(u,v), a=floor(v/18), b=floor((x+18*(a%2))/36);
-        const bands=abs(x-57);
-        if(bands<2||abs(bands-10)<1)return 0x313442;
-        if(bands<10)return (v+x)%9===0?0x352c2d:0x111625;
-        if(v%18<1||(x+18*(a%2))%36===0)return 0x050713;
-        const pool=Math.max(0,1-x/145), glint=hs(floor(u/7),v);
-        const light=.1+hs(a,b)*.72+t*.8+pool*(1.15+glint*1.72)+.5*sin(x*.14);
-        return pick(x<42*glint&&glint>.74?[0x131320,0x1b1b28,0x242331,0x362e35,0x42353b]:abs(x-32)<13*glint?glassBlue:rock,light);
+        const x=abs(u-384), a=floor(v/28), b=floor((x+28*(a%2))/56);
+        const bands=abs(x-57), joint=(x+28*(a%2))%56;
+        if(bands<1||abs(bands-8)<1)return 0x464042;
+        if(bands<8)return 0x161b23;
+        const axis=x+sin(v*.19)*0.37+hs(b,a)*2,beam=Math.exp(-axis*axis/1200);
+        const edge=v%28===0||joint===0;
+        const ref=beam*(.9+.3*cos(axis*.21)+.16*sin(v*.27));
+        return shade([0x06090e,0x0e151e,0x192431,0x2d3944,0x495258,0x65584d],
+          .58+hs(a,b)*.34+ref*2.35+Math.exp(-((axis-106)**2)/440)*.96-(edge?.79:0));
       });
       // Recessed east end and the clerestory. Individual leaded lancets sit between structural ribs.
-      box(0,0,-24,39,29,.6,black,1.35);
+      pane(0,0,-24,40,30,4,4,()=>0x04070c);
       function glass(x,y,z,w,d){
         pane(x,y,z,w,d,41,256,(i,j)=>{
           const a=abs(i-20), m=j-a*1.48-a*a*.06;
@@ -187,8 +195,9 @@
           if(m<4||a>18)return 0x28334b;
           if(a>15||m<11||j%58<3||a<1&&j>64)return 0x090d1a;
           if(abs(hypot(a,j-42)-9)<1.6||abs(j-66-a*1.8)<2)return 0x161324;
-          const q=hs(i,j)+hs(floor(i/4),floor(j/7))*.85;
-          return pick(glassBlue,1.28+q+1.36*sin(j*.015)-a*.048-((j+i)%14===0||(j-i)%14===0?1.4:0));
+          const lead=(j+i)%27===0||(j-i)%27===0;
+          const q=.25*hs(floor((j+i)/27),floor((j-i)/27));
+          return shade(glassBlue,.85+q+3.06*sin(j*.013)-a*.047-(lead?.62:0));
         });
       }
       for(let i=-6;i<=6;i++){
@@ -211,46 +220,69 @@
         for(const s of sides){
           const x=s*7.9;
           for(const [off,r,y] of [[0,1.04,18],[-.91,.27,14],[.92,.34,19]]){
-            box(x+s*off,0,z,2*r,y,r*1.95,stone,.65);
+            box(x+s*off,0,z,2*r,y,r*1.95,stone,.94);
           }
           for(let i=-2;i<=2;i++){
             const px=x+i*.46;
-            box(px,.3,z+1,.32,13,.44,basalt,.43);
-            pane(px,.32,z+1.238,.34,12.85,10,260,(u,v)=>{
+            box(px,.3,z+1,.32,13,.44,basalt,.65);
+            pane(px,.32,z+1.45,.34,12.85,10,260,(u,v)=>{
               const edge=s>0?9-u:u;
-              return pick(rock,.07+hs(u,v)*.82+3.46*(edge/9)**3+(v%19===1?.7:0));
+              return shade(rock,.18+hs(i,floor(v/24))*.21+3.15*(edge/9)**3+(v%24===1?.44:0));
             });
             tube([px,8+abs(i)*.67,z+1],[px,11+abs(i)*.67,z+1],.34,.01,slate,.4);
           }
           for(const [y,w,d] of [[0,3.3,.52],[.55,2.97,.23],[1,2.7,.16],[6.5,2.5,.23],[6.89,2.7,.13],[12,3,.32]]){
-            box(x,y,z,w,d,w,slate,.39);
+            box(x,y,z,w,d,w,slate,.6);
           }
           vault(s*12,z,3.1,4,11,.33);
           glass(s*12,1,z-2.6,2.6,11);
           for(const t of sides)box(s*12+2*t,0,z-2.7,.66,16,.91,stone,.85);
           // Slim rain-streaks of silver on the nave-facing mouldings.
-          pane(x-s*.95,.8,z+1.26,.24,12,7,192,(i,j)=>pick(rock,1+hs(i,j)+2.4*sin(i*.58)**2));
+          pane(x-s*.95,.8,z+1.48,.24,12,7,192,(i,j)=>shade(rock,.65+.16*hs(i,floor(j/24))+2.28*sin(i*.58)**2));
         }
         for(const k of [0,1])vault(0,z+k*.42,6.8-k*.48,6.9,17.4-k,.36-k*.12);
       }
       for(const s of sides){
-        box(s*16,0,-6,1,26,38,black,1.35);
+        face([s*16,0,-25],[0,0,38],[0,26,0],4,4,()=>0x05080e);
         for(let i=0;i<13;i++)box(s*10,0,-6-i*.54,3.4,.22*(i+1),.6,stone,.48);
-        table(s*6,-2,1.54,4);
-        for(let i=0;i<5;i++)ball(s*6,1.05,-3.6+i*.8,.27,.04,.27,slate,.14);
+        table(s*5.36,-2,1.06,4);
+        for(let i=0;i<5;i++)ball(s*5.36,1.05,-3.6+i*.8,.27,.04,.27,slate,.14);
         // Frayed mourning standards, with a thin embroidered shed skin.
         pane(s*5.92,2.32,-11,1.55,8.5,42,238,(u,v)=>{
-          const a=u-21,n=hs(u,v);
+          const a=u-21,n=hs(floor(u/4),floor(v/18));
           if(v>222-abs(a)*1.8+hs(u,1)*18)return null;
-          if(abs(abs(a)-18)<1||v>38&&v<151&&abs(a-10*sin(v*.085))<1.6)return n<.45?0x754331:0xad804f;
-          return pick([0x0b0813,0x1c0c19,0x311123,0x481327,0x551b28],1.3+sin(u*.52)+n*1.7-v*.004);
+          if(abs(abs(a)-18)<1||v>38&&v<151&&abs(a-10*sin(v*.085))<1.6)return n<.45?0x604137:0x7f6041;
+          return shade([0x08070b,0x190b13,0x300f19,0x481320,0x591e27],1.84+sin(u*.48)+n*.26-v*.004);
         });
+      }
+      // Hooded stone mourners carrying inverted swords at the crossing.
+      for(const s of sides){
+        const x=s*6.86,z=-2.41;
+        box(x,0,z,1.58,1.46,1.3,stone,.29);
+        box(x,1.43,z,1.79,.16,1.47,slate,.21);
+        const robes=mat(0,1,29,2,23,3);
+        tube([x,1.72,z],[x,4.78,z],.81,.49,robes,.22);
+        for(let i=-4;i<=4;i++){
+          const a=i*.34;
+          limb([[x+.77*sin(a),1.69,z+.75*cos(a)],[x+.48*sin(a),3.24,z+.53*cos(a)],[x+.53*sin(a),4.71,z+.34*cos(a)]],.124,.059,i%2?basalt:slate);
+        }
+        ball(x,4.86,z,.85,.53,.56,robes,.18);
+        limb([[x,4.98,z],[x,5.63,z+.09],[x,6.12,z-.16]],.54,.035,slate);
+        ball(x,5.43,z+.49,.34,.49,.18,mat(0),.095);
+        for(const t of sides){
+          limb([[x+t*.59,4.86,z],[x+t*.8,3.8,z+.23],[x+t*.12,4.13,z+.86]],.32,.19,robes);
+          limb([[x+t*.43,5,z+.33],[x+t*.38,5.57,z+.49],[x,5.96,z+.39]],.092,.039,rim);
+        }
+        tube([x,4.35,z+1],[x,1.71,z+1],.094,.018,rim,.11);
+        box(x,3.79,z+1,.92,.077,.11,gold,.11);
+        ball(x,4.41,z+1,.119,.149,.12,gold,.1);
+        L([x-s*1.7,5.86,z+1.23],3.7,.98);
       }
       // Dais: each tread has a bevel and a separate riser.
       for(let j=0;j<14;j++){
         const z=-7.55-j*.59,y=j*.205,w=12.4-j*.48;
         box(0,y,z,w,.21,.65,slate,.27);
-        pane(0,y,z+.36,w,.205,164,5,(i,k)=>pick(rock,k===0?4+hs(i,j)*2:hs(i,j)*1.65));
+        pane(0,y,z+.49,w,.205,164,5,(i,k)=>shade(rock,(k===0?3.6:1.04)+hs(floor(i/28),j)*.34));
         for(const s of sides)if(j%3===0){
           box(s*w*.5,y,z,.54,.73,.68,stone,.22);
           tube([s*w*.5,y+.7,z],[s*w*.5,y+1.76,z],.24,.012,slate,.17);
@@ -271,19 +303,19 @@
       // Pierced iron screen and the seven blades of the high seat
       pane(0,2.77,-17.65,7,6.6,152,146,(i,j)=>{
         const x=abs(i-76),a=abs(j-90),r=hypot(x,j-88);
-        if(r>75)return null;
-        if(abs(r-63)<2||abs(r-71)<2||x%17===0||abs(j-20-x*1.35)<2)return 0x141526;
-        return pick(glassBlue,5.24-r*.036+hs(i,j));
+        if(j<abs(i-76)*1.42||x>61)return null;
+        if(x%15<3||j%43<2||j<8+x*1.42)return 0x0a1019;
+        return shade(glassBlue,5.46-r*.032+.12*sin(j*.16));
       });
       for(let i=-3;i<=3;i++){
         const d=4.78-abs(i)*.56;
         pane(i*.383,3.07,-17.35,.42,d,14,132,(x,y)=>{
           if(y<abs(x-7)*4)return null;
-          return pick(rock,abs(x-7)*.7+hs(x,y)-.3);
+          return shade(rock,abs(x-7)*.67);
         });
       }
       for(const s of sides){
-        pane(s*1.11,2.94,-14.86,.27,2.4,11,96,(i,j)=>j<abs(i-5)*4?null:pick(rock,i%4+hs(i,j)*2));
+        pane(s*1.11,2.94,-14.86,.27,2.4,11,96,(i,j)=>j<abs(i-5)*4?null:shade(rock,i%4+.43));
         for(let k=0;k<4;k++)h.candle(s*(1.55+k*.24),2.88,-15.9,.26+hs(k,s)*.43);
       }
       box(0,3.45,-15.86,1.91,.24,1.31,slate,.13); pane(0,3.32,-16.445,1.67,2.87,43,78,(i,j)=>{
@@ -294,29 +326,29 @@
       });
       h.intervention(0,4.11,-16.36,1.15,1.42,'seal');
       // The chapter window: two concentric rows of trefoils, leaded amber glass, deep stone reveal.
-      const amber=[0x402725,0x765034,0xb67c42,0xdca75b,0xf5cd82,0xffedb5];
+      const amber=[0x311923,0x683328,0xa65a34,0xd28a4b,0xfacd82,0xffedb5];
       const moon=[0x192338,0x31445a,0x4d7186,0x709aab,0x9fc3ca,0xdfebdc];
       pane(0,6.96,-20.4,11.2,11.2,339,339,(i,j)=>{
         const x=i-169,y=j-169,r=hypot(x,y),a=Math.atan2(y,x);
         if(r>168)return null;
-        const dust=hs(i,j)+hs(floor(i/4),floor(j/4))*.65;
-        const lead=pick(rock,.14+dust*.71);
-        const ring=pick(rock,1.1+dust+1.25*cos(r*1.12)+.6*sin(a));
+        const dust=.42+.17*sin(a*12)+.13*cos(r*.11);
+        const lead=shade(rock,.14+dust*.71);
+        const ring=shade(rock,1.1+dust+1.25*cos(r*1.12)+.6*sin(a));
         if(r>149)return abs(sin(a*24))<.08?lead:ring;
         if(r>143||abs(r-98)<4||abs(r-39)<3)return ring;
         const tooth=(n)=>((a/(2*PI)+1.5)*n%1-.5)*2*PI/n;
-        const gold=pick(amber,1.42+dust+sin(a*16)*.46-y*.006);
-        const ice=pick(moon,2.1+dust+sin(a*8)*.58-y*.009);
+        const gold=shade(amber,1.42+dust+sin(a*16)*.46-y*.006);
+        const ice=shade(moon,2.1+dust+sin(a*8)*.58-y*.009);
         if(r<36){
-          if(r<24)return 0x080e19;
+          if(r<24)return 0x050911;
           return r<27||r>33?lead:gold;
         }
         if(r<94){
           const q=tooth(12),u=r*sin(q),v=r*cos(q)-68;
-          const d=abs(u)/13+(v/27)**2;
+          const d=abs(u)/14+(v/27)**2;
           if(d>.96)return lead;
           if(d>.79)return ring;
-          return abs(v)<1||abs(u)<.9?lead:gold;
+          return abs(v)<1||abs(u)<.9?lead:shade(amber,2.56-d*1.25-y*.008);
         }
         const b=tooth(24),u=r*sin(b),v=r*cos(b)-123;
         if(hypot(u,v+8)<7||hypot(abs(u)-5,v-4)<5.4)return ice;
@@ -337,10 +369,10 @@
           L([a,y+2,z+.32],2.42,.84);
         }
       }
-      L([0,5,-14],5,1.29);L([0,11,-11],16,1.18);L([0,3,1],10,1.22);
+      L([0,5,-14],5,1.29);L([0,11,-11],16,.94);L([0,3,1],10,1.22);
       for(const s of sides)L([s*4.8,5,-2],8,.86);
-      haze([0,9,-19.7],6.45,.029,'#af8355');
-      haze([0,1,-8],6.1,.028,'#365775');
+      haze([0,9,-19.7],6.45,.043,'#af8355');
+      haze([0,1,-8],6.1,.025,'#456370');
     },
 
 
@@ -567,17 +599,25 @@
   function buildSpace(def, seed, opts) {
     opts = opts || {};
     const kit = opts.kit, G = opts.G || root.EGCast;
-    const PAL = G && G.padPalette ? G.padPalette(ENV) : ENV.slice();
+    // Keep cast indices intact. Use the landscape slots for additional slate tones.
+    const env = def.id === 'castle_in' ? [
+      0x05070c,0x0b1019,0x17212c,0x273848,0x415767,0x718997,0xa2b4bf,0xe1e7de,
+      0x100d12,0x22181b,0x392226,0x603329,0x874732,0xa76140,0xd18e56,
+      0x744533,0xbb7448,0xe7b370,0x210b14,0x400f1c,0x661e2a,0x8c3541,
+      0x121923,0x1d2834,0x354453,0xbd612e,0xe5994e,0xffcf82,0xffebc2,
+      0x0e141e,0x202f3c,0x485c68,0x597786,0xc0ad8e
+    ] : ENV;
+    const PAL = G && G.padPalette ? G.padPalette(env) : env.slice();
     const KIT = kit.KIT, V = KIT.V;
     const B = kit.makeBuilder(seed || def.seed || 7, PAL), S = KIT.sculpt(kit.makeSculpt(B));
-    const HK = 32;
+    const HK = def.id === 'castle_in' ? 26 : 32;
     S.pixel = true; S.pixelSize(HK);
     S.sun = V.norm(def.sun || [0.25, 0.85, 0.4]); S.sunK = def.sunK == null ? 0.1 : def.sunK; S.amb = def.amb == null ? 0.16 : def.amb; S.sky = def.sky == null ? 0.06 : def.sky; S.aoK = def.aoK == null ? 0.24 : def.aoK;
     const L = (p, r, s, sh) => S.lights.push({ p, r, s, sh: !!sh });
     const hs = (i, j, k) => { const v = Math.sin(i * 127.1 + j * 311.7 + (k || 0) * 74.7) * 43758.5453; return v - Math.floor(v); };
     // RS = authored splat density factor; opts.spacing coarsens everything for phone / low detail (1.55 → ~2.4x fewer splats).
     // RF is mutable: cast sculpting temporarily restores the authored density (DS) so people stay crisp.
-    const RS = 0.64, SP = opts.spacing != null ? +opts.spacing : 1; let RF = RS * SP;
+    const RS = def.id === 'castle_in' ? .69 : .64, SP = opts.spacing != null ? +opts.spacing : 1; let RF = RS * SP;
     const box = (x, yBase, z, w, hgt, d, mat, res, tag) => S.box([x, yBase + hgt / 2, z], [w / 2, hgt / 2, d / 2], mat, { res: (res || 0.14) * RF, ...(tag ? { tag } : {}) });
     const ball = (x, y, z, rx, ry, rz, mat, res, tag) => S.ball([x, y, z], [rx, ry, rz], mat, { res: (res || 0.12) * RF, ...(tag ? { tag } : {}) });
     const tube = (a, b, r1, r2, mat, res, tag) => S.tube([a, b], r1, r2, mat, { res: (res || 0.12) * RF, ...(tag ? { tag } : {}) });
@@ -608,7 +648,7 @@
     const tags = KIT.deform.tags(S);
     if (inkTags) Object.assign(tags, inkTags);
     S.bake();
-    const W = B.finish({ cam: Object.assign({ sway: 0 }, def.cam), detail: HK, radius: def.radius || 9, dither: 0.17, volumeQuality: { scale: 4, steps: 10 }, atmosphere: fog, ...(atlas ? { spriteSurfaces: atlas.finish() } : {}), look: { pixel: true } });
+    const W = B.finish({ cam: Object.assign({ sway: 0 }, def.cam), detail: HK, radius: def.radius || 9, dither: def.id === 'castle_in' ? 0 : 0.17, volumeQuality: { scale: 4, steps: 10 }, atmosphere: fog, ...(atlas ? { spriteSurfaces: atlas.finish() } : {}), look: { pixel: true } });
     W.spaceId = def.spaceId; W.kernelLoc = def.kernelLoc; W.spaceName = def.name;
     W.playerSpot = (def.playerSpot || [0, 2.6]).slice();
     W.actorOverride = {};
