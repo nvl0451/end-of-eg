@@ -59,11 +59,16 @@ test('fire: spreads across the room, agents notice, escape (door + window), room
   assert.ok(evs.some(e => e.type === 'say' && /fire/i.test(e.text)), 'fire barks');
   const snap = sim.snapshot();
   for (const id of ['mira', 'bram', 'igan', 'elyra']) assert.strictEqual(snap.actors.find(a => a.id === id).outside, true);
-  for (const id of ['banner-L', 'banner-R', 'tapestry', 'gallery-banner', 'front-door', 'runner1', 'runner4', 'tableA', 'tableB', 'barrelL', 'crateL', 'barrelR2', 'crateR']) {
+  const bursts = evs.filter(e => e.type === 'object.burst');
+  assert.ok(bursts.filter(e => e.kind === 'glass').length >= 20, 'glasses/bottles burst: ' + bursts.length);
+  assert.ok(bursts.some(e => e.kind === 'wood'), 'wood splinters burst');
+  for (const id of ['banner-L', 'banner-R', 'tapestry', 'gallery-banner', 'crest', 'front-door', 'runner1', 'runner4', 'tableA', 'tableB', 'barCounter', 'hutch', 'barrelL', 'crateL', 'barrelR2', 'crateR', 'beams', 'wallRight', 'wallLeft']) {
     assert.strictEqual(snap.objects[id] && snap.objects[id].state, 'charred', id + ' burnt down');
   }
+  for (const z of ['back', 'left', 'right', 'ceil', 'floor']) assert.ok(snap.soot[z] > 0.95, 'soot ' + z + ' ' + snap.soot[z]);
   assert.ok(snap.fire.burntOut && !snap.fire.active, 'fire burnt out');
   assert.deepStrictEqual(sim.charredVisuals().length > 0, true);
+  assert.ok(sim.parts.barCounter && sim.parts.barCounter.show === 0 && sim.parts.hutch && sim.parts.hutch.show === 0, 'charred bar/hutch hidden');
 });
 
 test('fire during routine: whatever the agents are doing, everyone still gets out', () => {
@@ -88,6 +93,7 @@ test('reset: restores objects, painted burn progress, fire and actor positions',
   const snap = sim.snapshot();
   assert.strictEqual(snap.fire.active, false);
   assert.deepStrictEqual(snap.objects, {});
+  for (const z of ['back', 'left', 'right', 'ceil', 'floor']) assert.strictEqual(snap.soot[z], 0, 'soot reset ' + z);
   assert.ok(snap.actors.every(a => !a.outside && a.fear === 0));
   assert.strictEqual(sim.fireVisuals().length, 0);
   assert.strictEqual(sim.charredVisuals().length, 0);

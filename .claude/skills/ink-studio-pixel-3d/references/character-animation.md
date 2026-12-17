@@ -1199,3 +1199,56 @@ API for the future LLM (Elmka); characters keep living when nothing steers them.
   are data), more routine intents (orders/deliveries, player greeting via `view.player`, schedule by timeOfDay in
   game), `NPC_MOVE`/`NPC_ARRIVE` cue bridge to enter/leave actors, path/goal debug overlay in Lab, LLM tool adapter
   mapping character/director outputs to `simSteer`/`simStimulus`, and extra spectators for fight club.
+
+### 6b. Full-destruction pass (bar, bottles, walls/ceiling — the tavern really burns down)
+
+Follow-up after the first pass looked like "a few elements were removed": now the whole room chars and the
+furniture/props that were static before burn too.
+- **New burnable splat parts** (tagged in `tavern.js` by the same `B.count()` range mechanism, now multi-range per
+  tag; `extraParts` in `DEFAULT_SCENE`): `barCounter` = counter front/pilasters/slab/brass rail + 4 stools + all
+  bar-top clutter (mugs, pewter jug, dish candle/candlestick, red cloth, ledger, coins, glass plate), pivot
+  `[3.62, 0.18, -1.05]`, collider key `bar`; `hutch` = back-bar shelves/frame + every bottle/jug/tankard/decanters/
+  shelf candles, pivot `[5.18, 0.2, -1.05]`, collider key `hutch`. Both collapse (kind `furniture`) and hide when
+  charred; their ash footprints are `barCounter [0.6, 2.1]`, `hutch [0.42, 1.98]`.
+- **New painted burnable**: `crest` (`paintedFaces.crest = {region, kind:'door'}`, opaque char like the door),
+  ignited by `banner-L` → `crest` 2.2 s.
+- **Structure nodes** (no geometry, kind `structure`): `beams` (fx `[-0.4,5.95,-1.2]`, fuel 30 s; starts 5.4 s
+  after ignition; → `wallRight` 3.5 s, `wallLeft` 4.5 s), `wallRight` (fx `[5.25,3,-1.3]`, fuel 26 s),
+  `wallLeft` (fx `[-5.2,3,-2.6]`, fuel 26 s). Spread additions: `tapestry → wallRight 4.6 s`,
+  `front-door → wallLeft 4.5 s`, `tableA → wallLeft 5.5 s`, `tableB → barCounter 5.0 s`, `barCounter → hutch 4.2 s,
+  barrelR1 6.0 s`, `hutch → barrelR1 5.0 s`. Burnout now ≈ 46 s after ignition; all 22 objects end `charred`.
+- **Palette char (the big visual change)**: the WebGL resolve maps every pixel through the 64-swatch `world.pal`;
+  `living.js` exports `BURNT_PALETTE` (ENV swatches 0..33: stone/cold → soot & ash greys, wood → charred timber,
+  bronze/gold tarnished, crimson → dried ember red, greens → scorched olive, bone → sooty ash; fire swatches 22..28
+  stay hot so flames/embers keep glowing; cast swatches 34..63 untouched). `tavern.js` stores
+  `W.palOriginal = W.pal.slice()`; `tavern-stage.js applyPaletteBurn(mix)` lerps `W.pal[i]` between original and
+  burnt in place. Mix is derived from `sim.soot` (`avg*0.6 + max*0.4`, smoothstepped from 0.08..0.92) so the room
+  visibly chars over the fire's lifetime and stays charred after burnout; reset restores the original palette. This
+  charrs walls, ceiling, floor, beams, hearth stone, gallery, window, wainscot — everything, with the pixel patterns
+  intact (unlike a 2D overlay).
+- **Soot zones** (`sim.soot {back,left,right,ceil,floor}` in `DEFAULT_SCENE.sootZones`): each object contributes
+  `clamp(0.12 + 0.88*t/(fuel*0.62))` (charred = 1) to its zones; smoothed (rise 1.5/s, decay 0.4/s), included in
+  `snapshot().soot`. Drives `applyPaletteBurn` and `drawSimSoot` (subtle world-projected dark/ash radial stains
+  capped ≤0.46 alpha + 34 lingering ember glints in the char; base plane tints now only 0.10-0.22 alpha). First
+  attempt used huge full-alpha radial blobs (radius×1.1 world units) + 0.46-0.58 wall quads: it turned the burnt
+  tavern into a brown blurry fog — keep soot patches subtle and let the palette do the char.
+- **Clutter bursts**: every burnable carries `bursts: [[x,y,z,kind,atSeconds], ...]` (table A 7, table B 6,
+  barCounter 9, hutch 19 bottles/glasses along the shelves, barrels/crates/beams wood splinters; 55 bursts total,
+  33 glass). `updateFire` emits `{type:'object.burst', id,x,y,z,kind}` when `t` passes each time; stage
+  `spawnShards` spawns 7 rotating shard particles (glass `#d6ecec/#8fbcc8/#fff0c0`, ceramic, wood) with gravity
+  (`updateFx` shard branch: vy += 380*dt) + 3 sparks for glass / a small smoke puff for wood. Drawn as rotated
+  rects with a white glint in `renderFxOverlay`.
+- **Post-burnout atmosphere**: on `fire.burntout` stage sets `S.burntOut`, hearth flame bone `stageFx.hearth=0.18`,
+  `FX.T.hearth≤0.26`, `lamps≤0.1`, `chandelier≤0.03`, `ambient≤0.8`. `resetScene()` / `setVenue()` /
+  `resetSceneState()` restore `stageFx.hearth=1`, palette mix 0, lamps 0.82, ambient 1, painted faces, parts,
+  soot 0.
+- **Verification (this pass)**: `node tools/test-living.cjs` 8/8 (fire test now also asserts crest/barCounter/
+  hutch/beams/wallRight/wallLeft charred, ≥20 glass bursts + wood bursts, all soot zones > 0.95, charred bar/hutch
+  hidden; reset asserts soot zero). Desktop `living_probe.mjs burnout`: all 22 objects charred, burnt out at
+  t≈46 s, no console errors; screenshots show charred timber/stone with visible pixel patterns, ash/soot patches,
+  glowing embers, burned crest/banners/door, gone bar, hutch, tables, runner, barrels/crates; angled bar view
+  confirms the bar/hutch are gone; reset screenshot is the pristine tavern again. Desktop `probe_deskperf.mjs`
+  (1440×900, 1280×720 native): 480/480 frames, 60 fps, p99 16.8 ms, 0 long frames. Phone `living_mobile.mjs`:
+  33,636 splats, 640×360 low, 60 fps / 0 long frames in center, routine, fire (×2), club call, club round; no
+  errors. `living_ui.mjs`: Lab buttons (Living sim / Fire starts / Reset scene / venues), game `applyCue(FIRE)`
+  evacuation + speech bubble + hotspot drop all pass, no errors.

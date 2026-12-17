@@ -81,27 +81,50 @@
     // burnable scene objects. Splat objects carry a puppet `part` (see extraParts) and are driven by extraPose;
     // painted objects carry `face` and are repainted in the sprite-surface atlas by the stage.
     objects: {
-      'banner-L': { label: 'left banner', kind: 'cloth', face: 'banner-L', fuel: 7.5, fx: [-2.53, 4.65, -3.6], radius: 0.62, next: [] },
+      'banner-L': { label: 'left banner', kind: 'cloth', face: 'banner-L', fuel: 7.5, fx: [-2.53, 4.65, -3.6], radius: 0.62, next: [['crest', 2.2]] },
       'banner-R': { label: 'right banner', kind: 'cloth', face: 'banner-R', fuel: 7.5, fx: [0.73, 4.65, -3.6], radius: 0.62, next: [] },
-      tapestry: { label: 'tapestry', kind: 'cloth', face: 'tapestry', fuel: 9.5, fx: [3.25, 4.6, -4.05], radius: 0.85, next: [['gallery-banner', 5.2]] },
+      tapestry: { label: 'tapestry', kind: 'cloth', face: 'tapestry', fuel: 9.5, fx: [3.25, 4.6, -4.05], radius: 0.85, next: [['gallery-banner', 5.2], ['wallRight', 4.6]] },
       'gallery-banner': { label: 'gallery banner', kind: 'cloth', face: 'gallery-banner', fuel: 6.5, fx: [-4.05, 4.2, -3.45], radius: 0.55, next: [] },
-      'front-door': { label: 'front door', kind: 'door', face: 'front-door', fuel: 13, fx: [-4.2, 1.0, -4.0], radius: 0.7, next: [] },
+      crest: { label: 'the Gilded Ram crest', kind: 'door', face: 'crest', fuel: 10, fx: [-0.9, 4.75, -3.45], radius: 0.78, next: [] },
+      'front-door': { label: 'front door', kind: 'door', face: 'front-door', fuel: 13, fx: [-4.2, 1.0, -4.0], radius: 0.7, next: [['wallLeft', 4.5]] },
       runner1: { label: 'runner (back)', kind: 'runner', part: 'runner1', fuel: 11, fx: [-0.1, 0.25, -1.895], radius: 0.55, next: [['runner2', 4.6], ['front-door', 5.2], ['tableA', 6.6]] },
       runner2: { label: 'runner (middle-back)', kind: 'runner', part: 'runner2', fuel: 11, fx: [-0.1, 0.25, -0.635], radius: 0.55, next: [['runner3', 2.4]] },
       runner3: { label: 'runner (middle-front)', kind: 'runner', part: 'runner3', fuel: 11, fx: [-0.1, 0.25, 0.625], radius: 0.55, next: [['runner4', 2.4], ['tableB', 3.2]] },
       runner4: { label: 'runner (front)', kind: 'runner', part: 'runner4', fuel: 11, fx: [-0.1, 0.25, 1.885], radius: 0.55, next: [] },
-      tableA: { label: 'left table', kind: 'furniture', part: 'tableA', collider: 'tableA', fuel: 23, fx: [-2.62, 0.95, 0.55], radius: 1.4, next: [['barrelL', 6.5], ['crateL', 8]] },
-      tableB: { label: 'right table', kind: 'furniture', part: 'tableB', collider: 'tableB', fuel: 21, fx: [1.55, 0.95, 1.5], radius: 1.05, next: [['crateR', 5.5], ['barrelR2', 5.5]] },
-      barrelL: { label: 'barrel', kind: 'barrel', part: 'barrelL', collider: 'barrelL', fuel: 17, fx: [-4.75, 0.7, 2.75], radius: 0.5, next: [['crateL', 4.5]] },
-      crateL: { label: 'crate', kind: 'crate', part: 'crateL', collider: 'crateL', fuel: 11, fx: [-3.95, 0.4, 3.1], radius: 0.4, next: [] },
-      barrelR1: { label: 'barrel', kind: 'barrel', part: 'barrelR1', collider: 'barrelR1', fuel: 17, fx: [4.85, 0.65, 1.8], radius: 0.5, next: [] },
-      barrelR2: { label: 'barrel', kind: 'barrel', part: 'barrelR2', collider: 'barrelR2', fuel: 17, fx: [4.45, 0.6, 2.55], radius: 0.48, next: [['crateR', 4.2], ['barrelR1', 4.5]] },
-      crateR: { label: 'crate', kind: 'crate', part: 'crateR', collider: 'crateR', fuel: 11, fx: [4.1, 0.42, 2.75], radius: 0.42, next: [] }
+      tableA: {
+        label: 'left table', kind: 'furniture', part: 'tableA', collider: 'tableA', fuel: 23, fx: [-2.62, 0.95, 0.55], radius: 1.4, ash: [1.15, 0.88], next: [['barrelL', 6.5], ['crateL', 8], ['wallLeft', 5.5]],
+        bursts: [[-2.36, 0.95, 0.74, 'glass', 0.7], [-1.62, 0.95, 0.36, 'ceramic', 1.2], [-1.86, 0.98, 0.76, 'ceramic', 1.8], [-3.42, 1.0, 0.74, 'glass', 2.5], [-3.24, 1.03, 0.36, 'ceramic', 3.2], [-3.05, 1.1, 0.42, 'glass', 4.0], [-2.2, 1.1, 0.72, 'glass', 4.8]]
+      },
+      tableB: {
+        label: 'right table', kind: 'furniture', part: 'tableB', collider: 'tableB', fuel: 21, fx: [1.55, 0.95, 1.5], radius: 1.05, ash: [0.85, 0.8], next: [['crateR', 5.5], ['barrelR2', 5.5], ['barCounter', 5.0]],
+        bursts: [[1.9, 0.95, 1.66, 'glass', 0.7], [2.2, 0.95, 1.34, 'glass', 1.3], [1.7, 0.98, 1.28, 'ceramic', 2.0], [2.34, 1.0, 1.62, 'glass', 2.8], [1.28, 1.1, 1.42, 'glass', 3.6], [1.02, 1.03, 1.72, 'ceramic', 4.4]]
+      },
+      barCounter: {
+        label: 'bar counter', kind: 'furniture', part: 'barCounter', collider: 'bar', fuel: 24, fx: [3.62, 1.15, -1.05], radius: 1.18, ash: [0.6, 2.1], next: [['hutch', 4.2], ['barrelR1', 6.0]],
+        bursts: [[3.54, 1.36, -2.55, 'glass', 0.6], [3.67, 1.36, -2.32, 'glass', 1.1], [3.64, 1.42, -1.95, 'ceramic', 1.7], [3.6, 1.36, -0.25, 'glass', 2.4], [3.72, 1.36, 0.0, 'glass', 3.0], [3.5, 1.52, -1.25, 'glass', 3.7], [3.66, 1.4, -2.8, 'glass', 4.3], [3.72, 1.38, 0.52, 'glass', 5.0], [3.62, 0.9, -1.05, 'wood', 5.8]]
+      },
+      hutch: {
+        label: 'back-bar shelves', kind: 'furniture', part: 'hutch', collider: 'hutch', fuel: 26, fx: [5.08, 2.3, -1.05], radius: 1.05, ash: [0.42, 1.98], next: [['barrelR1', 5.0]],
+        bursts: [[5.06, 1.9, -2.7, 'glass', 0.6], [5.06, 1.9, -2.2, 'glass', 1.1], [5.06, 1.9, -1.5, 'glass', 1.7], [5.06, 1.9, -0.7, 'glass', 2.2], [5.06, 1.9, 0.0, 'glass', 2.8], [5.06, 1.9, 0.7, 'glass', 3.4],
+          [5.06, 2.35, -2.6, 'glass', 4.0], [5.06, 2.35, -1.9, 'glass', 4.5], [5.06, 2.35, -1.1, 'glass', 5.1], [5.06, 2.35, -0.3, 'glass', 5.7], [5.06, 2.35, 0.6, 'glass', 6.2],
+          [5.06, 2.8, -2.4, 'glass', 6.8], [5.06, 2.8, -1.6, 'glass', 7.4], [5.06, 2.8, -0.8, 'glass', 8.0], [5.06, 2.8, 0.2, 'glass', 8.6], [5.06, 3.25, -2.2, 'glass', 9.2], [5.06, 3.25, -1.0, 'glass', 9.8], [5.06, 3.25, 0.3, 'glass', 10.4], [5.1, 1.2, -1.05, 'wood', 11.2]]
+      },
+      barrelL: { label: 'barrel', kind: 'barrel', part: 'barrelL', collider: 'barrelL', fuel: 17, fx: [-4.75, 0.7, 2.75], radius: 0.5, ash: [0.4, 0.4], next: [['crateL', 4.5]], bursts: [[-4.75, 0.9, 2.75, 'wood', 1.0], [-4.7, 0.6, 2.6, 'wood', 2.4], [-4.8, 0.8, 2.9, 'wood', 3.6]] },
+      crateL: { label: 'crate', kind: 'crate', part: 'crateL', collider: 'crateL', fuel: 11, fx: [-3.95, 0.4, 3.1], radius: 0.4, ash: [0.34, 0.34], next: [], bursts: [[-3.95, 0.5, 3.1, 'wood', 0.8], [-4.0, 0.35, 3.0, 'wood', 2.0]] },
+      barrelR1: { label: 'barrel', kind: 'barrel', part: 'barrelR1', collider: 'barrelR1', fuel: 17, fx: [4.85, 0.65, 1.8], radius: 0.5, ash: [0.4, 0.4], next: [], bursts: [[4.85, 0.9, 1.8, 'wood', 1.0], [4.8, 0.6, 1.7, 'wood', 2.3]] },
+      barrelR2: { label: 'barrel', kind: 'barrel', part: 'barrelR2', collider: 'barrelR2', fuel: 17, fx: [4.45, 0.6, 2.55], radius: 0.48, ash: [0.38, 0.38], next: [['crateR', 4.2], ['barrelR1', 4.5]], bursts: [[4.45, 0.8, 2.55, 'wood', 1.0], [4.5, 0.5, 2.45, 'wood', 2.2]] },
+      crateR: { label: 'crate', kind: 'crate', part: 'crateR', collider: 'crateR', fuel: 11, fx: [4.1, 0.42, 2.75], radius: 0.42, ash: [0.36, 0.36], next: [], bursts: [[4.1, 0.5, 2.75, 'wood', 0.8], [4.05, 0.35, 2.65, 'wood', 2.1]] },
+      // structural nodes: no geometry of their own — they drive spreading fire + the soot/char overlay on walls & ceiling
+      beams: { label: 'roof beams', kind: 'structure', fuel: 30, fx: [-0.4, 5.95, -1.2], radius: 1.8, next: [['wallRight', 3.5], ['wallLeft', 4.5]], bursts: [[-1.2, 5.9, -1.9, 'wood', 2.0], [0.4, 5.9, -0.9, 'wood', 4.0], [-0.3, 5.9, -0.1, 'wood', 6.0]] },
+      wallRight: { label: 'right wall', kind: 'structure', fuel: 26, fx: [5.25, 3.0, -1.3], radius: 1.3, next: [] },
+      wallLeft: { label: 'left wall', kind: 'structure', fuel: 26, fx: [-5.2, 3.0, -2.6], radius: 1.3, next: [] }
     },
     // scene-owned puppet parts (tags in tavern.js, pivots in world space)
     extraParts: {
       tableA: { tag: 'tableA', pivot: [-2.62, 0.35, 0.55] },
       tableB: { tag: 'tableB', pivot: [1.55, 0.35, 1.5] },
+      barCounter: { tag: 'barCounter', pivot: [3.62, 0.18, -1.05] },
+      hutch: { tag: 'hutch', pivot: [5.18, 0.2, -1.05] },
       runner1: { tag: 'runner1', pivot: [-0.1, 0.05, -1.895] },
       runner2: { tag: 'runner2', pivot: [-0.1, 0.05, -0.635] },
       runner3: { tag: 'runner3', pivot: [-0.1, 0.05, 0.625] },
@@ -112,9 +135,17 @@
       barrelR2: { tag: 'barrelR2', pivot: [4.45, 0.05, 2.55] },
       crateR: { tag: 'crateR', pivot: [4.1, 0.05, 2.75] }
     },
+    // soot/char zones on the architecture, driven by which burnables have caught
+    sootZones: {
+      back: ['banner-L', 'banner-R', 'tapestry', 'gallery-banner', 'crest', 'beams'],
+      left: ['tableA', 'barrelL', 'crateL', 'front-door', 'wallLeft', 'gallery-banner'],
+      right: ['tableB', 'barCounter', 'hutch', 'barrelR1', 'barrelR2', 'crateR', 'wallRight', 'tapestry'],
+      ceil: ['beams', 'banner-L', 'banner-R', 'tapestry', 'gallery-banner', 'wallRight', 'wallLeft'],
+      floor: ['runner1', 'runner2', 'runner3', 'runner4', 'tableA', 'tableB', 'barrelL', 'crateL', 'barrelR1', 'barrelR2', 'crateR', 'barCounter', 'hutch']
+    },
     fire: {
       // ordered ignition schedule when the fire starts (object id, delay seconds)
-      start: [['banner-L', 0.1], ['banner-R', 0.45], ['runner1', 0.9], ['tapestry', 4.2]]
+      start: [['banner-L', 0.1], ['banner-R', 0.45], ['runner1', 0.9], ['tapestry', 4.2], ['beams', 5.4]]
     },
     venues: {
       tavern: {
@@ -378,6 +409,7 @@
     const sim = {
       time: 0, scene, nav, rng, paused: false, env: { timeOfDay: 'dusk', weather: 'clear', weatherInt: 0 },
       actors: new Map(), objects: {}, objectList: [], fire: { active: false, startT: 0, level: 0, smoke: 0, burntOut: false },
+      soot: { back: 0, left: 0, right: 0, ceil: 0, floor: 0 },
       venueId: 'tavern', events: [], reserved: new Map(), parts: {}, pending: [],
       match: { phase: 'idle', t: 0, nextAt: 1e9, hp: {}, winner: null, hits: [], round: 1, cheerAt: 0, barkAt: 0 }
     };
@@ -388,10 +420,11 @@
       sim.objects = {};
       for (const id of Object.keys(scene.objects)) {
         const src = scene.objects[id];
-        const o = Object.assign({ id, state: 'intact', t: 0, intensity: 0, spreads: [], paintedK: -1, paintedState: '' }, src, { fx: src.fx.slice(), next: (src.next || []).map(n => n.slice()) });
+        const o = Object.assign({ id, state: 'intact', t: 0, intensity: 0, spreads: [], paintedK: -1, paintedState: '', burstIdx: 0, _prog: 0 }, src, { fx: src.fx.slice(), next: (src.next || []).map(n => n.slice()) });
         sim.objects[id] = o; sim.objectList.push(o);
       }
       sim.fire.active = false; sim.fire.level = 0; sim.fire.smoke = 0; sim.fire.burntOut = false; sim.fire.startT = 0;
+      for (const k of Object.keys(sim.soot)) sim.soot[k] = 0;
     }
     const venue = () => venues[sim.venueId] || venues.tavern;
 
@@ -938,19 +971,35 @@
       }
       let burning = 0, level = 0, any = false;
       for (const o of sim.objectList) {
-        if (o.state !== 'burning') continue;
-        any = true; burning++;
-        o.t += dt;
-        o.intensity = clamp(o.t / 1.4, 0, 1) * (0.35 + 0.65 * clamp((o.fuel - o.t) / 2.2, 0, 1));
-        for (const sp of o.spreads) {
-          if (!sp.done && o.t >= sp.at) {
-            sp.done = true;
-            const tgt = sim.objects[sp.id];
-            if (tgt && tgt.state === 'intact') startBurn(tgt);
+        if (o.state === 'burning') {
+          any = true; burning++;
+          o.t += dt;
+          o.intensity = clamp(o.t / 1.4, 0, 1) * (0.35 + 0.65 * clamp((o.fuel - o.t) / 2.2, 0, 1));
+          for (const sp of o.spreads) {
+            if (!sp.done && o.t >= sp.at) {
+              sp.done = true;
+              const tgt = sim.objects[sp.id];
+              if (tgt && tgt.state === 'intact') startBurn(tgt);
+            }
           }
-        }
-        level += o.intensity * (o.kind === 'runner' ? 0.45 : 1);
-        if (o.t >= o.fuel) charObject(o);
+          const bs = o.bursts;
+          if (bs) while (o.burstIdx < bs.length && o.t >= bs[o.burstIdx][4]) {
+            const b = bs[o.burstIdx++];
+            emit({ type: 'object.burst', id: o.id, x: b[0], y: b[1], z: b[2], kind: b[3] });
+          }
+          level += o.intensity * (o.kind === 'runner' ? 0.45 : o.kind === 'structure' ? 0.8 : 1);
+          o._prog = clamp(0.12 + 0.88 * o.t / (o.fuel * 0.62), 0, 1);
+          if (o.t >= o.fuel) { charObject(o); o._prog = 1; }
+        } else if (o.state === 'charred') o._prog = 1;
+        else o._prog = 0;
+      }
+      // soot/char spread per architecture zone (walls, ceiling, floor): rises while things burn, stays after
+      const zones = scene.sootZones;
+      if (zones) for (const z of Object.keys(sim.soot)) {
+        const ids = zones[z] || []; let mx = 0;
+        for (const id of ids) { const o = sim.objects[id]; if (o && o._prog > mx) mx = o._prog; }
+        const cur = sim.soot[z];
+        sim.soot[z] = cur + (mx - cur) * (1 - Math.exp(-dt * (mx > cur ? 1.5 : 0.4)));
       }
       if (any || sim.pending.length) {
         sim.fire.level = clamp(level / 4.2, 0, 1);
@@ -1371,7 +1420,7 @@
       const actors = []; for (const a of sim.actors.values()) actors.push(sim.observe(a.id));
       const objects = {};
       for (const o of sim.objectList) if (o.state !== 'intact') objects[o.id] = { state: o.state, k: +(clamp(o.t / o.fuel, 0, 1)).toFixed(2), intensity: +o.intensity.toFixed(2) };
-      return { time: +sim.time.toFixed(2), venue: sim.venueId, paused: sim.paused, env: Object.assign({}, sim.env), actors, objects, fire: { active: fireActiveNow(), level: +sim.fire.level.toFixed(2), smoke: +sim.fire.smoke.toFixed(2), burntOut: sim.fire.burntOut }, match: { phase: sim.match.phase, winner: sim.match.winner, hp: Object.assign({}, sim.match.hp) } };
+      return { time: +sim.time.toFixed(2), venue: sim.venueId, paused: sim.paused, env: Object.assign({}, sim.env), actors, objects, fire: { active: fireActiveNow(), level: +sim.fire.level.toFixed(2), smoke: +sim.fire.smoke.toFixed(2), burntOut: sim.fire.burntOut }, soot: { back: +sim.soot.back.toFixed(2), left: +sim.soot.left.toFixed(2), right: +sim.soot.right.toFixed(2), ceil: +sim.soot.ceil.toFixed(2), floor: +sim.soot.floor.toFixed(2) }, match: { phase: sim.match.phase, winner: sim.match.winner, hp: Object.assign({}, sim.match.hp) } };
     };
     const validSteps = new Set(['goto', 'act', 'wait', 'face', 'say', 'exit']);
     sim.steer = (function (orig) {
@@ -1487,10 +1536,11 @@
     sim.charredVisuals = function () {
       charOut.length = 0;
       for (const o of sim.objectList) {
-        if (o.state !== 'charred' || o.kind === 'cloth' || o.kind === 'door') continue;
+        if (o.state !== 'charred' || o.kind === 'cloth' || o.kind === 'door' || o.kind === 'structure') continue;
         const v = o._cv || (o._cv = { id: o.id, kind: o.kind, x: o.fx[0], y: 0.045, z: o.fx[2], hx: 0, hz: 0, radius: o.radius });
-        v.hx = o.kind === 'runner' ? 0.5 : o.kind === 'furniture' ? o.radius * 0.72 : o.radius * 0.78;
-        v.hz = o.kind === 'runner' ? 0.63 : o.kind === 'furniture' ? o.radius * 0.55 : o.radius * 0.78;
+        const ash = o.ash;
+        v.hx = ash ? ash[0] : o.kind === 'runner' ? 0.5 : o.kind === 'furniture' ? o.radius * 0.72 : o.radius * 0.78;
+        v.hz = ash ? ash[1] : o.kind === 'runner' ? 0.63 : o.kind === 'furniture' ? o.radius * 0.55 : o.radius * 0.78;
         charOut.push(v);
       }
       return charOut;
@@ -1531,7 +1581,19 @@
     return sim;
   }
 
-  const api = { createSim, DEFAULT_SCENE, makeActions };
+  // Palette the world swaps to as the room burns: ENV swatches 0..33 turn to soot, charred timber and ash
+  // (fire swatches 22..28 stay hot so flames/embers keep glowing through the palette resolve).
+  const BURNT_PALETTE = [
+    0x030405, 0x07070a, 0x0c0c10, 0x141316, 0x1d1a1c, 0x2d2828, 0x554b45, 0x8c8176,
+    0x070605, 0x0d0a08, 0x15110d, 0x211912, 0x33271d, 0x554538, 0x7c6a57,
+    0x382c1e, 0x55432a, 0x7c6640,
+    0x1d0a08, 0x2e100d, 0x451812, 0x5e241a,
+    0x3c1507, 0x742a0b, 0xbc4e13, 0xf07c1e, 0xffa63a, 0xffd06e, 0xfff0c0,
+    0x0a0b08, 0x13120e, 0x1f1b15, 0x352e24,
+    0x9a8d7c
+  ];
+
+  const api = { createSim, DEFAULT_SCENE, BURNT_PALETTE, makeActions };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.EGLiving = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

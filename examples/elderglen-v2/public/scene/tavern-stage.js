@@ -148,7 +148,7 @@ const S = {
   ready: false, running: false, raf: 0, lastTs: 0, t: 0, labClock: 0, fps: 0, fpsAcc: 0, fpsN: 0, fpsAt: 0, lastFilter: '', renderCam: null,
   cam: null, home: null, camAnim: null, focusReturnAt: 0, lastVisualFocus: 'wide', sway: 1, drag: null, lastGameSession: null,
   mobile: MOBILE, fxW: RENDER_W, fxH: RENDER_H, lastHud: 0, lastHudText: '', lowFps: 0, adaptStage: 0, readyAt: 0,
-  sim: null, simFireSmoke: 0, lastFireSmoke: 0, fireVisuals: [], paintedOrig: null, paintedK: {}, lastSimHudAt: 0, paintAcc: 0, barkNext: 0, barks: [],
+  sim: null, simFireSmoke: 0, lastFireSmoke: 0, fireVisuals: [], paintedOrig: null, paintedK: {}, lastSimHudAt: 0, paintAcc: 0, barkNext: 0, barks: [], burntOut: false, palMix: 0,
   lab: { active: false, actor: 'mira', mode: 'center', venue: 'tavern', current: { mira: 'idle', bram: 'idle' }, timers: { mira: 0, bram: 0 }, rage: { mira: false, bram: false } },
   game: { active: false, tavern: false, view: null, actors: [] },
   fx: FX,
@@ -703,10 +703,26 @@ function resetSceneState(silent, venue) {
   }
   if (S.lastFireSmoke > 0 && FX.T.smoke <= S.lastFireSmoke + 0.03) FX.T.smoke = 0;
   S.simFireSmoke = 0; S.lastFireSmoke = 0; S.barks.length = 0; S.barkNext = 0; S.paintAcc = 0;
+  S.burntOut = false;
+  applyPaletteBurn(0, true);
+  if (S.mainWorld && S.mainWorld.stageFx) S.mainWorld.stageFx.hearth = 1;
   if (S.mainWorld && S.mainWorld.resetChandelier) S.mainWorld.resetChandelier();
   FX.chandelierDropped = false; FX.T.chandelier = 1;
   restorePaintedFaces(true);
   if (!silent) notify('Scene reset');
+}
+// Global palette char: lerps ENV swatches toward EGLiving.BURNT_PALETTE while the room burns.
+function applyPaletteBurn(mix, force) {
+  const w = S.mainWorld; if (!w || !w.pal || !w.palOriginal) return;
+  const L = window.EGLiving, burnt = L && L.BURNT_PALETTE; if (!burnt) return;
+  const m = clamp(num(mix, 0), 0, 1);
+  if (!force && Math.abs(m - (S.palMix || 0)) < 0.004) return;
+  S.palMix = m;
+  const pal = w.pal, orig = w.palOriginal, n = Math.min(burnt.length, orig.length, pal.length);
+  for (let i = 0; i < n; i++) {
+    const a = orig[i], b = burnt[i];
+    pal[i] = (Math.round(lerp((a >> 16) & 255, (b >> 16) & 255, m)) << 16) | (Math.round(lerp((a >> 8) & 255, (b >> 8) & 255, m)) << 8) | Math.round(lerp(a & 255, b & 255, m));
+  }
 }
 
 // ---- painted face burning (runtime SpriteSurface atlas repaint)
@@ -788,6 +804,8 @@ function syncPaintedBurn() {
 }
 function startFire() {
   const sim = ensureSim();
+  S.burntOut = false;
+  if (S.mainWorld && S.mainWorld.stageFx) S.mainWorld.stageFx.hearth = 1;
   if (sim) {
     if (S.lab.active) {
       if (S.isolated) setLabIsolated(false);
@@ -804,7 +822,8 @@ function startFire() {
 function resetScene() {
   const sim = ensureSim();
   resetSceneState(true);
-  FX.T.smoke = 0; FX.T.hearth = 1; FX.T.chandelier = 1; FX.particles.length = 0;
+  const dft = defaultFxTarget();
+  FX.T.smoke = 0; FX.T.hearth = 1; FX.T.chandelier = 1; FX.T.lamps = dft.lamps; FX.T.ambient = 1; FX.particles.length = 0;
   if (sim) {
     if (S.lab.active) { for (const id of SIM_IDS) sim.setActorActive(id, true); if (S.lab.mode === 'ambient') sim.resume(); }
     else if (S.game.active && S.game.tavern) { sim.resume(); syncSimEnvFromView(S.game.view); }
@@ -825,14 +844,28 @@ function setVenue(id) {
     if (S.lab.mode !== 'ambient') { S.lab.mode = 'ambient'; if (S.world) S.world.clearActorOverrides(); }
     sim.resume();
   }
-  S.simFireSmoke = 0; S.lastFireSmoke = 0; S.paintAcc = 0;
+  S.simFireSmoke = 0; S.lastFireSmoke = 0; S.paintAcc = 0; S.burntOut = false;
+  applyPaletteBurn(0, true);
+  if (S.mainWorld && S.mainWorld.stageFx) S.mainWorld.stageFx.hearth = 1;
   if (S.mainWorld && S.mainWorld.resetChandelier) S.mainWorld.resetChandelier();
-  FX.chandelierDropped = false; FX.T.chandelier = 1; FX.T.smoke = 0; FX.T.hearth = 1; FX.particles.length = 0;
+  FX.chandelierDropped = false; FX.T.chandelier = 1; FX.T.smoke = 0; FX.T.hearth = 1; FX.T.lamps = defaultFxTarget().lamps; FX.T.ambient = 1; FX.particles.length = 0;
   restorePaintedFaces(true);
   refreshActors();
   if (S.lab.active) { setCameraHome(venueHomeCam(vid)); updateLabUI(); }
   notify(vid === 'fight_club' ? 'The Gilded Ram becomes a fight club' : 'The Gilded Ram is a tavern again');
   return vid;
+}
+function spawnShards(x, y, z, kind) {
+  const p = projectWorld(x, y, z); if (!p) return;
+  const sc = Math.max(0.65, (p.s || 100) / 105);
+  const pal = kind === 'glass' ? ['#d6ecec', '#8fbcc8', '#fff0c0', '#c7dada'] : kind === 'wood' ? ['#ac7840', '#7e3710', '#d4a35c'] : ['#d8c9a6', '#ac7840', '#f0e4c4'];
+  const n = kind === 'wood' ? 5 : 7;
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * TAU, sp = (40 + Math.random() * 150) * sc;
+    spawnParticle({ kind: 'shard', x: p.x + (Math.random() - 0.5) * 12 * sc, y: p.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp * 0.65 - (40 + Math.random() * 80) * sc, r: (2.0 + Math.random() * 2.6) * sc, rot: Math.random() * TAU, vr: (Math.random() - 0.5) * 14, col: pal[Math.floor(Math.random() * pal.length)], age: 0, life: 0.55 + Math.random() * 0.8, a: 0.9 + Math.random() * 0.1 });
+  }
+  if (kind === 'glass') spawnBurst(p.x, p.y, 3, 'spark', 0.45);
+  else spawnSmokePuff(p.x, p.y, 12 * sc);
 }
 function showBark(ev) {
   if (S.lab.active) { notify(ev.name + ': ' + ev.text); return; }
@@ -843,6 +876,7 @@ function showBark(ev) {
 function handleSimEvent(ev) {
   if (!ev) return;
   if (ev.type === 'say') { showBark(ev); return; }
+  if (ev.type === 'object.burst') { spawnShards(ev.x, ev.y, ev.z, ev.kind); return; }
   if (ev.type === 'actor.escape') {
     refreshActors();
     if (S.lab.active) notify(ev.name + (ev.via === 'window' ? ' leaps out of the gothic window!' : ' bursts out through the front door!'));
@@ -852,7 +886,7 @@ function handleSimEvent(ev) {
     const p = (typeof ev.x === 'number') ? projectWorld(ev.x, ev.y, ev.z) : null;
     if (p) { spawnBurst(p.x, p.y, 12, 'spark', 0.95); spawnBurst(p.x, p.y, 5, 'dust', 0.6); }
     addShake(0.1);
-    if (S.lab.active && (ev.id === 'front-door' || ev.id === 'tapestry' || ev.id.indexOf('banner') === 0 || ev.id === 'gallery-banner')) notify('Fire catches: ' + ev.label);
+    if (S.lab.active && /^(front-door|tapestry|banner-|gallery-banner|crest|barCounter|hutch|beams)/.test(ev.id)) notify('Fire catches: ' + ev.label);
     return;
   }
   if (ev.type === 'match.phase') {
@@ -866,7 +900,14 @@ function handleSimEvent(ev) {
   }
   if (ev.type === 'hit') { if (S.lab.active) addShake(0.12 + Math.min(0.22, (ev.dmg || 8) / 90)); return; }
   if (ev.type === 'all.escaped') { if (S.lab.active) notify('Everyone got out!'); return; }
-  if (ev.type === 'fire.burntout') { if (S.lab.active) notify('The fire burns itself out'); return; }
+  if (ev.type === 'fire.burntout') {
+    S.burntOut = true;
+    const w = S.mainWorld || S.world;
+    if (w && w.stageFx) w.stageFx.hearth = 0.18;
+    FX.T.hearth = Math.min(FX.T.hearth, 0.26); FX.T.lamps = Math.min(FX.T.lamps, 0.1); FX.T.chandelier = Math.min(FX.T.chandelier, 0.03); FX.T.ambient = Math.min(FX.T.ambient, 0.8);
+    if (S.lab.active) notify('The fire burns itself out — only embers and soot remain');
+    return;
+  }
 }
 function syncSimToStage(dt) {
   const sim = S.sim; if (!sim) return;
@@ -894,9 +935,18 @@ function syncSimToStage(dt) {
     if (Math.abs(FX.T.smoke - S.lastFireSmoke) < 1e-6) FX.T.smoke = 0;
     S.lastFireSmoke = 0;
   }
-  // painted banners/tapestry/door burn in the sprite atlas (~8 Hz repaint)
+  // painted banners/tapestry/door/crest burn in the sprite atlas (~6 Hz repaint)
   S.paintAcc += dt;
   if (S.paintAcc >= 0.16) { S.paintAcc = 0; syncPaintedBurn(); }
+  // global palette char: ENV swatches darken toward BURNT_PALETTE as the architecture soot spreads
+  const st = sim.soot;
+  if (st) {
+    const avgS = ((st.back || 0) + (st.left || 0) + (st.right || 0) + (st.ceil || 0) + (st.floor || 0)) / 5;
+    const maxS = Math.max(st.back || 0, st.left || 0, st.right || 0, st.ceil || 0, st.floor || 0);
+    const bm = clamp(avgS * 0.6 + maxS * 0.4, 0, 1);
+    const pm = bm <= 0.08 ? 0 : clamp((bm - 0.08) / 0.84, 0, 1);
+    applyPaletteBurn(pm * pm * (3 - 2 * pm));
+  }
   // speech barks queue (game speech bubbles / lab notice)
   if (S.barks.length && !S.lab.active && performance.now() >= S.barkNext) {
     const api = window.__elderglenV2;
@@ -923,6 +973,86 @@ function updateSimHud() {
   cur.innerHTML = `<b>${sim.venueId === 'fight_club' ? 'Fight club' : 'Living tavern'}</b>${fireTxt}${mtxt}<br>${bits.join(' · ')}`;
   const st = $('eg-lab-status');
   if (st) st.textContent = `${sim.venueId === 'fight_club' ? 'Fight club' : 'Living sim'} · splats ${S.worldCount ? S.worldCount.toLocaleString('en-US') : '…'} · ${S.fps ? S.fps.toFixed(0) + ' fps' : 'loading…'}`;
+}
+let sootData = null;
+function hash01(i, s) { const v = Math.sin(i * 127.1 + s * 311.7) * 43758.5453; return v - Math.floor(v); }
+function ensureSootData() {
+  if (sootData) return sootData;
+  const patches = [];
+  const addPlane = (zone, plane, n, seed, rMin, rMax, thMax) => {
+    for (let i = 0; i < n; i++) {
+      const u = hash01(i, seed), v = hash01(i, seed + 1.7), w = hash01(i, seed + 3.3);
+      let x, y, z;
+      if (plane === 'back') { x = -5.2 + u * 10.4; y = 0.3 + v * 6.1; z = -4.4; }
+      else if (plane === 'left') { x = -5.4; z = -4.3 + u * 9.2; y = 0.3 + v * 6.0; }
+      else if (plane === 'right') { x = 5.4; z = -4.3 + u * 9.2; y = 0.3 + v * 6.0; }
+      else if (plane === 'ceil') { x = -5.1 + u * 10.2; y = 6.64; z = -4.2 + v * 8.8; }
+      else { x = -4.9 + u * 9.8; y = 0.04; z = -4.1 + v * 8.7; }
+      patches.push({ zone, x, y, z, r: rMin + w * (rMax - rMin), th: w * thMax, n: hash01(i, seed + 5.1), c: Math.floor(hash01(i, seed + 7.7) * 3) });
+    }
+  };
+  addPlane('back', 'back', 24, 11.3, 0.9, 2.4, 0.7);
+  addPlane('left', 'left', 20, 23.1, 0.9, 2.3, 0.72);
+  addPlane('right', 'right', 20, 37.7, 0.9, 2.3, 0.72);
+  addPlane('ceil', 'ceil', 18, 51.9, 1.0, 2.6, 0.75);
+  addPlane('floor', 'floor', 26, 67.1, 0.9, 2.5, 0.75);
+  const embers = [];
+  for (let i = 0; i < 34; i++) {
+    const u = hash01(i, 91.7), v = hash01(i, 95.3), sel = i % 5;
+    let zone, x, y, z;
+    if (sel === 0) { zone = 'back'; x = -4.8 + u * 9.6; y = 0.3 + v * 5.6; z = -4.38; }
+    else if (sel === 1) { zone = 'left'; x = -5.38; z = -4.0 + u * 8.6; y = 0.4 + v * 5.4; }
+    else if (sel === 2) { zone = 'right'; x = 5.38; z = -4.0 + u * 8.6; y = 0.4 + v * 5.4; }
+    else if (sel === 3) { zone = 'ceil'; x = -4.6 + u * 9.2; y = 6.6; z = -3.8 + v * 8.2; }
+    else { zone = 'floor'; x = -4.4 + u * 8.8; y = 0.05; z = -3.9 + v * 8.3; }
+    embers.push({ zone, x, y, z, ph: hash01(i, 99.1) * 6.28, sp: 0.7 + hash01(i, 101.3) * 1.8, sz: 0.018 + hash01(i, 103.7) * 0.02 });
+  }
+  sootData = { patches, embers };
+  return sootData;
+}
+function drawSimSoot(ctx, t) {
+  const sim = S.sim; if (!sim || !sim.soot) return;
+  const soot = sim.soot;
+  const sb = clamp(soot.back || 0, 0, 1), sl = clamp(soot.left || 0, 0, 1), sr = clamp(soot.right || 0, 0, 1), sc = clamp(soot.ceil || 0, 0, 1), sf = clamp(soot.floor || 0, 0, 1);
+  if (sb + sl + sr + sc + sf < 0.02) return;
+  const data = ensureSootData();
+  const quad = (pts, color) => {
+    const out = [];
+    for (const q of pts) { const p = projectWorld(q[0], q[1], q[2]); if (!p) return; out.push(p); }
+    ctx.fillStyle = color; ctx.beginPath(); ctx.moveTo(out[0].x, out[0].y);
+    for (let i = 1; i < 4; i++) ctx.lineTo(out[i].x, out[i].y);
+    ctx.closePath(); ctx.fill();
+  };
+  ctx.save();
+  // walls / ceiling / floor charring base
+  if (sl > 0.01) quad([[-5.42, 0.02, -4.45], [-5.42, 0.02, 5.6], [-5.42, 6.7, 5.6], [-5.42, 6.7, -4.45]], `rgba(12,10,10,${(0.13 * sl).toFixed(3)})`);
+  if (sr > 0.01) quad([[5.42, 0.02, -4.45], [5.42, 0.02, 5.6], [5.42, 6.7, 5.6], [5.42, 6.7, -4.45]], `rgba(12,10,10,${(0.13 * sr).toFixed(3)})`);
+  if (sb > 0.01) quad([[-5.42, 0.02, -4.42], [5.42, 0.02, -4.42], [5.42, 6.7, -4.42], [-5.42, 6.7, -4.42]], `rgba(12,10,10,${(0.13 * sb).toFixed(3)})`);
+  if (sc > 0.01) quad([[-5.42, 6.66, -4.42], [5.42, 6.66, -4.42], [5.42, 6.66, 5.6], [-5.42, 6.66, 5.6]], `rgba(10,9,9,${(0.22 * sc).toFixed(3)})`);
+  if (sf > 0.01) quad([[-5.4, 0.03, -4.4], [5.4, 0.03, -4.4], [5.4, 0.03, 5.6], [-5.4, 0.03, 5.6]], `rgba(11,9,9,${(0.10 * sf).toFixed(3)})`);
+  // blotchy soot stains in world space (kept subtle: the palette char does the heavy lifting)
+  for (const pch of data.patches) {
+    const lvl = soot[pch.zone] || 0; if (lvl <= pch.th) continue;
+    const p = projectWorld(pch.x, pch.y, pch.z); if (!p) continue;
+    const k = clamp((lvl - pch.th) / Math.max(0.12, 1 - pch.th), 0, 1);
+    const rr = pch.r * (p.s || 100) * (0.24 + 0.3 * k);
+    const al = Math.min(0.46, k * (0.2 + 0.26 * pch.n));
+    if (pch.c === 0) drawRadial(ctx, p.x, p.y, rr, al, 'sootA', [[0, '9,7,7', 1], [0.55, '12,9,8', 0.72], [1, '16,12,10', 0]]);
+    else if (pch.c === 1) drawRadial(ctx, p.x, p.y, rr, al * 0.7, 'sootB', [[0, '30,20,14', 1], [0.55, '24,16,11', 0.62], [1, '18,13,10', 0]]);
+    else drawRadial(ctx, p.x, p.y, rr, al * 0.3, 'sootC', [[0, '104,94,84', 1], [0.55, '78,69,62', 0.45], [1, '50,45,40', 0]]);
+  }
+  // lingering embers / glowing cracks in the char
+  ctx.save(); ctx.globalCompositeOperation = 'screen';
+  for (const em of data.embers) {
+    const lvl = soot[em.zone] || 0; if (lvl < 0.12) continue;
+    const p = projectWorld(em.x, em.y, em.z); if (!p) continue;
+    const fl = 0.5 + 0.5 * Math.sin(t * em.sp + em.ph);
+    const hot = clamp((lvl - 0.12) / 0.88, 0, 1) * (0.22 + 0.62 * fl);
+    if (hot < 0.03) continue;
+    drawRadial(ctx, p.x, p.y, Math.max(5, em.sz * (p.s || 100) * 3.6), 0.8 * hot, 'ember', [[0, '255,190,105', 1], [0.4, '255,110,45', 0.55], [1, '140,40,10', 0]]);
+  }
+  ctx.restore();
+  ctx.restore();
 }
 function pixelFlame(ctx, cx, baseY, w, h, t, seed) {
   const S = Math.max(2, Math.round(w / 10));
@@ -962,6 +1092,8 @@ function drawSimWorldFx(ctx, t) {
     }
     ctx.restore();
   }
+  // charring / soot on walls, ceiling and floor (world-projected; persists after burnout until reset)
+  drawSimSoot(ctx, t);
   // charred wreckage patches
   const chars = sim.charredVisuals ? sim.charredVisuals() : [];
   if (chars.length) {
@@ -994,15 +1126,15 @@ function drawSimWorldFx(ctx, t) {
   for (const f of fires) {
     const p = projectWorld(f.x, f.y, f.z); if (!p) continue;
     const sc = p.s || 100, inten = clamp(f.intensity, 0.1, 1.1);
-    const tall = f.kind === 'cloth' || f.kind === 'door';
+    const tall = f.kind === 'cloth' || f.kind === 'door', struct = f.kind === 'structure';
     const baseY = p.y + (tall ? sc * f.radius * 0.35 : 0);
-    const wpx = sc * (f.kind === 'runner' ? 0.34 : (tall ? 0.42 : 0.36 + 0.3 * f.radius));
-    const hpx = sc * (tall ? 0.55 + 0.35 * inten : 0.38 + 0.36 * inten) * (0.72 + 0.28 * inten);
+    const wpx = sc * (struct ? 0.5 : f.kind === 'runner' ? 0.34 : (tall ? 0.42 : 0.36 + 0.3 * f.radius));
+    const hpx = sc * (struct ? 0.34 + 0.28 * inten : tall ? 0.55 + 0.35 * inten : 0.38 + 0.36 * inten) * (0.72 + 0.28 * inten);
     const seed = f.x * 3.1 + f.z * 5.7;
-    const clusters = f.kind === 'runner' ? 2 : f.kind === 'furniture' ? 3 : 1;
+    const clusters = struct ? 2 : f.kind === 'runner' ? 2 : f.kind === 'furniture' ? 3 : 1;
     for (let c = 0; c < clusters; c++) {
       const mid = Math.floor(clusters / 2);
-      const ox = clusters === 1 ? 0 : (c / (clusters - 1) - 0.5) * sc * f.radius * (f.kind === 'runner' ? 0.95 : 0.8);
+      const ox = clusters === 1 ? 0 : (c / (clusters - 1) - 0.5) * sc * (struct ? f.radius * 0.9 : f.radius * (f.kind === 'runner' ? 0.95 : 0.8));
       pixelFlame(ctx, p.x + ox, baseY, wpx * (c === mid ? 1 : 0.72), hpx * (c === mid ? 1 : 0.74), t, seed + c * 2.3);
     }
   }
@@ -1435,6 +1567,7 @@ function updateFx(dt) {
     if (p.age >= p.life) { arr.splice(i, 1); continue; }
     p.x += p.vx * dt; p.y += p.vy * dt;
     if (p.kind === 'smoke' || p.kind === 'fog') { p.vx += 1.5 * dt; p.r += (p.grow || 0) * dt; p.vx *= 0.998; }
+    else if (p.kind === 'shard') { p.vy += 380 * dt; p.vx *= 0.992; p.rot += (p.vr || 0) * dt; }
     else if (p.kind === 'spark' || p.kind === 'ember') { p.vy += 55 * dt; p.vx *= 0.985; p.vy *= 0.985; }
     else if (p.kind === 'dust') { p.vx *= 0.955; p.vy = p.vy * 0.955 + 12 * dt; p.r += (p.grow || 0) * dt; }
   }
@@ -1579,6 +1712,13 @@ function renderFxOverlay(dt, renderCam) {
       const a = p.a * fade * (p.kind === 'ember' ? clamp(C.hearth * 1.2, 0, 1) : 1);
       ctx.save(); ctx.globalCompositeOperation = 'screen';
       drawRadial(ctx, p.x, p.y, p.r * 4.5, a, 'ember', [[0, '255,205,120', 1], [0.35, '255,140,60', 0.6], [1, '255,90,20', 0]]);
+      ctx.restore();
+    } else if (p.kind === 'shard') {
+      const a = clamp(p.a * fade, 0, 1); if (a < 0.02) continue;
+      ctx.save(); ctx.globalAlpha = a; ctx.translate(p.x, p.y); ctx.rotate(p.rot || 0);
+      ctx.fillStyle = p.col || '#d6ecec';
+      ctx.fillRect(-p.r * 0.5, -p.r, p.r, p.r * 2);
+      if (p.col && p.col.length === 7) { ctx.fillStyle = 'rgba(255,255,255,0.45)'; ctx.fillRect(-p.r * 0.5, -p.r, p.r * 0.45, p.r * 0.9); }
       ctx.restore();
     }
   }

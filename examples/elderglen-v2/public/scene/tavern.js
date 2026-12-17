@@ -69,7 +69,7 @@
       const LSim = root.EGLiving || null;
       const LS = LSim ? LSim.DEFAULT_SCENE : null;
       const extraTags = {};
-      const markRange = (name, fn) => { const a = B.count(); fn(); extraTags[name] = [a, B.count()]; };
+      const markRange = (name, fn) => { const a = B.count(); fn(); (extraTags[name] || (extraTags[name] = [])).push([a, B.count()]); };
       S.sun = V.norm([-0.35, 0.85, 0.42]); S.sunK = 0.045; S.amb = 0.08; S.sky = 0.04; S.aoK = 0.3;
       // Baked shadow march budget: a short march is indistinguishable at 640×360 art scale and keeps baking fast.
       S.shSteps = 4; S.shLen = 6;
@@ -316,7 +316,7 @@
       }) : null;
       // Painted faces sit a little proud of their wall so the (coarse) wall dabs behind them can never pass the
       // sprite depth test and leak wall pattern ownership into heraldry/cloth (the flag/crest "bites" glitch).
-      if (crest) atlas.faceRegion([HX - crestW / 2 / HK, 3.62, CHZ + 0.16], [crestW / HK, 0, 0], [0, crestH / HK, 0], crest, { id: 'crest' });
+      if (crest) { atlas.faceRegion([HX - crestW / 2 / HK, 3.62, CHZ + 0.16], [crestW / HK, 0, 0], [0, crestH / HK, 0], crest, { id: 'crest' }); paintedFaces.crest = { region: crest, kind: 'door' }; }
 
       // ---- long crimson banners flanking the crest
       const bannerPaint = (seed2) => (x, y) => {
@@ -536,7 +536,8 @@
       //  THE BAR (right side) + back-bar hutch + bottles
       // ================================================================
       const BX = 3.62, TOPY = 1.27, BZ0 = -3.2, BZ1 = 1.1, BZC = (BZ0 + BZ1) / 2, BHL = (BZ1 - BZ0) / 2;
-      // counter front: vertical boards between pilasters
+      // counter front: vertical boards between pilasters (counter + brass rail + stools = one burnable/movable part)
+      markRange('barCounter', () => {
       S.box([3.16, 0.63, BZC], [0.04, 0.5, BHL - 0.04], barPlanks, { res: 0.03, tag: 'bar' });
       for (let i = 0; i < 6; i++) {
         const pz = BZ0 + 0.1 + i * (2 * BHL - 0.2) / 5;
@@ -554,7 +555,9 @@
       // stools
       const stool = (x, z) => { S.lathe([x, 0, z], 0.68, t => 0.1 + 0.15 * Math.pow(t, 0.7), oakDark, { res: 0.022 }); S.lathe([x, 0.68, z], 0.05, 0.24, oak, { res: 0.026, rd: 0.03 }); for (let i = 0; i < 3; i++) { const a = i * 2.094 + x; S.tube([[x + Math.cos(a) * 0.11, 0.06, z + Math.sin(a) * 0.11], [x + Math.cos(a) * 0.2, 0.62, z + Math.sin(a) * 0.2]], 0.03, 0.028, oakDark, { res: 0.02 }); } };
       for (const pz of [-2.55, -1.7, -0.85, 0.1]) stool(2.56, pz);
-      // back-bar hutch along the right wall
+      });
+      // back-bar hutch along the right wall (shelves + bottles + decanters + shelf candles = one burnable part)
+      markRange('hutch', () => {
       S.box([5.45, 2.35, -1.05], [0.09, 1.3, 2.2], Object.assign(PIX.planks({ r: [0, 1, 8, 9, 10], width: 6, along: 'z', seed: 75 }), { rf: rf([0, 1, 8, 9, 10, 11], [0, 1, 2, 3]) }), { res: 0.045, tag: 'hutch' });
       S.box([5.22, 0.54, -1.05], [0.3, 0.54, 2.2], Object.assign(PIX.planks({ r: WOOD_W, width: 10, along: 'y', seed: 77 }), { rf: rf(WOOD_W, WOOD_C) }), { res: 0.034, tag: 'hutch' });
       S.box([5.14, 1.11, -1.05], [0.4, 0.055, 2.28], Object.assign(PIX.planks({ r: WOOD_W, width: 7, along: 'z', seed: 79 }), { rf: rf(WOOD_W, WOOD_C) }), { res: 0.032, rd: 0.025, tag: 'hutch' });
@@ -584,12 +587,15 @@
       }
       // glowing decanters (emerald spirit) + shelf candles
       for (const [sy2, pz] of [[1.63, -0.32], [2.07, -2.3], [2.52, 0.72]]) { S.lathe([5.13, sy2, pz], 0.34, t => 0.085 * (0.55 + 0.45 * Math.sin(Math.PI * Math.min(1, 0.2 + t * 0.75))), EM_SPIRIT, { res: 0.02, ghost: true, objectId: 'spirit-bottle' }); S.ball([5.13, sy2 + 0.4, pz], [0.03, 0.04, 0.03], EM_SPIRIT, { res: 0.018, ghost: true, objectId: 'spirit-bottle' }); }
-      // bar top clutter
+      });
+      // bar top clutter (merges into the barCounter part)
+      markRange('barCounter', () => {
       mug(BX - 0.08, -2.55, TOPY, 1.12); mug(BX + 0.05, -2.32, TOPY, 1.0); jug(BX + 0.02, -1.95, TOPY, 1.2, pewter);
       mug(BX - 0.02, -0.25, TOPY, 1.0); mug(BX + 0.1, 0.0, TOPY, 0.92);
       dishCandle(BX - 0.12, -1.25, TOPY, 0.24); S.lathe([BX + 0.14, TOPY, -2.8], 0.03, [0.14, 0.11], pewter, { res: 0.024 }); S.lathe([BX + 0.14, TOPY + 0.03, -2.8], 0.22, [0.03, 0.024], bone, { res: 0.022 }); S.ball([BX + 0.14, TOPY + 0.315, -2.8], [0.03, 0.06, 0.03], EM_CANDLE, { res: 0.018, ghost: true, objectId: 'candle-flame' });
       S.box([BX + 0.1, TOPY + 0.03, 0.52], [0.13, 0.045, 0.19], redC, { res: 0.022, ax: B.frame(0.22, 0, 0) }); S.box([BX + 0.02, TOPY + 0.06, 0.76], [0.12, 0.014, 0.07], bone, { res: 0.02, ax: B.frame(0.22, 0, 0) });
       for (let i = 0; i < 6; i++) S.ball([BX - 0.14 + ((i * 0.07) % 0.24), TOPY + 0.02, -0.72 + ((i * 0.13) % 0.2)], [0.028, 0.012, 0.028], gold, { res: 0.02, ghost: true });
+      });
       // barrels by the bar (tagged so the living sim can move / burn them as one splat part)
       markRange('barrelR1', () => S.barrel({ at: [4.85, 0, 1.8], h: 1.12, r: 0.46, mat: Object.assign(PIX.planks({ r: WOOD_W, width: 3, along: 'y', seed: 85 }), { rf: rf(WOOD_W, WOOD_C) }), hoop: iron, lid: oakDark }));
       markRange('barrelR2', () => S.barrel({ at: [4.45, 0, 2.55], h: 0.98, r: 0.42, mat: Object.assign(PIX.planks({ r: WOOD_W, width: 3, along: 'y', seed: 86 }), { rf: rf(WOOD_W, WOOD_C) }), hoop: iron, lid: oakDark }));
@@ -715,7 +721,7 @@
         for (const id of ALL_IDS) { if (id === 'mira' || id === 'bram' || !wanted.has(id)) continue; const r = G.restFor(id); withCastSpacing(() => G.sculptPerson(S, B, id, lookOf(id), r[0], r[1], r[2])); }
       }
       const tags = K.deform.tags(S);   // wrap S.emit BEFORE baking so every tagged part is recorded
-      for (const name of Object.keys(extraTags)) { const rg = extraTags[name], arr = new Array(rg[1] - rg[0]); for (let i = rg[0]; i < rg[1]; i++) arr[i - rg[0]] = i; if (arr.length) tags[name] = arr; }
+      for (const name of Object.keys(extraTags)) { const arr = []; for (const rg of extraTags[name]) for (let i = rg[0]; i < rg[1]; i++) arr.push(i); if (arr.length) tags[name] = arr; }
       if (inkTags) Object.assign(tags, inkTags);
       S.bake();
 
@@ -768,6 +774,7 @@
       W.atlas = finishedAtlas;
       W.paintedFaces = paintedFaces;
       W.livingScene = LS || null;
+      W.palOriginal = Array.isArray(W.pal) ? W.pal.slice() : null;
       W.stageFx.parts = {};
 
       // ================================================================
