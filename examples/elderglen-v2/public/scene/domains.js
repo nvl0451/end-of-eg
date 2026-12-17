@@ -204,7 +204,7 @@
         const x=abs(u-384), a=floor(v/28), b=floor((x+28*(a%2))/56);
         if(dynasty&&x<33&&v>365){
           const y=abs(v%48-24),fold=.22*sin(x*.58)+.11*cos(v*.43)+.11*hs(floor(x/2),floor(v/5));
-          if(x===31||x===25||x>25&&abs(v%10-5)===x-26)return shade(bronze,3.2+fold);
+          if(x===31||x===25||x>25&&abs(v%10-5)===x-26)return shade(jade,1.9+fold);
           if(x>24)return 0x111a14;
           const knot=abs(x+y-18)<1.15||abs(x+abs(y-12)-9)<.9;
           return shade(jade,1.14+fold+(knot?.85:0)+.36*cos(v*.13));
@@ -216,7 +216,7 @@
         const bands=abs(x-57), joint=(x+28*(a%2))%56;
         if(dynasty&&bands<9){
           const inlay=bands<1||bands===8||abs(bands-abs(v%16-8))<.8;
-          return inlay?shade(bronze,2.1+.52*cos(v*.07)):0x0b1111;
+          return marble(u,v,inlay?1.26:1.04);
         }
         if(bands<1||abs(bands-8)<1)return 0x464042;
         if(bands<8)return 0x1c2633;
@@ -337,8 +337,8 @@
           const light=Math.max(0,cos(a+side*.83));
           let l=.52+light*2.7+.86*cos(a*4)+age+(ridge?.45:0);
           if(kind==='rock'){
-            const q=v+u*.46+2*sin(u*.23+id);
-            return shade(jade,.45+light*1.72+age+(ridge?.66:0)+(q%13<1?.52:0)-t*.7);
+            const q=v*.15+u*.058+id;
+            return shade(jade,.45+light*1.72+age+(ridge?.13:0)+.105*sin(q)-t*.7);
           }
           if(kind==='mantle')return shade(steel,.32+light*1.66+.8*cos(a*10)+age);
           if(kind==='helm'&&abs(a)<1.32){
