@@ -260,6 +260,12 @@ function partialResponse(state, pending, stage, failedIds, error) {
 
 async function finalizeTurnWithDirector(state, pending, client) {
   if (state.story) ST.afterTurn(state, pending.turn);
+  // Epic events are evaluated by the kernel after this turn's consequences are committed (before the report/Director/ending see them).
+  const epicFx = E.evaluateEpics(state, { turn: pending.turn });
+  for (const evt of (epicFx.events || [])) {
+    const ev = appendEvent(state, evt);
+    if (ev.visualCue) pending.cues.push(ev.visualCue);
+  }
   const report = buildReportFromPending(state, pending);
   // live mind events that happened between turns are part of this TurnReport (and of the Director's context)
   const liveEvents = (pending.liveEvents || []).map(e => ({ id: e.id || ('live_' + (e.beatId || e.seq || '0')), type: 'LIVE_' + String(e.tool || 'BEAT').toUpperCase(), actor: e.actorId || e.actor || 'system', targets: Array.isArray(e.targets) ? e.targets : [], location: e.location || null, text: e.text || e.summary || '', payload: e, live: true }));
@@ -301,12 +307,6 @@ async function finalizeTurnWithDirector(state, pending, client) {
     if (chapterRes) { chapter = chapterRes.chapter; pending.cues.push(...(chapterRes.visualCues || []), { type: 'CHAPTER_CARD', ...chapter }); }
   }
 
-  // Epic events are evaluated by the kernel after all this turn's consequences are committed.
-  const epicFx = E.evaluateEpics(state, { turn: pending.turn });
-  for (const tr of epicFx.triggered) {
-    const ev = appendEvent(state, tr.event);
-    if (ev.visualCue) pending.cues.push(ev.visualCue);
-  }
   const pres = presentTurn(state, pending.turn);
   const liveEventViews = liveEvents.map(e => ({ id: e.id, type: e.type, actor: e.actor, targets: e.targets, location: e.location, text: eventText(e), payload: e.payload, live: true }));
   if (liveEventViews.length) pres.events = liveEventViews.concat(pres.events);

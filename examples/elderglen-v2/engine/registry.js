@@ -60,6 +60,7 @@ def('SPAWN_SMOKE', ['director'], ['density'], 'Добавляет дым (штр
 def('SHAKE_CAMERA', ['director'], ['intensity'], 'Только визуальный/иммерсивный эффект (не меняет правила).', 'Тряска экрана/камеры.');
 def('FOCUS_CAMERA', ['director'], ['target'], 'Только визуальный эффект.', 'Плавный наезд/перевод камеры.');
 def('PLAY_SOUND_CUE', ['director'], ['cue'], 'Только аудио (если не задано шаблоном события).', 'Звуковой эффект/эмбиент.');
+def('EPIC_ACT', ['character'], ['approach'], 'Boss confrontation action for an active epic (serpent under the keep, mere spirit, drowned church): args { approach: fight|bind|parley|ring|plunder|flee, epicId? }. Uses the skill of the chosen approach.', 'Epic boss duel bar, impact FX, resolve pips.', { playerOnly: true });
 // ---------- Start agent tools ----------
 def('SET_PLAYER_SKILLS', ['start'], ['observation', 'charm', 'stealth', 'combat'], 'Распределяет ровно 5 очков навыков (0..5) под персону/бога.', 'Полосы навыков на стартовом экране/досье.');
 def('SET_MYSTERY', ['start'], ['motive', 'method'], 'Заполняет жертву/мотив/метод/подставу в рамках фиксированного ядром убийцы.', 'Текст дела в досье/журнале, карточка жертвы.');
@@ -101,6 +102,6 @@ function validateToolCall(call, who) {
   return { ok: true, name, tool: t, args };
 }
 function catalogFor(who) {
-  return Object.values(TOOLS).filter(t => t.who.includes(who)).map(t => ({ name: t.name, required: t.required, logical: t.logical, visual: t.visual }));
+  return Object.values(TOOLS).filter(t => t.who.includes(who)).map(t => ({ name: t.name, required: t.required, logical: t.logical, visual: t.visual, playerOnly: !!t.playerOnly }));
 }
 module.exports = { TOOLS, WHO, getTool, validateToolCall, catalogFor };

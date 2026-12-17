@@ -7,7 +7,7 @@ const { appendEvent, str } = require('../engine/world.js');
 const VERDICTS = ['solved', 'unsolved', 'fallen', 'exiled', 'retaliated', 'slain', 'other'];
 const SYSTEM_ENDING = (state) => {
   const menu = catalogFor('ending').map(t => t.name + (t.required.length ? '(' + t.required.join(',') + ')' : '')).join(' ');
-  return `You are the ENDING AGENT of ELDERGLEN. Write the epilogue from the canonical engine facts only. Do not contradict any status: dead characters cannot act freely; arrested characters cannot be free/cleared; the killer can only be called punished if arrested/dead/exiled; dead/fled relationships stay consistent. Write in ${state.config.language || 'English'}.
+  return `You are the ENDING AGENT of ELDERGLEN. Write the epilogue from the canonical engine facts only. Do not contradict any status: dead characters cannot act freely; arrested characters cannot be free/cleared; the killer can only be called punished if arrested/dead/exiled; dead/fled relationships stay consistent. If facts.epics.completed is non-empty, weave each epic outcome into the epilogue as canon; if facts.epics.active is non-empty, leave its threat unresolved as a closing note. Write in ${state.config.language || 'English'}.
 Allowed tools: ${menu}. Use SET_VERDICT once (verdict allowed: solved|unsolved|fallen|exiled|retaliated|slain|other; it must match the ending reason and progress), SET_FATE for each roster character (short fate <= 12 words), WRITE_EPILOGUE {title<=7 words, paragraphs 2-4 short paragraphs}, optional STAGE_ENDING_SCENE {weather,timeOfDay,lighting,fog,smoke,colorGrade,focus}.
 Return ONLY JSON: {"commands":[{"tool":"...","args":{}}]}`;
 };
@@ -21,6 +21,7 @@ function endingFacts(state) {
     characters: state.roster.map(id => { const c = state.characters[id]; return { id, name: c.name, status: c.status, location: c.location, trust: c.affect.trust, mode: c.mode, role: c.role }; }),
     story: state.story ? { verdict: state.story.verdict, reason: state.story.reason, truthTold: !!state.story.truthTold, confession: !!state.story.confession, gatesOpen: Object.keys(state.story.gatesOpen || {}), witnessesBroken: Object.keys(state.story.witnessBroken || {}), heat: state.story.heat } : null,
     caseTruth: state.case ? { layers: (state.case.layers || []).map(l => l.title), witness: state.case.witness ? state.case.witness.name : null, omen: !!state.case.omenClue } : null,
+    epics: { active: (state.epics && state.epics.active || []).map(e => ({ id: e.id, title: e.title, stageTitle: e.stageTitle, stageText: e.stageText, boss: e.boss ? { name: e.boss.name, resolve: e.boss.resolve } : null })), completed: (state.epics && state.epics.completed || []).slice(-4).map(e => ({ id: e.id, title: e.title, outcome: e.outcome || null, outcomeText: e.outcomeText || '' })) },
     keyEvents: state.eventLog.filter(e => ['CRIME', 'ARREST', 'MURDER_SOLVED', 'TRUTH', 'ATTACK', 'DUEL_WON', 'DUEL_LOST', 'INSTA_KILL', 'TAVERN_OWNED', 'VILLAGE_STEP', 'CLUE_FOUND', 'CONFESSION', 'WITNESS_SPEAKS', 'OMEN_READ', 'CLUE_DESTROYED'].includes(e.type)).slice(-30).map(e => ({ turn: e.turn, type: e.type, actor: e.actor, targets: e.targets, location: e.location }))
   };
 }
@@ -65,7 +66,9 @@ function fallbackEnding(state) {
   const verdict = defaultVerdict(state);
   const killer = state.characters[state.truth.killer_id];
   const title = verdict === 'solved' ? 'The Case Is Closed' : verdict === 'retaliated' ? 'The Last Warning' : verdict === 'slain' ? 'Fallen in the Duel' : 'The End of the Tale';
-  const epilogue = `${reason.text || 'The story ends here.'} ${state.progress.murderSolved ? `${killer.name} has answered for the murder of ${state.truth.mask.alias}.` : `The murder of ${state.truth.mask.alias} remains ${killer.status === 'fled' ? 'unresolved after ' + killer.name + ' slipped away' : 'unsolved'}.`} The village of Elderglen keeps its secrets a little longer.`;
+  let epilogue = `${reason.text || 'The story ends here.'} ${state.progress.murderSolved ? `${killer.name} has answered for the murder of ${state.truth.mask.alias}.` : `The murder of ${state.truth.mask.alias} remains ${killer.status === 'fled' ? 'unresolved after ' + killer.name + ' slipped away' : 'unsolved'}.`} The village of Elderglen keeps its secrets a little longer.`;
+  for (const e of ((state.epics && state.epics.completed) || []).slice(-4)) if (e.outcomeText) epilogue += ' ' + e.outcomeText;
+  for (const e of ((state.epics && state.epics.active) || [])) if (e.title) epilogue += ' Yet ' + e.title.toLowerCase() + ' is not finished.';
   const fates = state.roster.map(id => ({ id, fate: fallbackFate(state.characters[id], state, verdict) }));
   return { title, epilogue, fates, verdict };
 }

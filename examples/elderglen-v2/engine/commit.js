@@ -8,6 +8,7 @@ const R = require('./rules.js');
 const P = require('./plans.js');
 const ITEMS = require('./items.js');
 const ST = require('./story.js');
+const E = require('./epics.js');
 const { str, num, round2 } = R;
 
 const PRIORITY = { MOVE: 10, HIDE: 11, FLEE: 12, ADAPT_PLAN: 15, LOOK: 20, SEARCH: 21, INTERACT: 22, TAKE_ITEM: 23, USE_ITEM: 24, DROP_PROP: 25, WORK: 26, SAY: 30, SHARE_RUMOR: 31, LIE: 31, OFFER: 32, SEDUCE: 33, HELP: 34, THREATEN: 35, GIVE_CLUE: 36, REPORT: 40, DETAIN: 41, ATTACK: 50, DEFEND: 51, CHALLENGE_DUEL: 52, STEAL: 53, ACCUSE: 60, CONFESS: 61, FOLLOW: 62, WAIT: 99 };
@@ -571,6 +572,14 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
       const out = ST.attemptGate(state, args.space ? String(args.space) : null, args.method ? String(args.method) : null);
       res.result = { gate: out.space || null, method: out.method || null, opened: !!out.ok, already: !!out.already, why: out.why || null, text: out.text || '', notes: out.notes || [] };
       pushEvent(state, res, { type: 'GATE_ATTEMPT', actor: 'player', location: loc, payload: { gate: res.result.gate, method: res.result.method, opened: !!out.ok, why: res.result.why, text: res.result.text }, visualCue: { type: 'GATE', opened: !!out.ok, gate: res.result.gate } });
+      break;
+    }
+    case 'EPIC_ACT': {
+      if (actorId !== 'player') return rejectResult(actorId, name, 'only the player can face an epic boss');
+      const out = E.epicAct(state, { epicId: args.epicId || null, approach: args.approach, rollPacket, turn });
+      if (!out.ok) return rejectResult(actorId, name, out.why || 'no epic confrontation');
+      for (const ev of (out.events || [])) pushEvent(state, res, ev);
+      res.result = out.result || {};
       break;
     }
     case 'STORY_ERRAND': {

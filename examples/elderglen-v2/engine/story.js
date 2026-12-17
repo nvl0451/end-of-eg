@@ -404,6 +404,7 @@ function publicStory(state) {
     case: { victim: cs.truth.victim.alias, occupation: cs.truth.victim.occupation, site: cs.murder.placeLabel, magic: !!cs.magic.active, witnessHint: `${cs.witness.name} saw something — and is afraid to speak.` },
     confession: !!run.confession, truthTold: !!run.truthTold, witnessesBroken: Object.keys(run.witnessBroken), cleared: Object.keys(run.cleared).filter(k => run.cleared[k]),
     clues: cs.clues.map(c => ({ id: c.id, category: c.category, definitive: !!c.definitive, found: run.cluesFound.includes(c.id), location: c.location, space: c.space, placeLabel: c.placeLabel }))
+      .concat((state.clues || []).filter(c => c.epic && !cs.clues.some(x => x.id === c.id)).map(c => ({ id: c.id, category: c.category, definitive: !!c.definitive, found: !!c.found, location: c.location, space: c.space || null, placeLabel: c.placeLabel || '', fragment: c.fragment, detail: c.detail, epic: true, state: c.state })))
   };
 }
 

@@ -1,6 +1,22 @@
 # Elderglen v3 — Epic arcs design (pre-content)
 
-Status: **design only**; the epic procedure (`engine/epics.js`: registry, deterministic trigger evaluation `flagsAll/Any`, `plansCompleted`, `beatsDone`, `fromTurn`, staged progression `EPIC_TRIGGER/EPIC_STAGE/EPIC_COMPLETE`, `epicContext` for the Director and `view.epics`) is implemented and tested, but the shipped registry stays empty on purpose. These three arcs are the candidates for the first content pass; they are meant to grow out of the **story-core case** (layers, magic, gates, omen) and the **living body** (venue cues, stimuli, percepts), never to replace the murder case — they are pressure that runs beside it.
+Status: **implemented behind the `EG_EPICS=1` flag** (`engine/epics.js`, `test/epics.test.js`); with the flag unset the registry is inert exactly
+as before. The arcs below were built as three staged epics — `castle_wyrm`, `mere_spirit`, `drowned_church` — with deterministic kernel
+triggers (predicates over layers, gates, omen, witnesses, clocks, events), turn-paced stage progression, stage-granted epic clues
+(`e1`–`e3`, `m1`–`m3`, `f1`–`f3`, shown in the journal and presentable as evidence), a staged **boss confrontation** in the final stage
+and multiple outcomes that colour the epilogue. They grow out of the **story-core case** (layers, magic, gates, omen) and the **living body**
+(venue cues, stimuli, percepts), never replacing the murder case — they are pressure that runs beside it.
+
+Boss confrontation (new player tool `EPIC_ACT { approach, epicId? }`, handled deterministically by `engine/epics.js` and the rules parser):
+- Every stage that carries a boss creates `entry.boss` (`name`, `resolve`/`maxResolve` = 3, `round`); exposed in `view.epics.active[].boss`
+  and in the Director context. Each turn the boss pulses (`EPIC_BOSS` event, hurts a player in its lair, pushes a clock).
+- The player answers with an approach from the epic definition: `fight` (combat), `bind` (observation), `parley` (charm),
+  `ring` (observation, drowned church), `plunder` (stealth, drowned church), `flee` (always available; costs HP, no progress).
+  Natural language is mapped by the rules parser: "I bind the wyrm with the old pact", "I ring the bell for the dead",
+  "I offer the spirit a name", "I steal the ledger from the drowned church", "I flee from the spirit".
+- A successful check removes 1 resolve (bonus when the right clue/layer/truth is in hand), a failure costs HP (`EPIC_BOSS_HIT`).
+  At 0 resolve the epic completes with the chosen `outcome` (`EPIC_COMPLETE`, flags `epic_<id>`, `epic_<id>_outcome`, epilogue stanza),
+  `endingFacts.epics` carries active/completed arcs to the Ending Agent and the deterministic fallback epilogue.
 
 Design principles
 - An epic never decides the murder verdict; it can add evidence, threats, witnesses, or change *how* the case ends.

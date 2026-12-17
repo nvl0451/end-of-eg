@@ -671,7 +671,7 @@ function publicView(state) {
     live: { commits: state.live && state.live.liveLog ? state.live.liveLog.length : 0, recent: state.live && state.live.liveLog ? state.live.liveLog.slice(-6).map(b => ({ beatId: b.beatId || null, actor: b.actorId || b.actor, tool: b.tool, text: b.text || b.summary || '', turn: b.turn })) : [] },
     scenes: state.scenes, clocks: state.clocks, threads: state.threads, journal: state.journal.slice(-12),
     offscreenCast: Object.values(state.offscreen || {}).map(c => ({ id: c.id, name: c.name, archetype: c.archetype, location: c.location, status: c.status })),
-    epics: { active: (state.epics && state.epics.active || []).map(e => ({ id: e.id, title: e.title, stage: e.stage, stageTitle: e.stageTitle, location: e.location, visualCue: e.visualCue || null })), completed: (state.epics && state.epics.completed || []).map(e => ({ id: e.id, title: e.title, completedTurn: e.completedTurn })) },
+    epics: { active: (state.epics && state.epics.active || []).map(e => ({ id: e.id, title: e.title, stage: e.stage, stageId: e.stageId || null, stageTitle: e.stageTitle, stageText: e.stageText || '', location: e.location, visualCue: e.visualCue || null, boss: e.boss ? { name: e.boss.name, resolve: e.boss.resolve, maxResolve: e.boss.maxResolve, active: !!e.boss.active } : null })), completed: (state.epics && state.epics.completed || []).map(e => ({ id: e.id, title: e.title, completedTurn: e.completedTurn, outcome: e.outcome || null, outcomeText: e.outcomeText || '' })) },
     log: state.recent.slice(-10), chronicle: state.chronicle, ending: state.ending, endingReason: state.endingReason,
     warnings: state.bootWarnings || [], atmosphereText: visualText(state)
   };

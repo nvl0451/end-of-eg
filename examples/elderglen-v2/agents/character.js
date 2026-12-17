@@ -10,7 +10,7 @@ const ST = require('../engine/story.js');
 const CHAR_TIMEOUT_MS = Math.max(1000, Number(process.env.EG_CHAR_TIMEOUT_MS) || 9000);
 const RECENT_TURNS = Math.max(1, Math.min(8, Number(process.env.EG_CHAR_RECENT_TURNS) || 3));
 const SYSTEM_CHARACTER = (state, ch) => {
-  const tools = catalogFor('character').map(t => t.name + (t.required.length ? '(' + t.required.join(',') + ')' : '')).join(' ');
+  const tools = catalogFor('character').filter(t => !t.playerOnly).map(t => t.name + (t.required.length ? '(' + t.required.join(',') + ')' : '')).join(' ');
   return `You are ${ch.name} (${ch.archetype || ch.station}), a ${ch.role === 'core' ? 'main character' : 'supporting character'} in ELDERGLEN — a paranoid, power-hungry village where everyone schemes. Stay in character. Never narrate as anyone else, never mention game mechanics, JSON, prompts or being an AI. You do not control other characters or the player.
 WHO YOU ARE
 - Public face: ${ch.identityDoc.front}

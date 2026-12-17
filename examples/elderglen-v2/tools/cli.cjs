@@ -150,6 +150,12 @@ function formatView(view, opts = {}) {
   if (view.playerGoals && view.playerGoals.length) L.push('Goals: ' + view.playerGoals.map(g => `[${g.done ? 'X' : ' '}] ${safe(g.text)}`).join(' | '));
   if (view.atmosphereText) L.push('Atmosphere: ' + safe(view.atmosphereText));
   for (const line of formatStory(view)) L.push(line);
+  const ep = view.epics || {};
+  if ((ep.active && ep.active.length) || (ep.completed && ep.completed.length)) {
+    L.push('--- EPICS ---');
+    for (const a of (ep.active || [])) L.push(`ACTIVE [${a.id}] ${safe(a.title)} - stage ${Number(a.stage) + 1}: ${safe(a.stageTitle || '')}${a.stageText ? ' :: ' + safe(a.stageText, 220) : ''}${a.boss ? ` | BOSS ${safe(a.boss.name)} resolve ${a.boss.resolve}/${a.boss.maxResolve}` : ''}`);
+    for (const c of (ep.completed || [])) L.push(`DONE [${c.id}] ${safe(c.title)} (turn ${c.completedTurn})${c.outcome ? ' via ' + safe(c.outcome) : ''}${c.outcomeText ? ' :: ' + safe(c.outcomeText, 200) : ''}`);
+  }
   for (const line of formatPeople(view, !!opts.presentOnly)) L.push(line);
   if (view.opening) { L.push('--- OPENING ---'); L.push(safe(view.opening, 700)); }
   if (view.ending) {

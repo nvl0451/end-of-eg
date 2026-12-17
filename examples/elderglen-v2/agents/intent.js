@@ -3,8 +3,9 @@
 const { LOCATION_IDS, normalizeLocation } = require('../engine/world.js');
 const { catalogFor } = require('../engine/registry.js');
 const C = require('../engine/item-catalog.js');
+const E = require('../engine/epics.js');
 
-const PLAYER_TOOLS = catalogFor('character').filter(t => ['GATE', 'STORY_ERRAND', 'STORY_SOCIAL', 'READ_OMEN', 'MOVE', 'LOOK', 'SEARCH', 'SAY', 'INTERACT', 'USE_ITEM', 'TAKE_ITEM', 'GIVE_CLUE', 'SHARE_RUMOR', 'LIE', 'DROP_PROP', 'FOLLOW', 'HIDE', 'REPORT', 'DETAIN', 'ATTACK', 'DEFEND', 'CHALLENGE_DUEL', 'FLEE', 'STEAL', 'OFFER', 'SEDUCE', 'HELP', 'THREATEN', 'ACCUSE', 'CONFESS', 'WAIT'].includes(t.name)).map(t => t.name);
+const PLAYER_TOOLS = catalogFor('character').filter(t => ['GATE', 'STORY_ERRAND', 'STORY_SOCIAL', 'READ_OMEN', 'MOVE', 'LOOK', 'SEARCH', 'SAY', 'INTERACT', 'USE_ITEM', 'TAKE_ITEM', 'GIVE_CLUE', 'SHARE_RUMOR', 'LIE', 'DROP_PROP', 'FOLLOW', 'HIDE', 'REPORT', 'DETAIN', 'ATTACK', 'DEFEND', 'CHALLENGE_DUEL', 'FLEE', 'STEAL', 'OFFER', 'SEDUCE', 'HELP', 'THREATEN', 'ACCUSE', 'CONFESS', 'WAIT', 'EPIC_ACT'].includes(t.name)).map(t => t.name);
 
 const NAME_TITLES = new Set(['lord', 'lady', 'red', 'old', 'young', 'the', 'sir', 'madam', 'miss', 'master', 'captain']);
 const MOVE_VERB_SRC = 'go|walk|head|travel|move|run|leave|return|ride|come|flee|escape|slip|sneak|cross|approach|stride|stroll|wander|hurry|rush|proceed|set off|make (?:my|our|your|his|her|their) way|make for|march|climb|descend';
@@ -208,6 +209,28 @@ function parseRules(text, state) {
     }
   }
   if (storyAny) return intents;
+  // epic boss confrontation: natural language like "strike the wyrm" / "ring the bell for the dead" / "bind it with the old pact"
+  if (typeof E.activeBossEntry === 'function') {
+    const be = E.activeBossEntry(state);
+    if (be) {
+      const info = E.bossInfo(state);
+      const apKeys = info ? Object.keys(info.approaches || {}) : [];
+      const bossish = /\b(wyrm|serpent|spirit|mere|lake|water|bell|church|priest|altar|it|them|dark)\b/i.test(lowerRest);
+      if (!target || bossish) {
+        const rules = [
+          ['ring', /\b(ring|toll|chime)\b/i],
+          ['plunder', /\b(plunder|steal|take the ledger|grab the ledger|loot|rob)\b/i],
+          ['bind', /\b(bind|seal|banish|lull|lay .{0,20}rest|put .{0,20}rest|bind|ward|pact|prayer|ritual)\b/i],
+          ['parley', /\b(bargain|offer|parley|trade|deal|speak|talk|feed|sacrifice|name)\b/i],
+          ['fight', /\b(fight|strike|attack|slay|kill|smash|stab|cut|shoot|burn|destroy|break|drive)\b/i],
+          ['flee', /\b(flee|run|escape|retreat|withdraw)\b/i]
+        ];
+        for (const [key, re] of rules) {
+          if ((key === 'flee' || apKeys.includes(key)) && re.test(lowerRest)) { push('EPIC_ACT', { epicId: be.id, approach: key }); return intents; }
+        }
+      }
+    }
+  }
   if (/^(wait|pass|rest|sleep|stand|sit|do nothing|stay|watch)\b/i.test(lowerRest)) push('WAIT', { reason: rest.slice(0, 80) });
   else if (/\b(challenge|duel|deathmatch)\b/i.test(lowerRest) && target) push('CHALLENGE_DUEL', { target, stakes: /death|to the death|kill/i.test(lowerRest) ? 'to the death' : 'honour' });
   else if (/\b(attack|kill|stab|hit|strike|swing|chop|slash|cut|shoot|murder|execute)\b/i.test(lowerRest) && !/\b(accuse|charge|denounce)\b/i.test(lowerRest) && target) push('ATTACK', { target, ...(extractQuoted(rest) ? { style: 'strike' } : {}) });
@@ -251,7 +274,7 @@ function parseRules(text, state) {
 }
 
 const SYSTEM_INTENT = `You are an intent classifier for Elderglen, a deterministic RPG engine. Convert the player's freeform action into 1-3 typed tool calls. Allowed tools with required args:
-MOVE{to:locationId}; LOOK{target}; SEARCH{target,detail?}; SAY{text,target?,volume?}; INTERACT{target,verb}; USE_ITEM{itemId,use?,target?}; TAKE_ITEM{itemId}; GIVE_CLUE{to,clueId}; SHARE_RUMOR{text}; LIE{text}; DROP_PROP{prop,mode?}; FOLLOW{target}; HIDE{spot}; REPORT{to,subject,info?}; DETAIN{target}; ATTACK{target}; DEFEND{stance}; CHALLENGE_DUEL{target,stakes?}; FLEE{to?}; STEAL{target,itemId}; OFFER{target,terms}; SEDUCE{target}; HELP{target}; THREATEN{target,demand?}; ACCUSE{target,evidence[]}; CONFESS{crime?}; WAIT{reason?}.
+MOVE{to:locationId}; LOOK{target}; SEARCH{target,detail?}; SAY{text,target?,volume?}; INTERACT{target,verb}; USE_ITEM{itemId,use?,target?}; TAKE_ITEM{itemId}; GIVE_CLUE{to,clueId}; SHARE_RUMOR{text}; LIE{text}; DROP_PROP{prop,mode?}; FOLLOW{target}; HIDE{spot}; REPORT{to,subject,info?}; DETAIN{target}; ATTACK{target}; DEFEND{stance}; CHALLENGE_DUEL{target,stakes?}; FLEE{to?}; STEAL{target,itemId}; OFFER{target,terms}; SEDUCE{target}; HELP{target}; THREATEN{target,demand?}; ACCUSE{target,evidence[]}; CONFESS{crime?}; WAIT{reason?}; EPIC_ACT{approach,epicId?} only during an active epic boss confrontation (approach: fight|bind|parley|ring|plunder|flee).
 Location ids: tavern, stables, herbalist_shack, lord_castle, village_square, forest. Character ids are given in context.
 USE_ITEM: itemId must be one of the player's carried item ids; use is an optional use id u1..u10 (choose the one matching the action); target is required only if the use says (target). TAKE_ITEM: itemId must be one of the items at the player's location.
 Use SHARE_RUMOR or LIE ONLY when the player explicitly spreads a rumour or tells a lie. Wondering, thinking, guessing, musing or speculating is NEVER a rumour: use WAIT{reason} or LOOK{target}. Use MOVE only when the player changes location. Do not invent targets that are not in the list.

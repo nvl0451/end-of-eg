@@ -1,5 +1,5 @@
 {
-  "startedAt": "2026-12-17T20:18:06.721Z",
+  "startedAt": "2026-12-17T20:30:26.963Z",
   "node": "v26.15.0",
   "platform": "win32",
   "suites": [
@@ -7,26 +7,26 @@
       "name": "node:test suites",
       "ok": true,
       "status": 0,
-      "ms": 1290,
+      "ms": 1161,
       "metrics": {
-        "tests": 79,
-        "pass": 79,
+        "tests": 85,
+        "pass": 85,
         "fail": 0
       },
       "tail": [
-        "ℹ pass 79",
+        "ℹ pass 85",
         "ℹ fail 0",
         "ℹ cancelled 0",
         "ℹ skipped 0",
         "ℹ todo 0",
-        "ℹ duration_ms 1243.5051"
+        "ℹ duration_ms 1110.0872"
       ]
     },
     {
       "name": "story-core tests",
       "ok": true,
       "status": 0,
-      "ms": 200,
+      "ms": 206,
       "metrics": {
         "line": "10/10 story-core tests passed"
       },
@@ -43,7 +43,7 @@
       "name": "story gameplay tests",
       "ok": true,
       "status": 0,
-      "ms": 140,
+      "ms": 129,
       "metrics": null,
       "tail": [
         "ok  full playthroughs through the UI action API: 20 seeds all solvable, ending reveals truth",
@@ -58,7 +58,7 @@
       "name": "body mind tests",
       "ok": true,
       "status": 0,
-      "ms": 338,
+      "ms": 309,
       "metrics": {
         "line": "17/17 mind/body tests passed"
       },
@@ -75,7 +75,7 @@
       "name": "living offline tests",
       "ok": true,
       "status": 0,
-      "ms": 240,
+      "ms": 252,
       "metrics": {
         "line": "8/8 living tests passed"
       },
@@ -92,7 +92,7 @@
       "name": "story playtest matrix",
       "ok": true,
       "status": 0,
-      "ms": 131,
+      "ms": 154,
       "metrics": {
         "line": "8/8 story playtests passed",
         "sample": [
@@ -206,5 +206,5 @@
     }
   },
   "ok": true,
-  "finishedAt": "2026-12-17T20:18:09.063Z"
+  "finishedAt": "2026-12-17T20:30:29.178Z"
 }
