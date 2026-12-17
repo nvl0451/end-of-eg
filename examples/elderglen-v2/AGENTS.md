@@ -1,0 +1,2 @@
+﻿# Black Keep reference
+For castle and throne hall work, use a fresh render of the active Elderglen v2 stage (public/scene/keep-paint.js and castle.js). Verify the loaded revision before showing or referencing it. The approved exterior baseline is v163 (5be70db in the art checkout). Use newer approved revisions when available. Legacy castle stills under docs/previews are archival only. Never display them to the user or use them as a design reference. Preserve the files.
