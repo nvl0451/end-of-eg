@@ -91,7 +91,9 @@ function formatStory(view) {
   L.push('--- THE INVESTIGATION ---');
   if (st.case) L.push(`Victim: ${safe(st.case.victim)} (${safe(st.case.occupation)}) found at ${safe(st.case.site)} | Magic: ${st.case.magic ? 'yes' : 'no'} | ${safe(st.case.witnessHint)}`);
   L.push(`Time: ${st.time || '?'} | Coins: ${st.coins == null ? 0 : st.coins} | Standing: ${st.standing == null ? 0 : st.standing} | Heat: ${st.heat == null ? 0 : st.heat}/6 | Difficulty: ${st.difficulty || 'standard'} | Confession: ${st.confession ? 'yes' : 'no'} | truthTold: ${st.truthTold ? 'yes' : 'no'}`);
-  L.push(`Clues in hand: ${found.length}/9 (accuse needs 4, or 2 after a confession)`);
+  const baseFoundCount = found.filter(c => /^c\d$/.test(c.id)).length;
+  const extraFoundCount = found.length - baseFoundCount;
+  L.push(`Clues in hand: ${baseFoundCount}/9 (accuse needs 4, or 2 after a confession)${extraFoundCount ? ` + ${extraFoundCount} epic/anomaly clue(s)` : ''}`);
   for (const c of found) {
     L.push(`  [${c.id}] ${safe(c.category)}${c.definitive ? ' (DEFINITIVE)' : ''}${c.state && c.state !== 'intact' ? ' [' + c.state + ']' : ''} - "${safe(c.fragment, 140)}"`);
     if (c.detail) L.push(`       detail: ${safe(c.detail, 220)}`);

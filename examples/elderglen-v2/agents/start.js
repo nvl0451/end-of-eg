@@ -64,6 +64,9 @@ async function runStartAgent({ state, client }) {
         if (Array.isArray(a.extras)) a.extras = a.extras.map(x => typeof x === 'string' ? { id: x } : x).slice(0, 6);
         return Object.assign({}, c, { tool: 'SELECT_EXTRAS', args: a });
       });
+      // when the cast needs no extras (maxChars 6), drop noisy SELECT_EXTRAS calls instead of reporting a rejection
+      const extraNeeded = Math.max(0, (Number(state.config && state.config.maxChars) || 6) - 6);
+      if (extraNeeded <= 0) commands = commands.filter(c => !/SELECT_EXTRAS/i.test(String(c && (c.tool || c.op || c.name) || '')));
     } catch (e) { failed = true; error = str(e && e.message ? e.message : String(e), 180); }
   } else { failed = true; error = 'no client — deterministic skeleton used'; }
   // validate tool names/permissions before applying

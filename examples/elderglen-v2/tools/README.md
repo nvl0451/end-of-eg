@@ -37,6 +37,22 @@ Played turn by turn from the text state only (no UI, no oracle):
 - Turn 17-18: after the day-clock fix, Elyra returned to the shack at dawn; showed her c1 → "scraps… where did this nail hang?" (her suspicion hit 1.00).
 - Turn 19: accused Elyra with the evidence → **solved**, "The Case Is Closed" (truth: killer Elyra, planted lead lord_harmon; 133 LLM calls, 704k tokens, est. $0.094 for the whole case, 1 retried turn, 0 failed turns).
 
+### Epic playtest log (seed 41002, cast 6, standard, server started with `EG_EPICS=1`) — 24 turns, solved (Igan), 3/3 epics completed
+
+- T1-2: forest road opened; first forest search failed (roll 95).
+- T3: favour for Elyra → witness Elyra spoke; **EPIC_TRIGGER `mere_spirit`** (Director `DIRECT_BEAT ripples_stop`).
+- T4: socialise with Elyra → stage 2 "The Drowned Hands", clue m1, `DIRECT_BEAT cold_bank`.
+- T5-6: stage 3 "The Bargain Under Water"; stage 4 "The Mere Rises", clue m2, boss **The Mere Spirit** 3/3 resolve, `DIRECT_BEAT mere_rises`.
+- T7-8: "offer the spirit a memory / name" → natural-language `EPIC_ACT parley`, resolve 3→2→1; Elyra/Narration react.
+- T9: "bind the spirit to the mere's depths with the old pact" (bind) → 0/3, **EPIC_COMPLETE `mere_spirit`** (m3), same turn **EPIC_TRIGGER `drowned_church`** with Director bell cue.
+- T10: read the omen at the narrow lane off the square (now lore: yes) → stage 2 "Bubbles and Rooftops", f1, Chapter 1 "The Mere Laid to Rest".
+- T11-12: stage 3 "The Tide That Climbs" → stage 4 "The Church Rises", f2/f3, boss **The Drowned Bell-Priest** 3/3.
+- T13-15: "ring the bell for the dead" ×3 → `EPIC_COMPLETE drowned_church` via ring, narration mirrored the church sinking; Director scheduled an arrival.
+- T16-17: stables search (c3, c9); keep gate opened via REPORT → **EPIC_TRIGGER `castle_wyrm`** (e1, `DIRECT_BEAT serpent_eyes`).
+- T18-20: great hall search (c1, c2) + stage 2 "The Stair That Should Not Exist" (e2) → asked Lord Harmon about the prayer-chain → stage 3 "Feeding the Wyrm" (`DIRECT_BEAT doors_seal`) → stage 4 "The Serpent Opens One Eye" (e3, boss **The Wyrm Beneath the Keep** 3/3, `DIRECT_BEAT blackout`, Chapter 2 "The Serpent Beneath the Keep").
+- T21-23: "bind the wyrm with the old pact" ×3 → `EPIC_COMPLETE castle_wyrm` via bind; Lord/Lady dialogue reacted every step.
+- T24: accused Igan with c1/c2/c3/c9 → solved; fallback epilogue included all three epic outcomes.
+
 ### Fixes found by real CLI play (agent/intent/start/turn)
 
 - `agents/intent.js`: later destination clause wins ("walk out into the square and make my way to the herbalist's shack" → `herbalist_shack`); wider natural verbs/gerunds (`cross`, `approach`, `stride`, `searching`, `watching`, `asking`, `trying the ward`, …); `wait` errands still work when a name is mentioned; unquoted speech is cleaned into a readable line ("ask Elyra what …" → "What …?"); "step up to the bar" stays OFFER (no false MOVE).

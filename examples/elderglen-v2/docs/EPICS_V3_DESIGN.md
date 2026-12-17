@@ -109,4 +109,4 @@ Design principles
 - New story actions for content pass: `TREAT` (lake bargaining), `RING_BELL`, `OFFER_TO_WYRM`, `DIVE` — thin wrappers over `STORY_SOCIAL`-style validations; all deterministic, all logged.
 - `SceneDigest` gets `epics: { id, stage }` in `story` or a top-level `epics` field for the Director.
 - Epilogues: `agents/ending.js` already receives `epics.active/completed` via `state.epics` and `view.epics`; extend `endingFacts` with `epics` stanzas and let the Ending Agent weave them into paragraphs/fates (still validated against kernel facts).
-- Content gate: registry entries ship disabled (`enabled: false` / feature flag `EG_EPICS=1`) until their headless scenario tests (S6-style playtests) pass on 20 seeds each.
+Content gate: `EG_EPICS=1` enables the three registry entries in `engine/epics.js`; without it they stay inert (and the existing draft-epic test remains green). A live CLI playtest (seed 41002, 24 turns) triggered and completed all three arcs in one case — see `docs/POLISH_M6.md` and `tools/README.md` for the turn-by-turn log.

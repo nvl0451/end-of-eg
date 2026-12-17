@@ -183,6 +183,8 @@ test('mere_spirit and drowned_church: full stage walk to bosses, approaches pars
     assert.ok(d.clues.some(c => c.id === 'f2' && c.found) && d.clues.some(c => c.id === 'f3' && c.found));
     p = parseRules('I ring the bell for the dead and the drowned priest', d);
     assert.equal(p[0].tool, 'EPIC_ACT'); assert.equal(p[0].args.approach, 'ring');
+    p = parseRules('I am ringing the bell for the dead while binding the priest to the lake', d);
+    assert.equal(p[0].tool, 'EPIC_ACT'); assert.equal(p[0].args.approach, 'ring', 'gerunds parse too');
     p = parseRules('I steal the ledger from the drowned church', d);
     assert.equal(p[0].args.approach, 'plunder');
     // ring to completion (observation)

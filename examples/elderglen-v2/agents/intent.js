@@ -33,6 +33,21 @@ function findCharacter(text, state, exclude = 'player') {
     }
   }
   if (!mentions.length) return null;
+  // A character right after an action verb wins: "When Bram turns to the till, I tip Mira" -> Mira, not Bram.
+  const verbRe = /\b(?:ask(?:ing|ed)?|tell(?:ing)?|tip(?:ping)?|pay(?:ing)?|bribe|hand(?:ing)?|show(?:ing)?|giv(?:e|ing)|help(?:ing)?|offer(?:ing)?|threaten(?:ing)?|seduce|accus(?:e|ing)|charg(?:e|ing)|attack(?:ing)?|strik(?:e|ing)|detain|arrest(?:ing)?|follow(?:ing)?|steal(?:ing)?|present(?:ing)?|talk(?:ing)? to|speak(?:ing)? to|say(?:ing)? to|whisper(?:ing)? to|question(?:ing)?|confront(?:ing)?)\b/gi;
+  let bestVerb = null, m;
+  while ((m = verbRe.exec(lower))) {
+    const vEnd = m.index + m[0].length;
+    for (const x of mentions) {
+      const gap = x.index - vEnd;
+      if (gap >= 0 && gap <= 30 && (!bestVerb || gap < bestVerb.gap || (gap === bestVerb.gap && x.len > bestVerb.len))) bestVerb = Object.assign({}, x, { gap });
+    }
+    if (bestVerb) break;
+  }
+  if (bestVerb) {
+    const chosen = mentions.find(x => x.id === bestVerb.id && x.index === bestVerb.index) || bestVerb;
+    return chosen.id;
+  }
   // Prefer someone actually in the player's scene (so "help Bram keep the Ram out of the Lord's hands" targets Bram, not the absent Lord),
   // then the earliest boundary-respecting mention, then the longest name.
   mentions.sort((a, b) => (Number(b.present) - Number(a.present)) || (a.index - b.index) || (b.len - a.len));
@@ -205,7 +220,7 @@ function parseRules(text, state) {
     if (!storyAny) {
       if (/\b(earn|gain|build|win)\b.{0,20}\b(trust|confidence|favour|favor|friendship)\b/i.test(lowerRest) && target) { push('STORY_SOCIAL', { target, act: 'socialize' }); storyAny = true; }
       else if (/\b(do|run|perform|swear)\b.{0,20}\b(a )?(favour|favor|errand|service)\b/i.test(lowerRest) && target) { push('STORY_SOCIAL', { target, act: 'favor' }); storyAny = true; }
-      else if (/\b(pay|bribe|tip|hand (over )?(some )?coins?)\b/i.test(lowerRest) && target) { const cm = /(\d+)\s*coins?/i.exec(lowerRest); push('STORY_SOCIAL', { target, act: 'pay', coins: cm ? Number(cm[1]) : 4 }); storyAny = true; }
+      else if (/\b(pay|bribe|tip|hand (over )?(some )?coins?)\b/i.test(lowerRest) && target) { const cm = /(\d+)\s*coins?/i.exec(lowerRest); const wm = /\b(one|two|three|four|five|six|seven|eight|nine|ten)\s+coins?\b/i.exec(lowerRest); const words = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 }; push('STORY_SOCIAL', { target, act: 'pay', coins: cm ? Number(cm[1]) : wm ? words[wm[1].toLowerCase()] : 4 }); storyAny = true; }
     }
   }
   if (storyAny) return intents;
@@ -218,12 +233,12 @@ function parseRules(text, state) {
       const bossish = /\b(wyrm|serpent|spirit|mere|lake|water|bell|church|priest|altar|it|them|dark)\b/i.test(lowerRest);
       if (!target || bossish) {
         const rules = [
-          ['ring', /\b(ring|toll|chime)\b/i],
-          ['plunder', /\b(plunder|steal|take the ledger|grab the ledger|loot|rob)\b/i],
-          ['bind', /\b(bind|seal|banish|lull|lay .{0,20}rest|put .{0,20}rest|bind|ward|pact|prayer|ritual)\b/i],
-          ['parley', /\b(bargain|offer|parley|trade|deal|speak|talk|feed|sacrifice|name)\b/i],
-          ['fight', /\b(fight|strike|attack|slay|kill|smash|stab|cut|shoot|burn|destroy|break|drive)\b/i],
-          ['flee', /\b(flee|run|escape|retreat|withdraw)\b/i]
+          ['ring', /\b(ring(?:ing|s|ed)?|toll(?:ing|s|ed)?|chime(?:s|ing)?|bell)\b/i],
+          ['plunder', /\b(plunder(?:ing)?|steal(?:ing)?|take the ledger|grab the ledger|loot(?:ing)?|rob(?:bing)?)\b/i],
+          ['bind', /\b(bind(?:ing|s)?|seal(?:ing|ed|s)?|banish(?:ing|ed)?|lull(?:ing)?|lay(?:ing)? .{0,20}rest|put(?:ting)? .{0,20}rest|ward(?:ing)?|pact|prayer|ritual)\b/i],
+          ['parley', /\b(bargain(?:ing)?|offer(?:ing|s)?|parley(?:ing)?|trade|deal(?:ing)?|speak(?:ing)?|talk(?:ing)?|feed(?:ing)?|sacrifice|name)\b/i],
+          ['fight', /\b(fight(?:ing)?|strik(?:e|ing|es)|attack(?:ing|s)?|slay(?:ing)?|kill(?:ing)?|smash(?:ing)?|stab(?:bing)?|cut(?:ting)?|shoot(?:ing)?|burn(?:ing)?|destroy(?:ing)?|break(?:ing)?|driv(?:e|ing))\b/i],
+          ['flee', /\b(flee(?:ing)?|run(?:ning)?|escap(?:e|ing)|retreat(?:ing)?|withdraw(?:ing)?)\b/i]
         ];
         for (const [key, re] of rules) {
           if ((key === 'flee' || apKeys.includes(key)) && re.test(lowerRest)) { push('EPIC_ACT', { epicId: be.id, approach: key }); return intents; }

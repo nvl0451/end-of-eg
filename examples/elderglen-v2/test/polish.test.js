@@ -92,6 +92,12 @@ test('Start Agent prompt requires the extras array and tolerates alternative ext
   const sys = SYSTEM_START(s.config);
   assert.match(sys, /the key MUST be "extras"/);
   assert.match(sys, /never omit the extras array/i);
+  // when the cast needs no extras (maxChars 6) a noisy SELECT_EXTRAS call is dropped silently, no rejection noise
+  const s0 = mk(778, { maxChars: 6 });
+  s0.bootExtraPool = [{ id: 'guard_cobra', name: 'Guard Cobra', archetype: 'guard', location: 'village_square' }];
+  const res0 = await runStartAgent({ state: s0, client: fakeClient(() => ({ json: { commands: [{ tool: 'SELECT_EXTRAS', args: {} }, { tool: 'SET_OPENING', args: { text: 'Fog.' } }] } })) });
+  assert.ok(!res0.rejected.some(r => /SELECT_EXTRAS/.test(String(r.tool || ''))), 'no SELECT_EXTRAS rejection noise at maxChars 6');
+  assert.ok(res0.applied.includes('SET_OPENING'));
 });
 
 test('Director hints: guardsAlive/validOrders in context and constraints in the system prompt', () => {
@@ -114,6 +120,9 @@ test('intent rules: a later destination clause wins over an earlier one ("walk o
   const move = intents.find(i => i.tool === 'MOVE');
   assert.ok(move, 'MOVE intent parsed');
   assert.equal(move.args.to, 'herbalist_shack');
+  // a named target right after the verb wins over an earlier mentioned bystander
+  let p = parseRules('When Bram turns to the till, I slide two coins across the table to tip Mira and ask her what she saw.', s);
+  assert.equal(p[0].tool, 'STORY_SOCIAL'); assert.equal(p[0].args.target, 'mira'); assert.equal(p[0].args.act, 'pay'); assert.equal(p[0].args.coins, 2);
   const back = parseRules('go into the tavern and then to the stables to look around', s);
   assert.equal(back.find(i => i.tool === 'MOVE').args.to, 'stables');
 });

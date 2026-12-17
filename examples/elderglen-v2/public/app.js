@@ -508,11 +508,15 @@ function journalCase(title, stateLabel, cls, steps, total, note) {
 function renderJournal() {
   const ov = $('journal-overlay'); if (!ov || ov.classList.contains('hidden')) return;
   const v = S.view; if (!v) return;
-  const found = v.cluesFound || [];
-  const selectedId = UI.journal.selClue && found.some(c => c.id === UI.journal.selClue) ? UI.journal.selClue : (found[0] ? found[0].id : null);
+  const allFound = v.cluesFound || [];
+  // base case clues are the nine c1..c9 slots; epic clues (e/m/f) are shown separately so the casebook stays 9/9
+  const found = allFound.filter(c => /^c\d$/.test(c.id));
+  const epicFound = allFound.filter(c => !/^c\d$/.test(c.id));
+  const selectedId = UI.journal.selClue && allFound.some(c => c.id === UI.journal.selClue) ? UI.journal.selClue : (allFound[0] ? allFound[0].id : null);
   UI.journal.selClue = selectedId;
-  const sel = found.find(c => c.id === selectedId) || null;
+  const sel = allFound.find(c => c.id === selectedId) || null;
   const missing = Math.max(0, 9 - found.length);
+  const epicHtml = epicFound.length ? `<div class="cp-sec"><span>ANOMALIES</span><span>${epicFound.length} FOUND</span></div><div class="ev-list">${epicFound.map((c, i) => `<button class="ev-row found${c.id === selectedId ? ' sel' : ''}" type="button" data-jclue="${esc(c.id)}"><span class="ev-ico">${pixelSvg('seal')}</span><span class="ev-mid"><b>${esc(c.fragment || c.id)}</b><em>${esc(c.category || 'epic')}${c.epic ? ' · EPIC' : ''}</em></span><span class="ev-no">E${String(i + 1).padStart(2, '0')}</span></button>`).join('')}</div>` : '';
   const cluesHtml = found.map((c, i) => `<button class="ev-row found${c.id === selectedId ? ' sel' : ''}" type="button" data-jclue="${esc(c.id)}"><span class="ev-ico">${pixelSvg(c.definitive ? 'seal' : 'scroll')}</span><span class="ev-mid"><b>${esc(c.fragment || c.id)}</b><em>${esc(c.category || 'clue')}${c.definitive ? ' · DEFINITIVE' : ''}</em></span><span class="ev-no">${String(i + 1).padStart(2, '0')}</span></button>`).join('')
     + Array.from({ length: missing }, () => '<div class="ev-row missed"><span class="ev-ico">' + pixelSvg('scroll') + '</span><span class="ev-mid"><b>? ? ?</b><em>UNDISCOVERED</em></span><span class="ev-no">--</span></div>').join('');
   const clueDetail = sel
@@ -570,6 +574,7 @@ function renderJournal() {
     <div>${goalsHtml || '<div class="p-empty">No goals recorded.</div>'}</div>
     <div class="cp-sec"><span>EVIDENCE</span><span>${found.length} OF 9 FOUND</span></div>
     <div class="ev-list">${cluesHtml}</div>
+    ${epicHtml}
     ${clueDetail}
     ${storyHtml}
   </div>`;
