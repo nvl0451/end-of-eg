@@ -25,6 +25,8 @@ tearing or "broken" arms):
 | `sit`: right arm OK, **left arm twisted/folded** (wrist kink, looks broken) | `N_SIT_L` / `N_SITB_L` were copied from crouch constants with a huge wrist twist (`wristLy: -85`) and mismatched `armLy/elbowLy` axes; pronation must live in the forearm (`elbowLy`, ±65°), wrist twist must stay modest. | Commit `d5c5e83`: left arm pose is the **exact anatomical mirror** of the solved right arm: `armLx=armRx, armLy=-armRy, armLz=-armRz, elbowL=elbowR, elbowLy=-elbowRy, elbowLz=-elbowRz, wristLx=wristRx, wristLy=-wristRy, wristLz=-wristRz`; both hands rest palm-down/in on knees. |
 | `arms_crossed`: arms not actually crossed / hands never swap sides, or left arm broken/wrapped wrong | Old `N_XARM_*` only tucked elbows; left arm channels were not mirrored/solved for the folded bar. | Commit `3d4b6be`: `N_XARM_L/R` (Mira) and `N_XARMB_L/R` (Bram) solved as a horizontal folded bar; left hand palm-down on top at upper chest (fingers to −X), right hand palm-to-chest at belly (fingers to +X), ~14 cm vertical + ~5 cm depth separation. Left arm solved from mirrored right-arm channels with moderate twists (|wrist wy| ≤ 30°, `elbowLz ≈ 62-64°`, no 155° elbow inversion). Old `N_CROSS_L/R` stays dedicated to `shiver`. |
 | Mesh-clipping detector suddenly flags shoulder/sleeve cloth | Tolerances/skin weights changed; check per-class tolerance and remember rear-armpit upper-arm skin is excluded on purpose (it naturally overlaps the torso when the arm flexes). | `clipdet.mjs` tolerances: hand 1.6 cm, wrist-side forearm 2.0 cm, elbow-side forearm 5.5 cm, upper arm **8.0 cm** (commit `75eee47`). Exact 3-axis ray parity + nearest-triangle depth beyond rest baseline. Run `node clipcheck.mjs all --frames=30 --span=3.0` — expect 0 flags. |
+| **Phone only: left arm/sleeves look torn or "melted", wrist/hand gaps, ragged cloth strips in cheer/sit/kneel/crouch (right arm mostly OK); desktop full-mesh looks fine** | The pass-3 phone cast LOD (`ink_cast_lod.js`) was a **global chart-aware grid cluster** (cell 0.032): even though weights sampled from position matched the source on average, the decimated triangles spanned the arm capsule's sharp weight gradient (`rad` band 0.035, `along` 0.07, elbow/wrist bands) and merged cloth layers, so one LOD edge connected very different weights and stretched into ribbons; weights are also re-derived from coarse positions unless stored. Smoothing weights on the source (diffusion 0.045-0.18) did NOT fix it. | `tools/gen-lod.cjs` now builds a **deformation-safe flex-aware LOD** (cell 0.03, 1 ring): every vertex in a two-bone blend zone (0.02 < w < 0.98, welded by position so rings cross UV seams) plus its 1-ring neighbours is kept **exactly** (original position/UV/weights/triangles); only rigid single-bone interiors are clustered per bone + UV chart, and skin weights (`part/part2/skinW`) are stored in the LOD and consumed by `makeInkActor`. Mira 29,071→15,230 verts / 40,909→20,479 tris, Bram 26,543→12,618 / 37,614→17,372 (~2× reduction, gzip 579 KB vs full 1.02 MB). Verified against full cast: live edge-stretch audit (`probe_stretch.mjs`, 24 actions × 6 frames × both actors) matches full (Mira over-3× edges 1451 vs 1501, Bram 1100 vs 1140) and close-ups of idle/cheer/cry/sit/kneel/crouch/arms_crossed/wipe_table/serve/pour/juggle/duel_stance are clean. Never go back to plain global clustering for this cast. |
+| **Floating props around the torso in any prop action** (tray, lute, crate, sack, sword, goblets hovering beside a bent/twisted character while a different prop is held) | Prop-layer optimisation only wrote the y=-80 parking coordinates when a prop turned OFF (`m.on`), so props that had never been held stayed at their rest positions in `layer.vertices`; the prop mesh is skipped while idle, then the first prop action draws the whole layer with all never-used props parked at rest on the body. | `makePropSystem` now writes y=-80 into every prop's draw slots in the initial layer buffer and bumps `geometryRevision` at creation; `m.on`/`ps.anyOn` then keep only held props skinned and only show the prop layer while a prop is held. Verified: `wipe_table` shows only `rag/ragL`, `serve` only the tray, `pour` only bottle+mug, `juggle` only the three balls, `duel_stance` only the sword; idle lists just the two actor meshes. |
 
 **How to verify arm deformations (do this, not pose-guessing):**
 1. `node clipcheck.mjs all --frames=30 --span=3.0` → 0 flags, then `node --test test/*.test.js` (46 tests) and
@@ -713,31 +715,40 @@ were the other per-frame costs. At 6x CPU throttling the tick took 14.9 ms/frame
    consecutive sub-55 windows past the 1.5 s settle it only does one `GFX.set({edges:false, drift:false})` (optional
    camera sway / edge sprites). Scene splat spacing stays at the pass-2 phone values (31,551 splats): coarser 5.5/6.5
    trials (`probe_spacing.mjs`) visibly blobbified the hearth fire and embers, so 4.5 x low-detail is the ceiling.
-2. **Phone character LOD (`tools/gen-lod.cjs` -> `public/scene/ink_cast_lod.js`).** The generator clusters the
-   imported Mira/Bram vertices on a 3D grid **per UV chart** (chart = triangles connected through shared edges, so UV
-   islands never merge and the 512x512 pigment atlas stays valid), drops collapsed/duplicate triangles and quantises
-   positions/UVs exactly like the source. Shipped cell 0.032: Mira 29,071 -> 6,649 verts / 40,909 -> 7,997 tris;
-   Bram 26,543 -> 6,226 verts / 37,614 -> 7,523 tris (same palette, atlas, rigging, UVs; 647 KB vs 1.72 MB raw).
-   `ensureSceneScripts()` loads it only when `EGGraphics.isMobile` (desktop keeps full `ink_cast.js`); `index.html`
-   no longer preloads the desktop cast; `server.js` warms and marks `ink_cast_lod.js` immutable next to `ink_cast.js`.
-   Visual checks on the isolated studio (tablet 768x1024) at cells 0.025/0.032/0.038 showed 0.032 indistinguishable at
-   stage size while 0.038 started softening the face.
+2. **Phone character LOD (`tools/gen-lod.cjs` -> `public/scene/ink_cast_lod.js`, deformation-safe flex-aware).**
+   First attempt used a global chart-aware grid cluster (cell 0.032, 6,649/6,226 verts) and shipped in `49cd1d6`; it
+   **broke Mira's left arm/sleeves and wrists on phones** (see the regression table above), so the generator was
+   replaced the same day. Current LOD: every vertex in a skin-blend zone (two-bone weight 0.02..0.98, welded across UV
+   seams) plus its 1-ring neighbours is kept **exactly** from the source mesh (position, UV, weights, triangles); only
+   rigid single-bone interiors are clustered on a 3D grid per bone + UV chart (cell 0.03). Skin weights are stored in
+   the LOD (`part`, `part2`, `skinW`) and `makeInkActor` uses them verbatim instead of re-deriving weights from the
+   coarser positions. Shipped: Mira 29,071 → 15,230 verts / 40,909 → 20,479 tris (10,527 kept blend-zone verts,
+   4,703 rigid clusters); Bram 26,543 → 12,618 verts / 37,614 → 17,372 tris (8,001 kept, 4,617 clusters). ~2× fewer
+   verts/tris than the full mesh (so ~half the skinning, upload bytes and vertex work); file 1.17 MB raw / 579 KB gzip
+   (full `ink_cast.js` is 1.72 MB / 1.02 MB gzip). `ensureSceneScripts()` loads it only when `EGGraphics.isMobile`
+   (desktop keeps full `ink_cast.js`); `index.html` no longer preloads the desktop cast; `server.js` warms and marks
+   `ink_cast_lod.js` immutable next to `ink_cast.js`. Do not go back to global clustering — even 0.014-cell clustering
+   and Laplacian-smoothed weights still produced torn sleeves/hands; the blend zones need their source tessellation.
 3. **Skinned cast (`cast.js inkPose`).**
    - `buildSkinPlan()` buckets rigid vertices by their single bone and two-bone vertices by ordered `(p1,p2)` pair;
      `inkPose` hoists the per-bone 3x3 matrix + bias, pivot, joint translation (`jx/jy/jz`) and the two bone
      quaternions (including the shortest-arc sign flip) out of the inner loops. The blend math is unchanged: verified
      against the previous per-vertex algorithm in-page (max vertex delta 1.2e-7, float32 rounding) for idle/walk/
      throw/sweep poses.
-   - Held props are stateful: `m.on` is written/parked only when a prop turns on or off, so when nobody holds
-     anything no prop vertex is touched, `ps.anyOn` stays false and the prop layer's geometryRevision is not bumped.
+   - Held props are stateful: `makePropSystem` parks every prop at y=-80 in the initial layer buffer (and bumps
+     geometryRevision), then `m.on` is written/parked only when a prop turns on or off — props that were never held
+     stay parked, and while nobody holds anything no prop vertex is touched, `ps.anyOn` stays false and the prop
+     layer's geometryRevision is not bumped. (Skipping the initial parking caused never-used props to float around
+     the torso in the first prop action — second row of the regression table.)
    - `syncInkMeshes()` in `attachCast` (called from `W.direct()` and after each `puppet.pose`) builds `world.meshes`
      from the cast state: visible actor meshes + prop meshes only while `ps.anyOn`. Parked actors and idle props are
      omitted entirely (no upload, no draw, no GL uniforms). If no actor is visible the parked actor meshes stay listed
      so the renderer keeps its mesh-enabled pipeline variant (an empty mesh list flips it into the opaque splat
      variant and triggers a multi-second shader recompile on first use); hidden actors are already parked at y=-80.
-   - Result: no props held = 3 `bufferSubData`/frame (depth order + 2 actor layers, ~1.3 MB) and 2 mesh draws instead
-     of 5 uploads (~1.75 MB) and 4 mesh draws; held props add their layer back only while on. `inkPose` + puppet:
-     1.25 -> 0.75 ms/frame at 1x (0.68 ms -> ~0.5 ms in `inkPose` itself), render submit 1.54 -> 1.38 ms/frame.
+   - Result (with the 0.032 clustering LOD; the shipped flex LOD is ~2x more vertices so roughly +0.2 ms skinning vs
+     those numbers): no props held = 3 `bufferSubData`/frame (depth order + 2 actor layers) and 2 mesh draws instead
+     of 5 uploads and 4 mesh draws; held props add their layer back only while on. `inkPose` + puppet at 1x:
+     1.25 -> 0.75 ms/frame with the 0.025 LOD (0.68 -> ~0.5 ms in `inkPose` itself), render submit 1.54 -> 1.38 ms.
 4. **Startup shader links (`tavern-stage.js` shader hook).** `createSplatPipeline` eagerly links a featureless "full"
    splat program the v2 worlds never bind; besides stubbing its fragment half, the hook now also swaps its 25.8 KB
    splat vertex shader for a degenerate stub at `linkProgram` time (tracked via `shaderSource`/`attachShader`), so
@@ -755,6 +766,12 @@ were the other per-frame costs. At 6x CPU throttling the tick took 14.9 ms/frame
      proxy)**. Props active (sweep + juggle): 4 mesh layers listed, idle returns to 2; no pipeline stall on toggle.
    - Desktop UA: preset `quality`, 136,266 splats, 1280x720, full cast (29,071/26,543 verts), 240/240 frames 60 fps;
      screenshot identical to pass 2 (patterned resolve hook is mobile-only; the stub program is unused on both).
+   - After the LOD/prop fix (flex-aware LOD 15,230/12,618 verts): Lab ready **~5.0 s**; steady state 240/240 frames
+     over 4 s, 16.67 ms avg / 60 fps; 31,551 splats at 640x360; no console errors; LOD served gzip 579 KB (ETag/304,
+     immutable). Throttle proxy (probe_throttle2, 6x CPU): 53 fps flex LOD vs 51.4 fps full cast; 4x: 60 fps both.
+     Live edge-stretch audit (probe_stretch, 24 actions x 6 frames): flex LOD `over3` 1451/1100 vs full 1501/1140
+     (Mira/Bram), `over5` 1003/653 vs 1024/654; the only >100x edges are the pre-existing skirt-hem slit in `run`
+     (rest 4 mm between legL/legR hem vertices) present identically in the full mesh.
    - Unchanged truths: on sorted (non-opaque) splat rendering `minRadius`/`minAlpha`/`supportRadius` only affect the
      sort-free opaque path, so further splat-fill gains would need opaque mode (blocked by mesh layers in the runtime)
      or fewer/coarser splats (rejected visually). Scene-side work in this pass is therefore shader link/compile time,
@@ -764,7 +781,11 @@ were the other per-frame costs. At 6x CPU throttling the tick took 14.9 ms/frame
      `mobile_states.mjs` (game turn 1 + overlays) console errors none; `probe_verify.mjs` skinning equivalence.
    - Temp probes added: `probe_time.mjs`, `probe_throttle.mjs`, `probe_props.mjs`, `probe_verify.mjs`, `probe_perf.mjs`,
      `probe_spacing.mjs`, `probe_lod.mjs`, `probe_shlink.mjs`, `probe_loadprof.mjs`, `probe_glcalls.mjs`, `probe_gls.mjs`,
-     `probe_fill.mjs`, `probe_deskshot.mjs` (under `Temp/opencode`).
+     `probe_fill.mjs`, `probe_deskshot.mjs`, and for the LOD/prop fix: `diag_arm.mjs` (close-up action shots for
+     `mobile|full|desktop|file:<lod>`), `probe_stretch.mjs` (live edge-stretch audit vs full mesh), `probe_throttle2.mjs`
+     (rAF cadence under CPU throttling), prototypes `gen_lod_ws.cjs` / `gen_lod_flex.cjs` (superseded by
+     `tools/gen-lod.cjs`) (under `Temp/opencode`). All temp harness scripts launch Chrome with `--mute-audio` so the
+     game's UI sound effects never play on the dev machine during test runs (the in-game SFX themselves stay enabled).
 
 ### Director VisualState / cue bridge (no rebake)
 `applyVisual(visual, cues)` maps declarative kernel state onto runtime-only effects:

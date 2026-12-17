@@ -534,6 +534,17 @@
         slotStart = counts;
       }
     }
+    // Park every prop far below the room in the initial layer buffer: a prop mesh is only fed to the renderer while a
+    // prop is held, and inkPose only touches parking coordinates when a prop turns off, so props that were never held
+    // must already start parked (otherwise the first time the prop layer is drawn the never-used props would appear
+    // at their rest positions on the body).
+    if (layer && slotStart && slotList && layer.vertices instanceof Float32Array) {
+      const pv = layer.vertices;
+      for (const m of meta) for (let i = m.v0; i < m.v1; i++) for (let k = slotStart[i], ke = slotStart[i + 1]; k < ke; k++) { const q = slotList[k] * 5; pv[q] = 0; pv[q + 1] = -80; pv[q + 2] = 0; }
+      internals.revision = (internals.revision || 0) + 1;
+      layer.geometryRevision = (layer.geometryRevision || 0) + 1;
+      layer.__fastGeometry = true;
+    }
     return { mesh, layer, internals, rest, slotStart, slotList, meta, nv, anyOn: false };
   }
 
@@ -547,9 +558,15 @@
       materials: [{ id: id + '-pigment', texture: { width: D.w, height: D.h, indices: D.tex, palette: D.pal }, mipmaps: { ambient: 1, protectCoverage: 0.06 } }]
     });
     const nv = D.points.length / 3, part = new Uint8Array(nv), part2 = new Uint8Array(nv), w = new Float32Array(nv);
-    for (let i = 0; i < nv; i++) {
-      const r = inkWeight(id, D.points[i * 3], D.points[i * 3 + 1], D.points[i * 3 + 2]);
-      part[i] = r[0]; w[i] = r[1]; part2[i] = r[2] || 0;
+    if (D.part && D.part2 && D.skinW && D.part.length === nv && D.part2.length === nv && D.skinW.length === nv) {
+      // LOD meshes carry skin weights authored by the generator (averaged from the full mesh) so the reduced mesh
+      // deforms exactly like the source surface instead of re-deriving weights from its coarser vertex positions.
+      part.set(D.part); part2.set(D.part2); w.set(D.skinW);
+    } else {
+      for (let i = 0; i < nv; i++) {
+        const r = inkWeight(id, D.points[i * 3], D.points[i * 3 + 1], D.points[i * 3 + 2]);
+        part[i] = r[0]; w[i] = r[1]; part2[i] = r[2] || 0;
+      }
     }
     const rig = INK_RIGS[id] || INK_RIGS.mira;
     const pivots = [null].concat(BONE_NAMES.map(n => (rig.pivots[n] || [0, 0, 0]).slice()));
