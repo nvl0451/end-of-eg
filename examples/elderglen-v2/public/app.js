@@ -1185,7 +1185,8 @@ async function startStoryMode(seed, resume) {
     await loadStoryScripts();
     if (st) st.classList.add('hidden');
     if (resume) { if (!window.EGStoryUI.resume()) startStoryMode(seed); return; }
-    window.EGStoryUI.start({ seed: Number(seed) || Number(($('f-seed') && $('f-seed').value) || 0) || 41001 });
+    const diffEl = $('f-diff'); const difficulty = diffEl && /^(forgiving|standard|hardboiled)$/.test(diffEl.value) ? diffEl.value : 'standard';
+    window.EGStoryUI.start({ seed: Number(seed) || Number(($('f-seed') && $('f-seed').value) || 0) || 41001, difficulty });
   } catch (e) {
     if (st) st.classList.add('hidden');
     if (err) { err.textContent = e.message; err.classList.remove('hidden'); }

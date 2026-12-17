@@ -95,7 +95,7 @@
     if (!GP) { toast('Story mode scripts are missing.'); return null; }
     loadCss(); ensureDom();
     const seed = Number(opts.seed) || 41001;
-    U.S = GP.start(seed);
+    U.S = GP.start(seed, { difficulty: opts.difficulty });
     enterGameUi();
     persist(); render(); syncStage();
     return U.S;
@@ -114,7 +114,8 @@
     return U.S;
   }
   function newCase(seed) {
-    U.S = GP.start(seed);
+    const difficulty = U.S && U.S.G && U.S.G.run ? U.S.G.run.difficulty : undefined;
+    U.S = GP.start(seed, { difficulty });
     U.endingShown = false; U.npc = null; U.cb = false;
     $('st-ending').classList.add('hidden');
     persist(); render(); syncStage();
@@ -400,6 +401,7 @@
             <h4>The case so far</h4>
             <div class="st-badges">
               <span class="st-badge">Turn ${s.turn} / ${s.maxTurns}</span>
+              <span class="st-badge">${esc(s.difficultyLabel || 'Standard')}</span>
               <span class="st-badge ${s.heat >= 3 ? 'warn' : ''}">Heat ${s.heat.toFixed(1)}</span>
               <span class="st-badge">Coins ${s.coins}</span>
               <span class="st-badge">Standing ${s.standing.toFixed(2)}</span>

@@ -431,5 +431,24 @@ test('save / restore: serialized session resumes identically and keeps solving d
   assert.throws(() => GP.restore('not json'));
 });
 
+
+test('difficulty presets (forgiving / standard / hardboiled) and Director-lite pressure beats', () => {
+  const f = GP.start(41001, { difficulty: 'forgiving' });
+  assert.strictEqual(f.G.run.difficulty, 'forgiving'); assert.strictEqual(f.G.run.maxTurns, 60); assert.strictEqual(f.G.run.coins, 8);
+  const s = GP.start(41001); assert.strictEqual(s.G.run.difficulty, 'standard'); assert.strictEqual(s.G.run.maxTurns, 50); assert.strictEqual(s.G.run.coins, 6);
+  const h = GP.start(41001, { difficulty: 'hardboiled' }); assert.strictEqual(h.G.run.maxTurns, 40); assert.strictEqual(h.G.run.coins, 5);
+  assert.strictEqual(s.snapshot().difficultyLabel, 'Standard');
+  assert(/Forgiving/.test(f.snapshot().feed.map(x => x.text).join(' ')), 'difficulty announced in the brief');
+  // restored session keeps its difficulty; replay of the same case keeps it too (UI newCase path)
+  const r = GP.restore(GP.serialize(h.G)); assert.strictEqual(r.G.run.difficulty, 'hardboiled'); assert.strictEqual(r.G.run.maxTurns, 40);
+  // pressure beats fire once at clock milestones (no rule changes)
+  const S = GP.start(41001, { difficulty: 'forgiving' });
+  let beats = 0;
+  for (let i = 0; i < 12 && !S.G.run.verdict; i++) { S.errand('wait'); beats = S.snapshot().feed.filter(x => x.tone === 'warn' && /patience|Whispers|Dawn|grey light/.test(x.text)).length; }
+  assert(S.G.run.turn >= 10 && beats >= 1, 'first pressure beat by turn 10 (turn ' + S.G.run.turn + ', beats ' + beats + ')');
+  const beats2 = S.G.run.turn >= 20 ? S.snapshot().feed.filter(x => x.tone === 'warn').length : 0;
+  assert(beats >= 1 && (S.G.run.turn < 20 || beats2 >= 2), 'beats accumulate without repeating the same mark');
+});
+
 if (process.exitCode) { console.error('\nFAILED'); process.exit(1); }
 console.log('\n' + passed + '/' + passed + ' story gameplay tests passed');

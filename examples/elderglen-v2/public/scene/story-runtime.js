@@ -10,14 +10,23 @@
   const SC = (typeof module !== 'undefined' && module.exports) ? require('./story-core.js') : root.EGStoryCore;
   const BASE_CLUES = ['c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7', 'c8', 'c9'];
   const TIME_COST = { search: 1, ask: 0, present: 0, gate: 1, favor: 1, acquire: 1, socialize: 1, pay: 0, threaten: 1, report: 1, readOmen: 1, wait: 1, accuse: 1 };
-  const DIFF = { standard: 0.65, hard: 0.45 };
+  const GATE_DIFF = { standard: 0.65, hard: 0.45 };
+  // Player difficulty presets (story mode start screen). Standard reproduces the original numbers exactly.
+  const DIFF = {
+    forgiving: { label: 'Forgiving', search: 0.8, gateMul: 1.15, turns: 60, coins: 8 },
+    standard: { label: 'Standard', search: 0.65, gateMul: 1, turns: 50, coins: 6 },
+    hardboiled: { label: 'Hardboiled', search: 0.5, gateMul: 0.8, turns: 40, coins: 5 }
+  };
+  function diffOf(run) { return DIFF[run && run.difficulty] || DIFF.standard; }
 
   function createRun(seed, opts) {
     opts = opts || {};
     const cs = opts.case || SC.generateCase(seed);
-    const coins0 = opts.coins != null ? opts.coins : 6;
+    const difficulty = DIFF[opts.difficulty] ? opts.difficulty : 'standard';
+    const preset = DIFF[difficulty];
+    const coins0 = opts.coins != null ? opts.coins : preset.coins;
     return {
-      v: 1, seed: cs.seed, case: cs, turn: 0, maxTurns: opts.maxTurns || 50, time: opts.time || 'night',
+      v: 1, seed: cs.seed, difficulty, case: cs, turn: 0, maxTurns: opts.maxTurns || preset.turns, time: opts.time || 'night',
       coins: coins0, items: {}, skills: { observation: 2, charm: 1, stealth: 1, combat: 1 },
       cluesFound: [], omenFound: false, destroyed: [],
       gatesOpen: {},            // spaceId -> method id
@@ -65,7 +74,8 @@
     const av = gateMethodAvailable(run, space, m); if (!av.ok) return av;
     const r = m.requires || {};
     if (r.check) {
-      const skill = run.skills[r.check] || 1, chance = (DIFF[r.difficulty] || 0.45) + skill * 0.05;
+      const skill = run.skills[r.check] || 1;
+      const chance = Math.min(0.95, ((GATE_DIFF[r.difficulty] || 0.45) * diffOf(run).gateMul) + skill * 0.05);
       const roll = d100(rng(run, 'gate', space, m.id));
       if (roll > Math.round(chance * 100)) { run.heat += 1; note(run, 'gate_fail', { space, method: m.id, roll }); spend(run, TIME_COST.gate); if (run.heat >= run.rules.maxHeat) finish(run, 'unsolved', 'exposed'); return { ok: false, why: 'check_failed', roll }; }
     }
@@ -132,7 +142,7 @@
     const eligible = cs.clues.filter(c => !run.cluesFound.includes(c.id) && c.location === loc && isAccessible(run, c.space, run.time) && (!spaceFilter || c.space === spaceFilter));
     if (!eligible.length) { spend(run, 1); return { found: [], empty: true }; }
     const roll = d100(rng(run, 'search', loc));
-    const success = roll <= Math.round(DIFF.standard * 100);
+    const success = roll <= Math.round(diffOf(run).search * 100);
     spend(run, TIME_COST.search);
     if (success) { for (const c of eligible.slice(0, 2)) { run.cluesFound.push(c.id); found.push(c.id); note(run, 'clue', { id: c.id, loc }); } }
     else note(run, 'search_fail', { loc, roll });
@@ -486,7 +496,7 @@
     };
   }
 
-  const api = { createRun, playRun, playMatrix, playtestReport, runSummary, STRATEGIES, isAccessible, gateMethodAvailable, tryGate, searchLocation, readOmen, ask, askTopic, ASK_TOPICS, present, accuse, socialize, doFavor, pay, threaten, acquire, reportToCaptain, setTime, suspect, checkBreaking, finish, baseFound, BASE_CLUES };
+  const api = { createRun, playRun, playMatrix, playtestReport, runSummary, STRATEGIES, DIFF, diffOf, isAccessible, gateMethodAvailable, tryGate, searchLocation, readOmen, ask, askTopic, ASK_TOPICS, present, accuse, socialize, doFavor, pay, threaten, acquire, reportToCaptain, setTime, suspect, checkBreaking, finish, baseFound, BASE_CLUES };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.EGStoryRuntime = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

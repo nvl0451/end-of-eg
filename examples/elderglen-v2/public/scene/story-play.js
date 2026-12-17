@@ -85,7 +85,7 @@
   // ------------------------------------------------------------------ game state
   function createGame(seed, opts) {
     opts = opts || {};
-    const run = RT.createRun(seed, { maxTurns: opts.maxTurns, coins: opts.coins });
+    const run = RT.createRun(seed, { maxTurns: opts.maxTurns, coins: opts.coins, difficulty: opts.difficulty });
     const G = {
       v: 1, run, loc: 'tavern', space: 'tavern_in',
       feed: [], talks: {}, lastLine: {}, known: {},
@@ -96,6 +96,7 @@
     push(G, 'brief', `Before dawn the village wakes to blood: ${victim.alias}, ${victim.occupation}, found at ${cs.murder.placeLabel}. ${victim.visible_cause}.`);
     push(G, 'brief', `Six figures rule Elderglen and every one of them is hiding something. Find the killer before the village closes ranks — you have ${run.maxTurns} turns.`);
     push(G, 'sys', 'Search each place you can reach, talk to everyone, and mind what does not fit. When the evidence is enough, accuse.');
+    push(G, 'sys', `Difficulty: ${RT.diffOf(run).label} · ${run.maxTurns} turns · ${run.coins} coins.`);
     G.known.opening = true;
     return G;
   }
@@ -157,6 +158,19 @@
     if (run.verdict && !before.verdict) {
       push(G, 'ending', endingLine(run, cs), { tone: run.verdict === 'solved' ? 'good' : 'bad' });
       G.endingSeen = false; changed.push('ending');
+    }
+    // Director-lite pressure beats: clock milestones and heat warnings (flavour only, never changes rules)
+    if (!run.verdict) {
+      const marks = [10, 20, 30, 40], mark = marks.filter(m => run.turn >= m).pop() || 0;
+      if (mark && G.turnBeat !== mark) {
+        G.turnBeat = mark;
+        const text = mark >= 40 ? 'The first grey light touches the square. There is very little time left.'
+          : mark >= 30 ? 'Dawn is close. Doors that were open are quietly closing.'
+          : mark >= 20 ? `Whispers about ${nameOf(cs, cs.truth.frame)} are taking root — the killer\'s rumour is doing its work.`
+          : 'The village is beginning to talk. The Lord\'s patience wears thin.';
+        push(G, 'sys', text, { tone: 'warn' });
+      }
+      if (run.heat >= 4 && !G.heatBeat) { G.heatBeat = true; push(G, 'sys', 'Guards watch your every step now. One more misstep and the village will run you out.', { tone: 'warn' }); }
     }
     return changed;
   }
@@ -531,7 +545,7 @@
     for (const w of [cs.witness, cs.witness2]) if (w && run.witnessBroken[w.who]) witnesses.push({ id: w.who, name: w.name, text: `“I saw ${w.saw}.”` });
     const items = Object.keys(run.items).filter(k => run.items[k]).map(k => ({ id: k, label: (ITEMS[k] && ITEMS[k].label) || k, hint: (ITEMS[k] && ITEMS[k].hint) || '' }));
     return {
-      seed: run.seed, turn: run.turn, maxTurns: run.maxTurns, time: run.time,
+      seed: run.seed, turn: run.turn, maxTurns: run.maxTurns, time: run.time, difficulty: run.difficulty || 'standard', difficultyLabel: RT.diffOf(run).label,
       loc: G.loc, space: G.space, locName: def ? def.name : G.loc, spaceName: inside ? def.innerName : (def ? def.name : ''),
       inside, stageDirty: G.stageDirty, interiorName: def && def.innerName || null,
       coins: run.coins, heat: run.heat, standing: 0.2 + 0.1 * (run.trust.__standing__ || 0),
