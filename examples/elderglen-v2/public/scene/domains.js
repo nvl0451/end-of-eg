@@ -164,7 +164,7 @@
     castle_in(h){
       const {variant}=h, dynasty=variant===3;
       const jade=[0x050c0d,0x0b1919,0x142b28,0x23443c,0x40655a,0x759584,0xb7c7aa];
-      const bronze=[0x140f0b,0x30271c,0x5b482c,0x8e723e,0xc0a067,0xf1d49a];
+      const bronze=[0x0a1010,0x172120,0x303935,0x4a5249,0x746e54,0x96896c];
       // Veins follow a warped field across the polished stone, with fine mineral inclusions.
       function marble(x,y,t){
         const p=x*.13+y*.066+sin(y*.17+x*.034)+.38*sin(x*.32-y*.23)+.1*cos(x*.74+y*.4);
@@ -315,12 +315,90 @@
           return shade([0x08070b,0x190b13,0x300f19,0x481320,0x591e27],1.84+sin(u*.48)+n*.26-v*.004);
         });
       }
+      // Profile rings for forged armour and fractured schist. Surface lighting is baked
+      // along facets; local patina stays attached while the camera pans.
+      const steel=[0x030708,0x0b1416,0x1c2b2d,0x334445,0x536768,0x8c9990,0xc0cbbb];
+      let relic=0;
+      function forge(x,z,rows,kind,side=1,count=16){
+        const points=[],uvs=[],triangles=[],id=relic++;
+        const width=count*5,height=Math.max(16,Math.min(96,Math.round((rows.at(-1)[0]-rows[0][0])*43)));
+        rows.forEach(([y,w,d,dx=0,dz=0],j)=>{
+          for(let i=0;i<=count;i++){
+            const a=(i/count-.5)*2*PI,b=kind==='mantle'?1+.11*cos(a*10):1;
+            points.push(x+dx+w*b*sin(a),y,z+dz+d*b*cos(a));
+            uvs.push(i/count,1-j/(rows.length-1));
+            const k=j*(count+1)+i;
+            if(j&&i)triangles.push(k-count-2,k-count-1,k,k-count-2,k,k-1);
+          }
+        });
+        atlas.mesh({points,uvs,triangles},width,height,(u,v)=>{
+          const a=((floor(u/5)+.5)/count-.5)*2*PI,t=v/height;
+          const ridge=u%5===0,age=.18*sin(v*.43+u*.14)+.18*hs(floor(u/3),floor(v/4),id);
+          const light=Math.max(0,cos(a+side*.83));
+          let l=.52+light*2.7+.86*cos(a*4)+age+(ridge?.45:0);
+          if(kind==='rock'){
+            const q=v+u*.46+2*sin(u*.23+id);
+            return shade(jade,.45+light*1.72+age+(ridge?.66:0)+(q%13<1?.52:0)-t*.7);
+          }
+          if(kind==='mantle')return shade(steel,.32+light*1.66+.8*cos(a*10)+age);
+          if(kind==='helm'&&abs(a)<1.32){
+            const h=t-.053*abs(a);
+            if(h>.35&&h<.435)return 0x020405;
+            if(h>.54&&h<.81&&abs(a)<.89&&u%4<2)return 0x060909;
+            if(abs(h-.68)<.026)return 0x868878;
+            if(abs(h-.34)<.025||abs(a)<.11)return 0x809589;
+          }
+          if(kind==='scale'){
+            const row=floor(v/8),b=abs((u+row%2*5)%10-5);
+            l=1.04+light*1.68+age+(v%8>6-b*.74?-1.24:v%8<1?.5:0);
+          }
+          if(kind==='plate'&&t>.83)l+=t>.94?-1.7:1.55;
+          return shade(steel,l);
+        },{id:'relic-'+id});
+      }
+      function oathkeeper(x,z,s){
+        forge(x,z,[[1.58,.89,.67],[1.76,.86,.64],[2.92,.62,.49],[3.91,.54,.42],[4.72,.76,.43],[5.06,.53,.35]],'mantle',s,40);
+        forge(x,z+.06,[[3.47,.5,.4],[3.68,.54,.45],[4.43,.68,.48],[4.86,.75,.49],[5.06,.34,.3]],'scale',s,24);
+        forge(x,z+.18,[[4.94,.37,.31],[5.08,.54,.42],[5.18,.39,.33]],'plate',s);
+        forge(x,z+.25,[[5.02,.16,.28,0,.14],[5.28,.34,.43,0,.09],[5.56,.39,.43],[5.76,.33,.36],[5.96,.14,.21],[6.17,.008,.01,0,-.12]],'helm',s,24);
+        for(const t of sides){
+          const a=x+t*.69;
+          for(let i=0;i<3;i++){
+            const y=4.42+i*.18;
+            forge(a,z+.1,[[y,.41,.42],[y+.1,.4,.4],[y+.28,.29,.31],[y+.39,.05,.09]],'plate',s);
+          }
+          limb([[a,4.58,z+.08],[x+t*.87,4.03,z+.32],[x+t*.26,4.2+t*.14,z+.98]],.23,.155,slate);
+          const y=4.13+t*.145;
+          forge(x+t*.21,z+.94,[[y-.13,.15,.13],[y,.22,.21],[y+.16,.135,.16]],'plate',s,12);
+          for(let i=0;i<4;i++){
+            const b=y-.112+i*.07;
+            forge(x+t*.041,z+1.09,[[b,.108,.086],[b+.045,.113,.09],[b+.068,.094,.084]],'plate',s,10);
+          }
+          limb([[x,3.88,z+1.05],[x+t*.33,3.82,z+1.05],[x+t*.59,3.97,z+1.05],[x+t*.57,4.07,z+1.05]],.068,.022,rim);
+          // Mineral growth up one side of the cloak, different on each effigy.
+          for(let k=0;k<6;k++){
+            const b=1.82+hs(k,s*t)*1.24+(t===s?.62:0);
+            forge(x+t*(.42+.069*k),z+.53-.045*k,[[1.58,.21,.23],[b*.43+.92,.128,.16],[b,.007,.012,-t*.17]],'rock',s,7);
+          }
+        }
+        forge(x,z+1.05,[[1.58,.01,.01],[2,.107,.052],[3.68,.154,.064],[3.87,.12,.064]],'plate',s,8);
+        pane(x,1.61,z+1.12,.27,2.2,21,154,(i,j)=>{
+          const d=abs(i-10);
+          if(j>125+(10-d)*2.8)return null;
+          if(d===0&&j<119||d===10)return 0xa2aea2;
+          if(d<3&&j%13<8&&abs(d-j%4)<1)return 0x253332;
+          return shade(steel,(i<10?2.21:3.74)+.33*sin(.12*j)+.17*hs(i,j));
+        });
+        forge(x,z+1.05,[[3.84,.086,.084],[4.39,.075,.078],[4.5,.143,.126],[4.68,.01,.01]],'plate',s,10);
+        L([x-s*1.7,5.86,z+1.23],4.5,.94);
+      }
       // Hooded stone mourners carrying inverted swords at the crossing.
       for(const s of sides){
         const x=s*6.86,z=-2.41;
         box(x,0,z,1.58,1.46,1.3,stone,.29); facing(x,z+.79,1.58,1.46,s);
         box(x,1.43,z,1.79,.16,1.47,slate,.21);
-        const robes=dynasty?mat(0,1,29,2,3,4,5):mat(0,1,29,2,23,3,4);
+        if(dynasty){oathkeeper(x,z,s);continue;}
+        const robes=mat(0,1,29,2,23,3,4);
         tube([x,1.72,z],[x,4.78,z],.81,.49,robes,.22);
         for(let i=-4;i<=4;i++){
           const a=i*.34;
@@ -336,23 +414,6 @@
         tube([x,4.35,z+1],[x,1.71,z+1],.094,.018,rim,.11);
         box(x,3.79,z+1,.92,.077,.11,gold,.11);
         ball(x,4.41,z+1,.119,.149,.12,gold,.1);
-        if(dynasty){
-          // A weathered gorget with linked plates and a cast brass clasp.
-          for(const dir of sides){
-            limb([[x+dir*.42,5.02,z+.43],[x+dir*.29,4.72,z+.58],[x,4.56,z+.68]],.041,.033,gold);
-            for(let k=0;k<4;k++){
-              const y=4.81-.144*k;
-              limb([[x+dir*.14,y,z+.59],[x+dir*.41,y-.05,z+.61],[x+dir*.55,y+.06,z+.45]],.046,.026,rim);
-            }
-          }
-          ball(x,4.57,z+.705,.12,.17,.061,gold,.079);
-          pane(x,5.24,z+.697,.59,.56,25,26,(i,j)=>{
-            const a=abs(i-12);
-            if(j<2+a*.7||a>9-j*.19)return null;
-            if(j===10&&a>2&&a<7)return 0x020609;
-            return shade(jade,.65+1.35*cos(i*1.04)+.37*cos(j*.47));
-          });
-        }
         // Engraved borders follow the robe's folds, broken by the sword arm.
         for(const t of sides){
           face([x+t*.22,1.72,z+.78],[t*.127,0,-.045],[t*.22,2.1,-.38],7,100,(u,v)=>{
@@ -364,11 +425,6 @@
         // Cut facets catch cold light on the blade. Recesses stay black.
         pane(x,1.76,z+1.15,.22,2,11,94,(u,v)=>{
           if(v>82+2*Math.min(u,10-u))return null;
-          if(dynasty){
-            const edge=u===0||u===10||u===5;
-            if(u===4&&v%12<6)return 0x937941;
-            return shade([0x0c1819,0x233434,0x526b65,0x89a69a,0xe5dfb9],(edge?3.5:u<5?1.04:2.26)+.27*sin(v*.38));
-          }
           return shade(rock,u===5?6:u<5?2.36+v*.013:4.96-v*.012);
         });
         for(const t of sides){
@@ -403,7 +459,7 @@
         tube([s*1.12,3.22,-16.43],[s*1.12,6.72,-16.43],.2,.018,rim,.14);
       }
       // The assize throne. Each projecting finial breaks the silhouette of the moon.
-      const gilt=[0x180f11,0x382121,0x69412a,0x96603b,0xcd9254,0xffdb8b];
+      const gilt=dynasty?steel:[0x180f11,0x382121,0x69412a,0x96603b,0xcd9254,0xffdb8b];
       const velvet=dynasty?jade:[0x0b080e,0x200b14,0x3c0e18,0x5c1621,0x802130];
       const dusk=[0x05080d,0x101622,0x192331,0x2d3e50,0x557180,0x91abb3];
       pane(0,2.4,-20.3,12,16,324,432,(i,j)=>{
@@ -466,7 +522,7 @@
           for(let k=0;k<7;k++){
             const x=s*(3.28+.47*k),z=-16.95+.43*k;
             const y=5+hs(k,s)*5.5;
-            limb([[x,2,z],[x+s*.37,y*.68,z],[x-s*.61,y,z]],.53,.036,stone);
+            forge(x,z,[[2,.57,.53],[y*.6,.49,.42,s*.18],[y*.8,.26,.35,-s*.05],[y,.01,.01,-s*.61]],'rock',s,8);
             const base=[s*(6.55+k*.24),16,-12+k*.54];
             const elbow=[s*(4.41+hs(k,s)*1.7),11.47+hs(k,1)*2,-12+k*.54];
             const tip=[s*(1.14+hs(k,8)*3),8+hs(k,6)*4,-12+k*.54];
@@ -497,7 +553,11 @@
         const x=abs(i-31),edge=j-x*1.26;
         if(edge<0)return null;
         if(edge<4||x>27||j>103)return shade(gilt,2.7+sin(i*.28)+.7*cos(j*.4));
-        if(abs(edge-9)<1||x===24)return 0x905637;
+        if(abs(edge-9)<1||x===24)return dynasty?0x49564d:0x905637;
+        if(dynasty){
+          const b=abs((i+floor(j/8)%2*5)%10-5),h=j%8;
+          return shade(jade,2.75-x*.061+.31*cos(i*.26)+(h>6-b*.72?-1.3:h===1?.49:0));
+        }
         return shade(velvet,3.6-x*.079+.38*cos(i*.53)-j*.008);
       });
       // Inlaid imperial sunburst around the removable seal.
@@ -509,11 +569,29 @@
           return marble(i,j,1.6);
         });
       }
+      // The mountain is swallowing the seat along the bedding planes.
+      if(dynasty)for(const s of sides){
+        // Narrow armrests emerge from the original seam of rock.
+        forge(s*.99,-15.86,[[3.22,.19,.61],[3.86,.19,.65],[4.12,.24,.77],[4.22,.17,.73]],'plate',s,10);
+        for(let i=0;i<10;i++){
+          const x=s*(1.71+i*.14),z=-15.43-.12*i;
+          const y=3.92+hs(i,s)*2.14+(s<0?.29:0);
+          forge(x,z,[[2.84,.37,.35],[3.48,.29,.28],[y-.32,.139,.161,-s*.3],[y,.007,.013,-s*.48]],'rock',s,7);
+        }
+        for(let k=0;k<4;k++){
+          const d=s*(1.06+.21*k);
+          limb([[d,3.09,-14.9],[d+.12*s,3.46,-14.95],[d+.34*s,3.61,-15.25]],.104,.021,basalt);
+        }
+      }
       h.intervention(0,4.65,-16.14,1.3,1.6,'seal');
       for(const s of sides){
         for(const x of [1.23,1.62]){
           const a=s*x;
           box(a,2.87,-15.7,.28,2.03,.82,slate,.16);
+          if(dynasty){
+            forge(a,-15.48,[[4.68,.215,.23],[4.91,.17,.19],[5.12,.133,.16],[5.86,.008,.012,s*.08]],'rock',s,8);
+            continue;
+          }
           tube([a,4.8,-15.48],[a,6.1,-15.48],.18,.01,gold,.12);
           for(const y of [3.05,4.54,4.83])box(a,y,-15.7,.38,.085,.94,gold,.1);
         }
@@ -552,7 +630,8 @@
         for(let i=0;i<3;i++)glass(s*(3.48+i*.83),2.6,-19.3,.68,4.1+i*.75);
         for(let j=0;j<5;j++){
           const x=s*(4.75+j*.41);
-          tube([x,4,-18],[x,9.3+j*1.14,-18],.28,.022,stone,.42);
+          if(dynasty)forge(x,-18,[[4,.42,.46],[7,.34,.39],[9.3+j*1.14,.014,.01,-s*.41]],'rock',s,7);
+          else tube([x,4,-18],[x,9.3+j*1.14,-18],.28,.022,stone,.42);
         }
         for(const [x,z,y] of [[5.24,-6,0],[3.52,-14.8,2.6],[6.3,1,0]]){
           const a=s*x;
@@ -768,6 +847,15 @@
         if(abs(r-35)<1.6||abs(a)<1||abs(j-50-abs(a))<2||abs(j-51+abs(a))<2)return 0x411a1c;
         return r<6?0xe64527:null;
       }
+      if(kind==='seal'&&h.variant===3){
+        const b=j-51,edge=abs(a)+abs(b)*.69;
+        if(edge>20)return null;
+        if(edge>18)return a>b?0x253832:0x849083;
+        if(edge>16)return 0x071411;
+        if(abs(a-6*sin(b*.24))<1.6&&abs(b)<16)return 0x799586;
+        if(abs(b+14)<2&&abs(a-1)<4)return 0xb7bf9c;
+        return abs(a)<2&&abs(b)<19?0x41554d:0x0c1819;
+      }
       if(kind==='seal')return r<23?(abs(a-10*sin(j*.17))<3||r>20?0xf9bd57:0x891f29):null;
       return j%44<5||abs(i-j*.79)<5||abs(80-i-j*.79)<5?0x905330:i%9<2?0x180f15:0x3c2220;
     },'intact');
@@ -860,7 +948,7 @@
       env.splice(29,4,...schemes[variant].slice(1,5));
       if(variant===2)env.splice(18,4,0x300913,0x640c19,0xa52025,0xed5235);
       if(variant===3){
-        env.splice(8,14,0x120f0c,0x241d16,0x392f21,0x5a492f,0x816337,0xb59459,0xdaba7b,0x6a542d,0xb19454,0xe2c688,0x091315,0x102420,0x235246,0x4ea480);
+        env.splice(8,14,0x120f0c,0x241d16,0x392f21,0x3c3930,0x575041,0x776b51,0xa38b65,0x36403c,0x616359,0x94866a,0x091315,0x102420,0x235246,0x4ea480);
         env.splice(29,5,0x122021,0x233634,0x296964,0x62baa0,0xd7d4a9);
       }
     }
