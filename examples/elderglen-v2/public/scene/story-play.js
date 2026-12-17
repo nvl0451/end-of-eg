@@ -100,7 +100,8 @@
     return G;
   }
   function push(G, type, text, extra) {
-    const e = Object.assign({ turn: G.run.turn, type, text }, extra || {});
+    G.feedSeq = (G.feedSeq || 0) + 1;
+    const e = Object.assign({ seq: G.feedSeq, turn: G.run.turn, type, text }, extra || {});
     G.feed.push(e);
     if (G.feed.length > 300) G.feed.splice(0, G.feed.length - 300);
     return e;
@@ -582,6 +583,7 @@
     const G = typeof json === 'string' ? JSON.parse(json) : json;
     if (!G || G.v !== 1 || !G.run || !G.run.case || !G.run.case.truth || !LOC_BY_ID[G.loc] || !G.space) throw new Error('bad story save');
     G.feed = G.feed || []; G.talks = G.talks || {}; G.lastLine = G.lastLine || {}; G.searches = G.searches || {};
+    if (!G.feedSeq) G.feedSeq = G.feed.reduce((m, f) => Math.max(m, f.seq || 0), 0);
     G.stageDirty = true; G.endingSeen = false; G.steps = G.steps || 0;
     return bind(G);
   }

@@ -233,3 +233,32 @@ body.story-mode #chapter-card { display: none !important; }
   .st-tray { padding: 16px 10px 6px; gap: 4px; }
   .st-pill { height: 28px; font-size: 11.5px; }
 }
+
+/* ---------- visual-novel dialogue card (breakthrough lines, speeches) ---------- */
+.st-dialog {
+  position: fixed; left: 50%; bottom: 176px; transform: translateX(-50%); z-index: 58; width: min(660px, calc(100% - 28px));
+  display: flex; align-items: center; gap: 12px; padding: 12px 14px; cursor: pointer; text-align: left;
+  border: 1px solid var(--line-2); border-radius: 16px; background: rgba(8, 12, 14, 0.94);
+  box-shadow: 0 20px 54px rgba(0, 0, 0, 0.6); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  animation: stDialogIn 0.18s ease;
+}
+.st-dialog.hidden { display: none; }
+.st-dialog img { width: 56px; height: 56px; border-radius: 12px; object-fit: cover; border: 1px solid var(--line-2); background: #0b0f11; flex: 0 0 auto; }
+.st-dialog-txt { flex: 1 1 auto; min-width: 0; }
+.st-dialog-k { display: block; font-family: var(--mono); font-size: 9.5px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent); margin-bottom: 2px; }
+.st-dialog p { margin: 0; font-family: var(--serif); font-size: 15.5px; line-height: 1.42; color: #f2ecdd; }
+.st-dialog.st-tone-climax { border-color: rgba(224, 164, 92, 0.85); }
+.st-dialog.st-tone-climax .st-dialog-k { color: #ffd79a; }
+.st-dialog.st-tone-good { border-color: rgba(142, 183, 155, 0.75); }
+.st-dialog-next {
+  flex: 0 0 auto; align-self: flex-end; height: 28px; padding: 0 11px; border-radius: 999px; cursor: pointer;
+  border: 1px solid rgba(217, 186, 133, 0.65); background: rgba(92, 66, 34, 0.55); color: #f6ead0;
+  font-size: 11px; font-family: var(--mono); letter-spacing: 0.06em; white-space: nowrap;
+}
+@keyframes stDialogIn { from { opacity: 0; transform: translateX(-50%) translateY(8px); } to { opacity: 1; transform: translateX(-50%) translateY(0); } }
+@media (max-width: 760px) {
+  .st-dialog { bottom: 188px; padding: 10px 11px; gap: 9px; width: calc(100% - 16px); }
+  .st-dialog img { width: 44px; height: 44px; }
+  .st-dialog p { font-size: 14px; }
+  .st-dialog-next { height: 26px; padding: 0 9px; }
+}

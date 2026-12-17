@@ -15,7 +15,7 @@
     lady_invite: 'Earn the Lady\'s invite', service: 'Swear the Lord a favour', summons: 'The Lord summons you',
     disguise: 'Wear a spy\'s cloak (Stealth)'
   };
-  const U = { S: null, stageToken: 0, endingShown: false, npc: null, cb: false, feedOpen: false, toastTimer: 0 };
+  const U = { S: null, stageToken: 0, endingShown: false, npc: null, cb: false, feedOpen: false, toastTimer: 0, dialog: [], dialogOpen: false };
 
   function loadCss() {
     if (document.querySelector('link[data-story-css]')) return;
@@ -55,6 +55,7 @@
       </div>
       <div class="st-modal hidden" id="st-npc"></div>
       <div class="st-modal hidden" id="st-casebook"></div>
+      <div class="st-dialog hidden" id="st-dialog" data-act="dialog-next" role="button" tabindex="0" aria-live="polite"></div>
       <div class="st-toast" id="st-toast"></div>
       <div class="st-loading hidden" id="st-loading"><div class="st-spin"></div><p id="st-loading-text"></p><small>Unfolding the scene…</small></div>
       <div class="st-ending hidden" id="st-ending"></div>`;
@@ -87,6 +88,7 @@
     $('story-ui').classList.remove('hidden');
     $('st-npc').classList.add('hidden'); $('st-casebook').classList.add('hidden'); $('st-ending').classList.add('hidden');
     U.endingShown = false; U.npc = null; U.cb = false; U.feedOpen = !isPhone();
+    U.dialog = []; U.dialogOpen = false; const dlg = $('st-dialog'); if (dlg) dlg.classList.add('hidden');
   }
   function start(opts) {
     opts = opts || {};
@@ -132,6 +134,7 @@
 
   // ---------------------------------------------------------------- actions
   function act(fn) {
+    const seq0 = U.S.G.feedSeq || 0;
     const r = fn() || {};
     if (r && r.ok === false && r.text) toast(r.text);
     else if (r && r.already && r.text) toast(r.text);
@@ -139,8 +142,30 @@
     persist(); render();
     if (dirty) syncStage();
     const s = U.S.snapshot();
-    if (s.ending && !U.endingShown) showEnding(s.ending);
+    // fresh villager lines become visual-novel dialogue cards (skip lines of the NPC whose sheet is already open)
+    const fresh = U.S.G.feed.filter(f => (f.seq || 0) > seq0 && f.type === 'npc' && f.who && f.text && !f.calm && (!U.npc || f.who !== U.npc));
+    for (const f of fresh) U.dialog.push({ who: f.who, name: f.name, text: f.text, topic: f.topic || null, tone: f.tone || null, witness: !!f.witness, confession: !!f.confession });
+    if (fresh.length) showNextDialog();
+    if (s.ending && !U.endingShown) { U.dialog = []; U.dialogOpen = false; const d = $('st-dialog'); if (d) d.classList.add('hidden'); showEnding(s.ending); }
     return r;
+  }
+  function showNextDialog() {
+    const el = $('st-dialog'); if (!el) return;
+    if (!U.dialog.length) { U.dialogOpen = false; el.classList.add('hidden'); return; }
+    const d = U.dialog[0]; U.dialogOpen = true;
+    const portrait = GP.portraitOf(d.who);
+    const kicker = d.confession ? 'Confession' : d.witness ? 'Witness speaks' : (d.topic && GP.TOPIC_LABELS[d.topic]) || 'Says';
+    el.className = 'st-dialog' + (d.tone ? ' st-tone-' + d.tone : '');
+    el.innerHTML = (portrait ? `<img src="${esc(portrait)}" alt="" onerror="this.style.display='none'">` : '') +
+      `<div class="st-dialog-txt"><span class="st-dialog-k">${esc(d.name || '')} · ${esc(kicker)}</span><p>${esc(d.text)}</p></div>` +
+      `<button type="button" class="st-dialog-next" data-act="dialog-next">${U.dialog.length > 1 ? U.dialog.length + ' ▸' : 'Continue ▸'}</button>`;
+    el.classList.remove('hidden');
+  }
+  function nextDialog() {
+    if (!U.dialogOpen) return;
+    U.dialog.shift();
+    if (U.dialog.length) showNextDialog();
+    else { U.dialogOpen = false; const el = $('st-dialog'); if (el) el.classList.add('hidden'); }
   }
   function onClick(e) {
     const btn = e.target.closest && e.target.closest('[data-act]');
@@ -170,6 +195,7 @@
       case 'ending-same': newCase(U.S.G.run.seed); break;
       case 'ending-next': newCase((U.S.G.run.seed + 1) >>> 0); break;
       case 'ending-title': location.reload(); break;
+      case 'dialog-next': nextDialog(); break;
       case 'scroll-cb-errands': { const el = $('st-cb-errands'); if (el) el.scrollIntoView({ block: 'start', behavior: 'smooth' }); break; }
       default: break;
     }
@@ -463,12 +489,14 @@
   document.addEventListener('keydown', e => {
     if (!U.S || !$('story-ui') || $('story-ui').classList.contains('hidden')) return;
     if (e.key === 'Escape') {
+      if (U.dialogOpen) { U.dialog = []; U.dialogOpen = false; const d = $('st-dialog'); if (d) d.classList.add('hidden'); e.preventDefault(); return; }
       if (U.npc) { closeNpc(); e.preventDefault(); return; }
       if (U.cb) { closeCb(); e.preventDefault(); return; }
       if (U.feedOpen) { U.feedOpen = false; renderFeedShell(); e.preventDefault(); return; }
       return;
     }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (U.dialogOpen && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); nextDialog(); return; }
     const t = e.target;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
     if (e.key === 'j' || e.key === 'J') { e.preventDefault(); if (U.cb) closeCb(); else { U.cb = true; $('st-casebook').classList.remove('hidden'); renderCasebook(); } }
