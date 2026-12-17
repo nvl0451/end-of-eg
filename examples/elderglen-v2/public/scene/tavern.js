@@ -60,16 +60,18 @@
       const TAVERN_SPACING = Number(root.__TAVERN_SPACING__) || (mobile ? (smallScreen ? 4.5 : 3.2) : 2.05);
       const envSpacing = DS * TAVERN_SPACING;
       let spacingScale = envSpacing;
+      // Tag stack: every sculpt solid emitted inside withTag(name, fn) inherits that puppet-part tag (so whole
+      // helper-built groups like a table + mugs + candles, bar + stools, hutch + bottles move/burn as one part).
+      let tagStack = null;
       for (const [fn, oi] of [['box', 3], ['ball', 3], ['lathe', 4], ['tube', 4], ['torus', 4]]) {
         const orig = S[fn].bind(S);
-        S[fn] = (...a) => { const o = a[oi] ? { ...a[oi] } : {}; o.res = (o.res !== undefined ? o.res : (S.res || 0.09)) * spacingScale; a[oi] = o; return orig(...a); };
+        S[fn] = (...a) => { const o = a[oi] ? { ...a[oi] } : {}; o.res = (o.res !== undefined ? o.res : (S.res || 0.09)) * spacingScale; if (tagStack) o.tag = tagStack; a[oi] = o; return orig(...a); };
       }
       const withCastSpacing = fn => { const prev = spacingScale; spacingScale = DS; try { return fn(); } finally { spacingScale = prev; } };
       // Living simulation scene data (see living.js): object tags / painted faces feed the burnable + movable set.
       const LSim = root.EGLiving || null;
       const LS = LSim ? LSim.DEFAULT_SCENE : null;
-      const extraTags = {};
-      const markRange = (name, fn) => { const a = B.count(); fn(); (extraTags[name] || (extraTags[name] = [])).push([a, B.count()]); };
+      const withTag = (name, fn) => { const prev = tagStack; tagStack = name; try { return fn(); } finally { tagStack = prev; } };
       S.sun = V.norm([-0.35, 0.85, 0.42]); S.sunK = 0.045; S.amb = 0.08; S.sky = 0.04; S.aoK = 0.3;
       // Baked shadow march budget: a short march is indistinguishable at 640×360 art scale and keeps baking fast.
       S.shSteps = 4; S.shLen = 6;
@@ -537,7 +539,7 @@
       // ================================================================
       const BX = 3.62, TOPY = 1.27, BZ0 = -3.2, BZ1 = 1.1, BZC = (BZ0 + BZ1) / 2, BHL = (BZ1 - BZ0) / 2;
       // counter front: vertical boards between pilasters (counter + brass rail + stools = one burnable/movable part)
-      markRange('barCounter', () => {
+      withTag('barCounter', () => {
       S.box([3.16, 0.63, BZC], [0.04, 0.5, BHL - 0.04], barPlanks, { res: 0.03, tag: 'bar' });
       for (let i = 0; i < 6; i++) {
         const pz = BZ0 + 0.1 + i * (2 * BHL - 0.2) / 5;
@@ -557,7 +559,7 @@
       for (const pz of [-2.55, -1.7, -0.85, 0.1]) stool(2.56, pz);
       });
       // back-bar hutch along the right wall (shelves + bottles + decanters + shelf candles = one burnable part)
-      markRange('hutch', () => {
+      withTag('hutch', () => {
       S.box([5.45, 2.35, -1.05], [0.09, 1.3, 2.2], Object.assign(PIX.planks({ r: [0, 1, 8, 9, 10], width: 6, along: 'z', seed: 75 }), { rf: rf([0, 1, 8, 9, 10, 11], [0, 1, 2, 3]) }), { res: 0.045, tag: 'hutch' });
       S.box([5.22, 0.54, -1.05], [0.3, 0.54, 2.2], Object.assign(PIX.planks({ r: WOOD_W, width: 10, along: 'y', seed: 77 }), { rf: rf(WOOD_W, WOOD_C) }), { res: 0.034, tag: 'hutch' });
       S.box([5.14, 1.11, -1.05], [0.4, 0.055, 2.28], Object.assign(PIX.planks({ r: WOOD_W, width: 7, along: 'z', seed: 79 }), { rf: rf(WOOD_W, WOOD_C) }), { res: 0.032, rd: 0.025, tag: 'hutch' });
@@ -589,7 +591,7 @@
       for (const [sy2, pz] of [[1.63, -0.32], [2.07, -2.3], [2.52, 0.72]]) { S.lathe([5.13, sy2, pz], 0.34, t => 0.085 * (0.55 + 0.45 * Math.sin(Math.PI * Math.min(1, 0.2 + t * 0.75))), EM_SPIRIT, { res: 0.02, ghost: true, objectId: 'spirit-bottle' }); S.ball([5.13, sy2 + 0.4, pz], [0.03, 0.04, 0.03], EM_SPIRIT, { res: 0.018, ghost: true, objectId: 'spirit-bottle' }); }
       });
       // bar top clutter (merges into the barCounter part)
-      markRange('barCounter', () => {
+      withTag('barCounter', () => {
       mug(BX - 0.08, -2.55, TOPY, 1.12); mug(BX + 0.05, -2.32, TOPY, 1.0); jug(BX + 0.02, -1.95, TOPY, 1.2, pewter);
       mug(BX - 0.02, -0.25, TOPY, 1.0); mug(BX + 0.1, 0.0, TOPY, 0.92);
       dishCandle(BX - 0.12, -1.25, TOPY, 0.24); S.lathe([BX + 0.14, TOPY, -2.8], 0.03, [0.14, 0.11], pewter, { res: 0.024 }); S.lathe([BX + 0.14, TOPY + 0.03, -2.8], 0.22, [0.03, 0.024], bone, { res: 0.022 }); S.ball([BX + 0.14, TOPY + 0.315, -2.8], [0.03, 0.06, 0.03], EM_CANDLE, { res: 0.018, ghost: true, objectId: 'candle-flame' });
@@ -597,8 +599,8 @@
       for (let i = 0; i < 6; i++) S.ball([BX - 0.14 + ((i * 0.07) % 0.24), TOPY + 0.02, -0.72 + ((i * 0.13) % 0.2)], [0.028, 0.012, 0.028], gold, { res: 0.02, ghost: true });
       });
       // barrels by the bar (tagged so the living sim can move / burn them as one splat part)
-      markRange('barrelR1', () => S.barrel({ at: [4.85, 0, 1.8], h: 1.12, r: 0.46, mat: Object.assign(PIX.planks({ r: WOOD_W, width: 3, along: 'y', seed: 85 }), { rf: rf(WOOD_W, WOOD_C) }), hoop: iron, lid: oakDark }));
-      markRange('barrelR2', () => S.barrel({ at: [4.45, 0, 2.55], h: 0.98, r: 0.42, mat: Object.assign(PIX.planks({ r: WOOD_W, width: 3, along: 'y', seed: 86 }), { rf: rf(WOOD_W, WOOD_C) }), hoop: iron, lid: oakDark }));
+      withTag('barrelR1', () => S.barrel({ at: [4.85, 0, 1.8], h: 1.12, r: 0.46, mat: Object.assign(PIX.planks({ r: WOOD_W, width: 3, along: 'y', seed: 85 }), { rf: rf(WOOD_W, WOOD_C) }), hoop: iron, lid: oakDark }));
+      withTag('barrelR2', () => S.barrel({ at: [4.45, 0, 2.55], h: 0.98, r: 0.42, mat: Object.assign(PIX.planks({ r: WOOD_W, width: 3, along: 'y', seed: 86 }), { rf: rf(WOOD_W, WOOD_C) }), hoop: iron, lid: oakDark }));
 
       // hanging lanterns: by the front door and on the gallery post
       const hangLantern = (x, y, z, arm) => {
@@ -658,7 +660,7 @@
       };
       const bench = (cx, cz, hl, seed2, tg) => { S.box([cx, 0.47, cz], [hl, 0.05, 0.17], tablePlanks(seed2), { res: 0.026, rd: 0.025, tag: tg || 'bench' }); for (const s of [-1, 1]) S.box([cx + s * (hl - 0.26), 0.235, cz], [0.06, 0.23, 0.15], oakDark, { res: 0.026, tag: tg || 'bench' }); };
       // table A (left foreground) + benches + its clutter (one burnable/movable splat part)
-      markRange('tableA', () => {
+      withTag('tableA', () => {
         tableTop(-2.62, 0.55, 1.42, 0.48, 91, 'tableA'); tableBase(-2.62, 0.55, 1.42, 0.48, 'tableA'); bench(-2.62, 1.34, 1.38, 92, 'tableA'); bench(-2.62, -0.24, 1.38, 93, 'tableA');
         dishCandle(-3.05, 0.42, 0.93, 0.25); dishCandle(-2.2, 0.72, 0.93, 0.15);
         mug(-2.36, 0.74, 0.93, 1.12); mug(-1.62, 0.36, 0.93, 1.0); jug(-1.86, 0.76, 0.93, 1.15); bottle(-3.42, 0.74, 0.93, 0.32, glassG);
@@ -668,7 +670,7 @@
         S.ball([-3.24, 0.99, 0.36], [0.14, 0.05, 0.085], { r: [11, 12, 13] }, { res: 0.024 });
       });
       // table B (right foreground) + benches + clutter
-      markRange('tableB', () => {
+      withTag('tableB', () => {
         tableTop(1.55, 1.5, 0.98, 0.44, 95, 'tableB'); tableBase(1.55, 1.5, 0.98, 0.44, 'tableB'); bench(1.55, 2.22, 0.95, 96, 'tableB'); bench(1.55, 0.78, 0.95, 97, 'tableB');
         dishCandle(1.28, 1.42, 0.93, 0.26); mug(1.9, 1.66, 0.93, 1.1); mug(2.2, 1.34, 0.93, 1.0); jug(1.7, 1.28, 0.93, 1.12); bottle(2.34, 1.62, 0.93, 0.3, glassA);
         S.lathe([1.02, 0.93, 1.72], 0.02, [0.13, 0.11], pewter, { res: 0.022, ghost: true });
@@ -693,9 +695,9 @@
         for (const zz of sg.diams) S.box([-0.1, RY + 0.006, zz], [0.1, 0.012, 0.1], { r: [8, 9, 10, 15, 16] }, { res: 0.024, ghost: true, ax: B.frame(0.785, 0, 0), tag: tg });
       });
       // foreground barrels and crates
-      markRange('barrelL', () => S.barrel({ at: [-4.75, 0, 2.75], h: 1.22, r: 0.48, mat: Object.assign(PIX.planks({ r: WOOD_W, width: 3, along: 'y', seed: 101 }), { rf: rf(WOOD_W, WOOD_C) }), hoop: iron, lid: oakDark }));
-      markRange('crateL', () => S.crate({ at: [-3.95, 0, 3.1], size: [0.32, 0.3, 0.3], mat: Object.assign(PIX.planks({ r: WOOD_W, width: 4, along: 'x', seed: 102 }), { rf: rf(WOOD_W, WOOD_C) }), edge: oakDark }));
-      markRange('crateR', () => S.crate({ at: [4.1, 0, 2.75], size: [0.34, 0.32, 0.34], mat: Object.assign(PIX.planks({ r: WOOD_W, width: 4, along: 'z', seed: 103 }), { rf: rf(WOOD_W, WOOD_C) }), edge: oakDark }));
+      withTag('barrelL', () => S.barrel({ at: [-4.75, 0, 2.75], h: 1.22, r: 0.48, mat: Object.assign(PIX.planks({ r: WOOD_W, width: 3, along: 'y', seed: 101 }), { rf: rf(WOOD_W, WOOD_C) }), hoop: iron, lid: oakDark }));
+      withTag('crateL', () => S.crate({ at: [-3.95, 0, 3.1], size: [0.32, 0.3, 0.3], mat: Object.assign(PIX.planks({ r: WOOD_W, width: 4, along: 'x', seed: 102 }), { rf: rf(WOOD_W, WOOD_C) }), edge: oakDark }));
+      withTag('crateR', () => S.crate({ at: [4.1, 0, 2.75], size: [0.34, 0.32, 0.34], mat: Object.assign(PIX.planks({ r: WOOD_W, width: 4, along: 'z', seed: 103 }), { rf: rf(WOOD_W, WOOD_C) }), edge: oakDark }));
       // straw tufts near the door
       for (let i = 0; i < 14; i++) S.box([-4.0 + hs(i, 3, 1) * 1.2, 0.045, -3.4 + hs(i, 4, 1) * 0.9], [0.09, 0.012, 0.018], { r: [11, 12, 13, 14] }, { res: 0.02, ghost: true, ax: B.frame(i * 1.3, 0, 0) });
 
@@ -721,7 +723,6 @@
         for (const id of ALL_IDS) { if (id === 'mira' || id === 'bram' || !wanted.has(id)) continue; const r = G.restFor(id); withCastSpacing(() => G.sculptPerson(S, B, id, lookOf(id), r[0], r[1], r[2])); }
       }
       const tags = K.deform.tags(S);   // wrap S.emit BEFORE baking so every tagged part is recorded
-      for (const name of Object.keys(extraTags)) { const arr = []; for (const rg of extraTags[name]) for (let i = rg[0]; i < rg[1]; i++) arr.push(i); if (arr.length) tags[name] = arr; }
       if (inkTags) Object.assign(tags, inkTags);
       S.bake();
 
@@ -775,6 +776,8 @@
       W.paintedFaces = paintedFaces;
       W.livingScene = LS || null;
       W.palOriginal = Array.isArray(W.pal) ? W.pal.slice() : null;
+      W.livingParts = {};
+      if (LS && LS.extraParts) for (const n of Object.keys(LS.extraParts)) W.livingParts[n] = (tags[LS.extraParts[n].tag] || []).length;
       W.stageFx.parts = {};
 
       // ================================================================

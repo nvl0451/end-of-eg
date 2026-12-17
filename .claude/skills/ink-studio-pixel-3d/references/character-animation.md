@@ -1204,8 +1204,8 @@ API for the future LLM (Elmka); characters keep living when nothing steers them.
 
 Follow-up after the first pass looked like "a few elements were removed": now the whole room chars and the
 furniture/props that were static before burn too.
-- **New burnable splat parts** (tagged in `tavern.js` by the same `B.count()` range mechanism, now multi-range per
-  tag; `extraParts` in `DEFAULT_SCENE`): `barCounter` = counter front/pilasters/slab/brass rail + 4 stools + all
+- **New burnable splat parts** (tagged in `tavern.js` via the `withTag` primitive-tag stack — see 6c; `extraParts` in
+  `DEFAULT_SCENE`): `barCounter` = counter front/pilasters/slab/brass rail + 4 stools + all
   bar-top clutter (mugs, pewter jug, dish candle/candlestick, red cloth, ledger, coins, glass plate), pivot
   `[3.62, 0.18, -1.05]`, collider key `bar`; `hutch` = back-bar shelves/frame + every bottle/jug/tankard/decanters/
   shelf candles, pivot `[5.18, 0.2, -1.05]`, collider key `hutch`. Both collapse (kind `furniture`) and hide when
@@ -1252,3 +1252,32 @@ furniture/props that were static before burn too.
   33,636 splats, 640×360 low, 60 fps / 0 long frames in center, routine, fire (×2), club call, club round; no
   errors. `living_ui.mjs`: Lab buttons (Living sim / Fire starts / Reset scene / venues), game `applyCue(FIRE)`
   evacuation + speech bubble + hotspot drop all pass, no errors.
+
+### 6c. Fixes after playtest (floating table clutter, bar not burning, ash rectangles)
+
+Playtest found three real bugs; root cause and fixes:
+- **`B.count()` splat ranges were bogus.** Sculpt solids are only rasterised to splats during `S.bake()`; during
+  geometry construction `B.count()` is not a splat id, so `markRange(tag, fn)` produced empty/wrong id lists. Only
+  primitives that explicitly carried `tag:` (table top/base/bench boxes with `tag: 'tableA'/'tableB'`, runner boxes)
+  were ever keyed; every helper-built prop (mug, jug, bottle, dishCandle, candlestick, stool, `S.barrel`, `S.crate`,
+  the whole bar counter and hutch) stayed untagged → table clutter floated after the tables vanished, bar/hutch never
+  became puppet parts and never burned, and `barCounter`/`hutch` only appeared as the old rectangular ash quads.
+  **Fix:** a tag stack in `tavern.js`: `withTag(name, fn)` sets `tagStack`; the existing S-method wrappers
+  (`box/ball/lathe/tube/torus`, options arg 3/3/4/4/4) inject `o.tag = tagStack` into every primitive options object
+  (overriding old tags), so `K.deform.tags(S)` (which wraps `S.emit` before `S.bake()`) collects the real splat ids
+  at bake time. `markRange`/`extraTags` range merging was removed. `W.livingParts` (debug) records splat counts per
+  part: tableA 4707, tableB 3740, barCounter 9119, hutch 16805, runner1..4 759/800/830/763, barrelL 5220, crateL 2148,
+  barrelR1 4752, barrelR2 3526, crateR 1743 (total splat count unchanged at 144,989 desktop / 33,636 phone).
+  Verified visually: at ~26 s the bar counter, stools, bar top clutter and every shelf bottle are on fire with flames
+  and shape collapse; at burnout all of them (and all table clutter) are gone.
+- **Rectangular ash quads.** `charredVisuals` used to draw a 4-corner quad + soot-rim stroke per charred object — under
+  the long bar/hutch this read as clean rectangles. Replaced by `drawCharred`-style rendering in `renderFxOverlay`:
+  13-point irregular outer soot scar + 9-point darker inner scar + 6-10 scattered rotating debris chunks (soot black
+  with a few ash-brown bits) + faint ember glow; runner segments use 6 debris chunks; no strokes, no straight quad
+  silhouettes. Shadows/soot stay below the palette char.
+- **Still-good invariants after the fix:** desktop 480/480 frames 60 fps (1280×720 native, Lab center); phone
+  33,636 splats / 640×360 low: 60 fps & 0 long frames in center, routine, fire ×2, club call, club round;
+  `tools/test-living.cjs` 8/8; `node --test test/*.test.js` 46/46; `mobile_interact.mjs` 23/23; `living_ui.mjs`
+  (buttons, venue switch with moved tables `parts:["tableA","tableB"]`, reset, game FIRE + speech + hotspots 0)
+  no console errors. Debug tip: `EGTavernStage.world().livingParts` lists actual splat counts for each burnable part;
+  if a part count is 0 the tag never reached `S.emit`.

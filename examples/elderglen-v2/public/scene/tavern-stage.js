@@ -1094,21 +1094,41 @@ function drawSimWorldFx(ctx, t) {
   }
   // charring / soot on walls, ceiling and floor (world-projected; persists after burnout until reset)
   drawSimSoot(ctx, t);
-  // charred wreckage patches
+  // charred wreckage: irregular soot scars + debris chunks (never clean rectangles)
   const chars = sim.charredVisuals ? sim.charredVisuals() : [];
   if (chars.length) {
     ctx.save();
     for (const c of chars) {
-      const hx = c.hx || c.radius * 0.8, hz = c.hz || c.radius * 0.5, corners = [];
-      for (const [fx, fz] of [[-0.95, -0.9], [0.92, -0.86], [0.96, 0.9], [-0.9, 0.94]]) { const p = projectWorld(c.x + fx * hx, 0.05, c.z + fz * hz); if (p) corners.push(p); }
-      if (corners.length === 4) {
-        ctx.fillStyle = c.kind === 'runner' ? 'rgba(13,9,7,0.78)' : 'rgba(18,12,10,0.86)';
-        ctx.beginPath(); ctx.moveTo(corners[0].x, corners[0].y); for (let i = 1; i < 4; i++) ctx.lineTo(corners[i].x, corners[i].y); ctx.closePath(); ctx.fill();
-        // a soot rim
-        ctx.strokeStyle = 'rgba(46,28,18,0.5)'; ctx.lineWidth = 3; ctx.stroke();
-        const p = projectWorld(c.x, 0.08, c.z);
-        if (p) { ctx.globalCompositeOperation = 'screen'; drawRadial(ctx, p.x, p.y, (p.s || 100) * Math.max(hx, hz) * 0.55, 0.2 + 0.07 * Math.sin(t * 3.1 + c.x), 'a', [[0, '255,120,50', 1], [0.5, '180,60,20', 0.4], [1, '80,20,10', 0]]); ctx.globalCompositeOperation = 'source-over'; }
+      const seed = c.x * 3.7 + c.z * 9.1 + c.hx * 5.3;
+      const hsh = i => { const v = Math.sin(seed + i * 12.9898) * 43758.5453; return v - Math.floor(v); };
+      const ring = (n, rr0, rr1, phase, yy) => {
+        const out = [];
+        for (let i = 0; i < n; i++) {
+          const a = i / n * TAU + phase, w = rr0 + (rr1 - rr0) * hsh(i + (phase ? 20 : 0));
+          const p = projectWorld(c.x + Math.cos(a) * c.hx * w, yy, c.z + Math.sin(a) * c.hz * w);
+          if (!p) return null; out.push(p);
+        }
+        return out;
+      };
+      const outer = ring(13, 0.68, 1.12, 0, 0.045); if (!outer) continue;
+      ctx.fillStyle = c.kind === 'runner' ? 'rgba(9,7,6,0.62)' : 'rgba(11,8,7,0.72)';
+      ctx.beginPath(); ctx.moveTo(outer[0].x, outer[0].y); for (let i = 1; i < outer.length; i++) ctx.lineTo(outer[i].x, outer[i].y); ctx.closePath(); ctx.fill();
+      const inner = ring(9, 0.36, 0.74, 0.35, 0.048);
+      if (inner) {
+        ctx.fillStyle = 'rgba(5,4,4,0.55)';
+        ctx.beginPath(); ctx.moveTo(inner[0].x, inner[0].y); for (let i = 1; i < inner.length; i++) ctx.lineTo(inner[i].x, inner[i].y); ctx.closePath(); ctx.fill();
       }
+      const nd = c.kind === 'runner' ? 6 : 10;
+      for (let i = 0; i < nd; i++) {
+        const a = hsh(i + 40) * TAU, rr = 0.5 + hsh(i + 50) * 0.68;
+        const p = projectWorld(c.x + Math.cos(a) * c.hx * rr, 0.055, c.z + Math.sin(a) * c.hz * rr); if (!p) continue;
+        const sz = Math.max(1.6, (p.s || 100) * (0.022 + hsh(i + 60) * 0.034));
+        ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(hsh(i + 70) * TAU);
+        ctx.fillStyle = i % 4 === 0 ? 'rgba(66,50,38,0.85)' : 'rgba(9,7,6,0.92)';
+        ctx.fillRect(-sz, -sz * 0.55, sz * 2, sz * 1.1); ctx.restore();
+      }
+      const p = projectWorld(c.x, 0.07, c.z);
+      if (p) { ctx.save(); ctx.globalCompositeOperation = 'screen'; drawRadial(ctx, p.x, p.y, (p.s || 100) * Math.max(c.hx, c.hz) * 0.44, 0.15 + 0.06 * Math.sin(t * 3.1 + c.x), 'a', [[0, '255,120,50', 1], [0.5, '180,60,20', 0.4], [1, '80,20,10', 0]]); ctx.restore(); }
     }
     ctx.restore();
   }
