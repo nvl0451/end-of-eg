@@ -76,27 +76,46 @@
   function hideLoading() { const el = $('st-loading'); if (el) el.classList.add('hidden'); }
 
   // ---------------------------------------------------------------- start / restart
-  function start(opts) {
-    opts = opts || {};
-    if (!GP) { toast('Story mode scripts are missing.'); return null; }
-    loadCss(); ensureDom();
-    const seed = Number(opts.seed) || 41001;
-    U.S = GP.start(seed);
-    U.endingShown = false; U.npc = null; U.cb = false; U.feedOpen = !isPhone();
+  function persist() {
+    try { if (U.S) localStorage.setItem(GP.SAVE_KEY, GP.serialize(U.S.G)); } catch (e) { /* storage may be unavailable */ }
+  }
+  function enterGameUi() {
     const startEl = $('start-screen'), gameEl = $('game-screen');
     if (startEl) startEl.classList.add('hidden');
     if (gameEl) gameEl.classList.remove('hidden');
     document.body.classList.add('story-mode');
     $('story-ui').classList.remove('hidden');
     $('st-npc').classList.add('hidden'); $('st-casebook').classList.add('hidden'); $('st-ending').classList.add('hidden');
+    U.endingShown = false; U.npc = null; U.cb = false; U.feedOpen = !isPhone();
+  }
+  function start(opts) {
+    opts = opts || {};
+    if (!GP) { toast('Story mode scripts are missing.'); return null; }
+    loadCss(); ensureDom();
+    const seed = Number(opts.seed) || 41001;
+    U.S = GP.start(seed);
+    enterGameUi();
+    persist(); render(); syncStage();
+    return U.S;
+  }
+  function resume() {
+    if (!GP) return null;
+    let save = null; try { save = localStorage.getItem(GP.SAVE_KEY); } catch (e) { /* ignore */ }
+    if (!save) { toast('No saved story mode case found.'); return null; }
+    loadCss(); ensureDom();
+    U.S = GP.restore(save);
+    enterGameUi();
     render(); syncStage();
+    const s = U.S.snapshot();
+    if (s.ending) showEnding(s.ending);
+    else if (s.inside || s.loc !== 'tavern') { /* stage update handled by syncStage */ }
     return U.S;
   }
   function newCase(seed) {
     U.S = GP.start(seed);
     U.endingShown = false; U.npc = null; U.cb = false;
     $('st-ending').classList.add('hidden');
-    render(); syncStage();
+    persist(); render(); syncStage();
   }
 
   // ---------------------------------------------------------------- stage bridge
@@ -117,7 +136,7 @@
     if (r && r.ok === false && r.text) toast(r.text);
     else if (r && r.already && r.text) toast(r.text);
     const dirty = U.S.takeStageDirty();
-    render();
+    persist(); render();
     if (dirty) syncStage();
     const s = U.S.snapshot();
     if (s.ending && !U.endingShown) showEnding(s.ending);
@@ -166,7 +185,7 @@
   }
   function npcOp(id, op, arg) {
     let r;
-    if (op === 'talk') r = act(() => U.S.talk(id));
+    if (op === 'talk') r = act(() => U.S.talk(id, arg || undefined));
     else if (op === 'present') r = act(() => U.S.present(id, arg));
     else if (op === 'socialize') r = act(() => U.S.socialize(id));
     else if (op === 'favor') r = act(() => U.S.doFavor(id));
@@ -207,7 +226,7 @@
     const list = $('st-feed-list'); if (!list) return;
     $('st-feed-sub').textContent = 'Turn ' + s.turn + ' · ' + (s.time === 'day' ? 'day' : 'night');
     const html = s.feed.map(f => {
-      const meta = f.type === 'npc' ? (f.name || '') : typeLabel(f.type) + ' · turn ' + f.turn;
+      const meta = f.type === 'npc' ? ((f.name || '') + (f.topic ? ' · ' + (GP.TOPIC_LABELS[f.topic] || f.topic) : '')) : typeLabel(f.type) + ' · turn ' + f.turn;
       let body = esc(f.text);
       if (f.type === 'npc') body = `<span class="st-f-who">${esc(f.name || '')}</span>${esc(f.text)}`;
       else if (f.detail) body += `<span class="st-f-detail">${esc(f.detail)}</span>`;
@@ -270,7 +289,7 @@
     const body = modal.querySelector('.st-sheet-body');
     const keepScroll = body ? body.scrollTop : 0;
     const talks = (U.S.G.talks[id] || []).slice(-8);
-    const conv = talks.length ? talks.map(t => `<div class="st-line"><b>${esc(t.name)}</b>${esc(t.text)}</div>`).join('') : '';
+    const conv = talks.length ? talks.map(t => `<div class="st-line"><b>${esc(t.name)}${t.topic && GP.TOPIC_LABELS[t.topic] ? ' · ' + esc(GP.TOPIC_LABELS[t.topic]) : ''}</b>${esc(t.text)}</div>`).join('') : '';
     const fav = n.favor ? `${n.favor.label} <span class="st-sub">1 turn</span>` : 'Lend a hand with a chore <span class="st-sub">1 turn</span>';
     const ev = GP.evidenceOptions(U.S.G, id);
     const trustPct = Math.round(Math.max(0, Math.min(1, n.trust)) * 100);
@@ -305,7 +324,7 @@
           <div class="st-block">
             <h4>Talk &amp; pressure</h4>
             <div class="st-actions-grid">
-              <button type="button" class="st-pill st-primary" data-act="npc-op" data-op="talk" data-id="${esc(id)}">Ask about the night</button>
+              ${(GP.TOPIC_ORDER || ['night']).map(tp => `<button type="button" class="st-pill${tp === 'night' ? ' st-primary' : ''}" data-act="npc-op" data-op="talk" data-arg="${esc(tp)}" data-id="${esc(id)}">${esc(GP.TOPIC_LABELS[tp] || tp)}</button>`).join('')}
               <button type="button" class="st-pill" data-act="npc-op" data-op="socialize" data-id="${esc(id)}">Spend time together <span class="st-sub">1 turn · trust +0.15</span></button>
               <button type="button" class="st-pill" data-act="npc-op" data-op="favor" data-id="${esc(id)}">${fav}</button>
               <button type="button" class="st-pill" data-act="npc-op" data-op="pay" data-arg="4" data-id="${esc(id)}"${s.coins < 4 ? ' disabled' : ''}>Pay 4 coins</button>
@@ -456,5 +475,5 @@
     else if (e.key === 'l' || e.key === 'L') { e.preventDefault(); U.feedOpen = !U.feedOpen; renderFeedShell(); }
   }, true);
 
-  root.EGStoryUI = { start, newCase, get session() { return U.S; }, _state: U };
+  root.EGStoryUI = { start, resume, newCase, SAVE_KEY: 'eg2_story_save_v1', get session() { return U.S; }, _state: U };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

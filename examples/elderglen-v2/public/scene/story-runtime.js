@@ -200,7 +200,8 @@
     checkBreaking(run, npc);
     return { ok: true, presented: run.presented[npc].slice() };
   }
-  function ask(run, npc) {
+  function ask(run, npc, topic) {
+    if (topic && topic !== 'night') return askTopic(run, npc, topic);
     const cs = run.case, sh = cs.cast[npc], ex = cs.extras[npc]; if (!sh && !ex) return { text: '', knows: [] };
     const knows = [];
     if (npc === cs.truth.killer) {
@@ -219,6 +220,57 @@
     const l = cs.layers.filter(x => x.owners.includes(npc));
     if (l.length) { knows.push('layer'); return { text: sh ? sh.alibi.claim : 'I keep my own counsel.', layer: l[0].id, knows }; }
     return { text: sh ? sh.alibi.claim : 'I keep my own counsel.', knows };
+  }
+
+  // Topic questions (story mode interrogation depth). Default ask(run, npc) above is unchanged.
+  const ASK_TOPICS = ['night', 'victim', 'village', 'means', 'witness', 'self'];
+  function askTopic(run, npc, topic) {
+    const cs = run.case, sh = cs.cast[npc], ex = cs.extras[npc];
+    if (!sh && !ex) return { text: '', knows: [], topic };
+    const nm = id => (cs.cast[id] && cs.cast[id].name) || (cs.extras[id] && cs.extras[id].name) || id;
+    const victim = cs.truth.victim, isK = npc === cs.truth.killer, isF = npc === cs.truth.frame;
+    const w = [cs.witness, cs.witness2].find(x => x && x.who === npc);
+    const layer = cs.layers.find(l => l.owners.includes(npc));
+    const alibi = sh ? sh.alibi.claim : 'I keep my own counsel.';
+    const T = (text, knows, extra) => Object.assign({ text, knows: knows || [], topic }, extra || {});
+    if (topic === 'victim') {
+      if (isK) {
+        if (run.confession) return T('…all right. I killed ' + victim.alias + '. ' + cs.truth.motive + ' ' + cs.truth.method.label, ['killer_truth']);
+        return T(victim.alias + '? A ' + victim.occupation + '. The village is better off without that sort of trouble. I had no quarrel with them — whatever you may have heard.', ['alibi'], { lie: true });
+      }
+      if (isF && run.cleared[npc]) return T('I hardly knew ' + victim.alias + '. Someone wanted your eyes on me instead of on the real traces.', ['framed']);
+      if (isF) return T('I had no quarrel with ' + victim.alias + ', whatever the gossip says. I was ' + alibi + '.', ['alibi']);
+      if (npc === cs.source.holder) return T('The dead came asking about ' + cs.source.label + ' not long before the end. I did not like the question.', ['source_hint']);
+      if (layer) return T(victim.alias + ' was trouble for more than one house in this village. ' + layer.summary, ['victim', 'layer:' + layer.id]);
+      return T('A ' + victim.occupation + ', dead at ' + cs.murder.placeLabel + '. I keep my own door and my own counsel.', ['victim']);
+    }
+    if (topic === 'village') {
+      if (isK) return T('People are saying ' + nm(cs.truth.frame) + ' had cause. ' + cs.frameSetup.rumor + '. I would not know.', ['rumor']);
+      if (isF) return T(run.cleared[npc] ? 'People will talk. I have an alibi and now you know the lead was planted.' : 'People will talk. I was ' + alibi + '. That is all I have to say to gossip.', ['alibi']);
+      if (layer) return T('They say ' + layer.summary, ['rumor', 'layer:' + layer.id]);
+      if (w && !run.witnessBroken[npc]) return T('I mind my own business. I was ' + alibi + '.', ['alibi']);
+      return T('Rain, debts and the Lord\'s writ. Nothing good ever comes through that square.', []);
+    }
+    if (topic === 'means') {
+      if (npc === cs.source.holder && !isK) {
+        if (run.broken[npc] === 'source' || (run.trust[npc] || 0) >= 0.4) return T('About ' + cs.source.label + ' — ' + cs.source.what + '. ' + cs.source.detail, ['source']);
+        return T('I do not know anything about ' + cs.source.label + '.', ['refusal']);
+      }
+      if (isK) return T('A ' + cs.truth.method.kind + '? You have been reading too many ballads. I would not know the first thing about ' + cs.source.label + '.', ['refusal']);
+      if (sh && sh.knows.includes('sourceHint:' + cs.source.id)) return T('Nothing for certain — but if you want to ask about ' + cs.source.label + ', ask ' + nm(cs.source.holder) + '.', ['source_hint']);
+      return T('I would not know where to find ' + cs.source.label + '. Ask elsewhere.', []);
+    }
+    if (topic === 'witness') {
+      if (w && run.witnessBroken[npc]) return T('Fine. I saw ' + w.saw + '.', ['witness']);
+      if (w) return T(alibi + '. I saw nothing worth repeating.', ['refusal'], { lie: true });
+      if (isK) return T(alibi + '. And I saw ' + nm(cs.truth.frame) + ' near the square that night.', ['alibi'], { lie: true });
+      return T('I was ' + alibi + '. I saw nothing.', ['alibi']);
+    }
+    if (topic === 'self') {
+      if (sh) return T(sh.publicFace + ' ' + sh.goal + (isK && run.confession ? '' : ''), ['self']);
+      return T(ex.name + ' — ' + ex.archetype + '. ' + (ex.want ? 'Wants ' + ex.want + '.' : ''), ['self']);
+    }
+    return T(alibi, ['alibi']);
   }
 
   // ---------------------------------------------------------------- accusation & ending
@@ -434,7 +486,7 @@
     };
   }
 
-  const api = { createRun, playRun, playMatrix, playtestReport, runSummary, STRATEGIES, isAccessible, gateMethodAvailable, tryGate, searchLocation, readOmen, ask, present, accuse, socialize, doFavor, pay, threaten, acquire, reportToCaptain, setTime, suspect, checkBreaking, finish, baseFound, BASE_CLUES };
+  const api = { createRun, playRun, playMatrix, playtestReport, runSummary, STRATEGIES, isAccessible, gateMethodAvailable, tryGate, searchLocation, readOmen, ask, askTopic, ASK_TOPICS, present, accuse, socialize, doFavor, pay, threaten, acquire, reportToCaptain, setTime, suspect, checkBreaking, finish, baseFound, BASE_CLUES };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.EGStoryRuntime = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

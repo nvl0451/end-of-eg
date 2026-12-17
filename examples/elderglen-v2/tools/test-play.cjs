@@ -383,5 +383,53 @@ test('snapshot exposes everything the UI needs (travel, here, gate, omen, clues,
   assert(s.feed.every(f => f.type && f.text));
 });
 
+
+test('interrogation topics: six questions; killer points at the frame; witness denies then testifies; source holder hints', () => {
+  let seed = null, cs = null;
+  for (let sd = 1; sd < 400; sd++) { const c = SC.generateCase(sd); if (c.truth.killer === 'mira' && c.witness && c.witness.who !== 'mira' && c.source.holder !== c.truth.killer) { seed = sd; cs = c; break; } }
+  seed = 12345; cs = SC.generateCase(seed);
+  assert(cs.witness && cs.source.holder !== cs.truth.killer, 'seed 12345 shape');
+  const S = GP.start(seed);
+  const topics = ['night', 'victim', 'village', 'means', 'witness', 'self'];
+  // all six topics answer for Mira in the tavern
+  for (const tp of topics) { const r = S.talk('mira', tp); assert(r.ok && r.text.length > 8, 'topic ' + tp + ' answers'); assert(r.topic === tp); }
+  assert.strictEqual(RT.ask(S.G.run, 'mira').text, RT.ask(S.G.run, 'mira', 'night').text, 'default ask == night');
+  assert(/Bram/.test(S.talk('mira', 'village').text), 'killer whispers about the frame');
+  // witness: denies before break, speaks after
+  const w = cs.witness;
+  S.travel('herbalist_shack'); // elyra's home (seed 12345 witness is elyra)
+  assert.strictEqual(w.who, 'elyra');
+  const before = S.talk('elyra', 'witness');
+  assert(!/I saw /.test(before.text) || /saw nothing/.test(before.text), 'witness denies first: ' + before.text);
+  S.doFavor('elyra');
+  assert(S.G.run.witnessBroken.elyra, 'elyra breaks by her favour');
+  assert(S.talk('elyra', 'witness').text.includes('I saw ' + w.saw), 'witness speaks after breaking');
+  // source holder hints at the source when asked about the victim
+  const holder = cs.source.holder;
+  if (holder === 'bram' || holder === 'mira') { S.travel('tavern'); } else if (holder === 'igan') S.travel('stables'); else if (holder === 'elyra') S.travel('herbalist_shack'); else if (holder === 'lady_harmon') { S.travel('lord_castle'); S.G.run.gatesOpen.castle_in = 'test'; S.enterInterior(); } else { S.travel('village_square'); }
+  if (holder === 'mira' || holder === 'bram' || holder === 'igan' || holder === 'elyra' || holder === 'lady_harmon') {
+    const r = S.talk(holder, 'victim');
+    assert(r.ok && r.text.includes(cs.source.label), 'source holder mentions the means: ' + r.text);
+  }
+});
+
+test('save / restore: serialized session resumes identically and keeps solving deterministically', () => {
+  const a = GP.start(777);
+  a.travel('stables'); for (let i = 0; i < 4; i++) a.search(); a.talk('igan', 'village'); a.socialize('igan'); a.errand('wait'); a.travel('forest'); a.search();
+  a.takeStageDirty();
+  const json = GP.serialize(a.G);
+  const b = GP.restore(json);
+  assert.strictEqual(b.takeStageDirty(), true, 'restored session asks the stage to sync once');
+  const bPlain = Object.assign({}, b.G, { stageDirty: false });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(bPlain)), JSON.parse(json));
+  assert.deepStrictEqual(b.snapshot().feed, a.snapshot().feed);
+  assert.strictEqual(b.snapshot().loc, 'forest');
+  // continuing both from the snapshot gives identical states
+  for (const S of [a, b]) { S.travel('tavern'); S.search(); S.talk('mira', 'means'); S.errand('wait'); }
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(a.G)), JSON.parse(JSON.stringify(b.G)));
+  assert.throws(() => GP.restore('{"bad":true}'));
+  assert.throws(() => GP.restore('not json'));
+});
+
 if (process.exitCode) { console.error('\nFAILED'); process.exit(1); }
 console.log('\n' + passed + '/' + passed + ' story gameplay tests passed');

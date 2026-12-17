@@ -33,6 +33,9 @@
     rowan_twig: { label: 'Rowan twig', hint: 'Cut at the forest edge' },
     spy_cloak: { label: "Spy's cloak", hint: 'Buys silence — or lifts it off a careless back' }
   };
+  const TOPIC_LABELS = { night: 'The night of the murder', victim: 'The dead', village: 'Village gossip', means: 'The means', witness: 'What they saw', self: 'Themselves' };
+  const TOPIC_ORDER = ['night', 'victim', 'village', 'means', 'witness', 'self'];
+  const SAVE_KEY = 'eg2_story_save_v1';
   const ERRAND_LIST = [
     { id: 'forest_herb', label: 'Gather night-blooming herbs', turn: '1 turn · passes to day if needed' },
     { id: 'rowan_twig', label: 'Cut a rowan twig at the forest edge', turn: '1 turn · passes to day if needed' },
@@ -105,7 +108,7 @@
   function say(G, who, text, extra) {
     const npcName = nameOf(G.run.case, who);
     const t = G.talks[who] = G.talks[who] || [];
-    t.push({ who, name: npcName, text, turn: G.run.turn });
+    t.push({ who, name: npcName, text, turn: G.run.turn, ...(extra && extra.topic ? { topic: extra.topic } : {}) });
     if (t.length > 40) t.splice(0, t.length - 40);
     return push(G, 'npc', text, Object.assign({ who, name: npcName }, extra || {}));
   }
@@ -319,14 +322,15 @@
     if (!npcsAt(G).includes(npc)) return false;
     return true;
   }
-  function talk(G, npc) {
+  function talk(G, npc, topic) {
     if (!requireAlive(G)) return { ok: false, why: 'ended' };
     if (!findNpcHere(G, npc)) return { ok: false, why: 'not_here', text: 'They are not here.' };
-    const run = G.run;
-    const a = RT.ask(run, npc);
-    say(G, npc, a.text);
+    const run = G.run, tp = topic && TOPIC_LABELS[topic] ? topic : 'night';
+    const a = RT.ask(run, npc, tp);
+    if (a.text) say(G, npc, a.text, tp === 'night' ? null : { topic: tp });
     G.lastLine[npc] = a.text; G.steps++;
-    return { ok: true, text: a.text, knows: a.knows };
+    if (tp === 'night') G.nightAsked = Object.assign({}, G.nightAsked, { [npc]: true });
+    return { ok: true, text: a.text, knows: a.knows, topic: tp };
   }
   function present(G, npc, evidence) {
     if (!requireAlive(G)) return { ok: false, why: 'ended' };
@@ -564,8 +568,7 @@
 
   // ------------------------------------------------------------------ bound session API (for UI + tests)
   const ACTIONS = ['travel', 'enterInterior', 'leaveInterior', 'tryGate', 'search', 'readOmen', 'talk', 'present', 'socialize', 'doFavor', 'pay', 'threaten', 'accuse', 'errand'];
-  function start(seed, opts) {
-    const G = createGame(seed, opts);
+  function bind(G) {
     const S = { G };
     for (const a of ACTIONS) S[a] = (...args) => API[a](G, ...args);
     S.snapshot = () => snapshot(G);
@@ -573,11 +576,20 @@
     S.takeStageDirty = () => { const d = G.stageDirty; G.stageDirty = false; return d; };
     return S;
   }
+  function start(seed, opts) { return bind(createGame(seed, opts)); }
+  function serialize(G) { return JSON.stringify(G); }
+  function restore(json) {
+    const G = typeof json === 'string' ? JSON.parse(json) : json;
+    if (!G || G.v !== 1 || !G.run || !G.run.case || !G.run.case.truth || !LOC_BY_ID[G.loc] || !G.space) throw new Error('bad story save');
+    G.feed = G.feed || []; G.talks = G.talks || {}; G.lastLine = G.lastLine || {}; G.searches = G.searches || {};
+    G.stageDirty = true; G.endingSeen = false; G.steps = G.steps || 0;
+    return bind(G);
+  }
   function clone(G) { return JSON.parse(JSON.stringify(G)); }
 
   const API = {
     LOCS, LOC_BY_ID, LOC_ORDER, STAGE_CAST, FAVORS, ITEMS, ERRAND_LIST,
-    createGame, start, snapshot, travel, enterInterior, leaveInterior, tryGate, gateHint, search, readOmen, omenHere,
+    createGame, start, restore, serialize, bind, SAVE_KEY, TOPIC_LABELS, TOPIC_ORDER, snapshot, travel, enterInterior, leaveInterior, tryGate, gateHint, search, readOmen, omenHere,
     talk, present, socialize, doFavor, pay, threaten, accuse, errand, npcsAt, npcsHere, buildEnding, evidenceOptions,
     npcView, placeOf, nameOf, stationOf, portraitOf, clone, needForAccuse, noCluesLeftHere, evidence: evidenceOptions
   };

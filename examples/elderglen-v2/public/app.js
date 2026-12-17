@@ -1168,13 +1168,23 @@ function loadStoryScripts() {
   })), Promise.resolve());
   return storyLoadPromise;
 }
-async function startStoryMode(seed) {
+const STORY_SAVE_KEY = 'eg2_story_save_v1';
+function readStorySave() {
+  try {
+    const raw = localStorage.getItem(STORY_SAVE_KEY); if (!raw) return null;
+    const G = JSON.parse(raw);
+    if (!G || G.v !== 1 || !G.run || !G.run.case || !G.run.case.truth) return null;
+    return G;
+  } catch (e) { return null; }
+}
+async function startStoryMode(seed, resume) {
   const st = $('start-status'), err = $('start-error');
   try {
     if (err) err.classList.add('hidden');
-    if (st) { st.classList.remove('hidden'); st.textContent = 'Unrolling a fresh case file…'; }
+    if (st) { st.classList.remove('hidden'); st.textContent = resume ? 'Opening the case file…' : 'Unrolling a fresh case file…'; }
     await loadStoryScripts();
     if (st) st.classList.add('hidden');
+    if (resume) { if (!window.EGStoryUI.resume()) startStoryMode(seed); return; }
     window.EGStoryUI.start({ seed: Number(seed) || Number(($('f-seed') && $('f-seed').value) || 0) || 41001 });
   } catch (e) {
     if (st) st.classList.add('hidden');
@@ -1185,9 +1195,17 @@ function initStoryEntry() {
   const actions = document.querySelector('#start-form .start-actions');
   if (!actions || $('story-entry')) return;
   const box = document.createElement('div'); box.id = 'story-entry';
-  box.innerHTML = '<button type="button" id="story-start-btn" class="rbtn">STORY MODE · GENERATED CASE</button><small>Playable case constellation: travel, gates, searches, witnesses, omens and endings — runs offline in the browser, no LLM needed.</small>';
   actions.insertAdjacentElement('afterend', box);
-  $('story-start-btn').addEventListener('click', () => { sfx('confirm'); startStoryMode(); });
+  const paintEntry = () => {
+    const saved = readStorySave();
+    const label = saved ? ('CONTINUE STORY · #' + (saved.run.seed >>> 0) + ' · ' + (saved.run.verdict ? 'case closed' : 'turn ' + saved.run.turn)) : '';
+    box.innerHTML = (saved ? '<button type="button" id="story-continue-btn" class="rbtn rbtn-primary">' + label + '</button>' : '') +
+      '<button type="button" id="story-start-btn" class="rbtn">STORY MODE · GENERATED CASE</button>' +
+      '<small>Playable case constellation: travel, gates, searches, witnesses, omens and endings — runs offline in the browser, no LLM needed. Your progress is saved in this browser.</small>';
+    const b = $('story-start-btn'); if (b) b.addEventListener('click', () => { sfx('confirm'); startStoryMode(); });
+    const c = $('story-continue-btn'); if (c) c.addEventListener('click', () => { sfx('confirm'); startStoryMode(undefined, true); });
+  };
+  paintEntry();
   try {
     const q = new URLSearchParams(location.search);
     const v = q.get('story');
