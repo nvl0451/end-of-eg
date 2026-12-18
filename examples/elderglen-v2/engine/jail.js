@@ -18,15 +18,19 @@ function jailPlayer(state, { by = 'the watch', byId = null, reason = 'your crime
   const t = turn == null ? ((state.meta && state.meta.turn) || 0) : turn;
   const n = Math.max(1, Math.min(8, Number(nights) || 3));
   const death = capital === undefined ? isCapitalCharge(state) : !!capital;
-  state.player.jailed = { sinceTurn: t, untilTurn: t + n, by: byId || by, byName: by, reason: String(reason || '').slice(0, 120), nights: n, sentence: death ? 'death' : 'release', executionTurn: death ? t + n : null };
+  const openBefore = ((state.legal && state.legal.warrants) || []).find(w => w.status === 'open');
+  let why = String(reason || '').trim();
+  if (!why || /^(detained|detain|your crimes)$/i.test(why)) why = (openBefore && openBefore.reason) || 'your crimes';
+  why = why.slice(0, 120);
+  state.player.jailed = { sinceTurn: t, untilTurn: t + n, by: byId || by, byName: by, reason: why, nights: n, sentence: death ? 'death' : 'release', executionTurn: death ? t + n : null };
   state.player.arrested = true;
   state.flags.playerArrested = true;
   state.player.location = 'lord_castle';
   // the cell clears the open warrants for the offences already judged
   for (const w of ((state.legal && state.legal.warrants) || [])) if (w.status === 'open') { w.status = 'served'; w.servedTurn = t; }
   const msg = text || (death
-    ? ('You are taken by ' + by + ' for ' + state.player.jailed.reason + ' and locked in the cells under the keep. The Lord\'s court has sentenced you to hang: on turn ' + (t + n) + ' you will be taken to the square and executed, unless you get out before then.')
-    : ('You are taken by ' + by + ' for ' + state.player.jailed.reason + ' and locked in the cells under the keep. The cell door opens on turn ' + (t + n) + '; the sentence is ' + n + ' nights.'));
+    ? ('You are taken by ' + by + ' for ' + why + ' and locked in the cells under the keep. The Lord\'s court has sentenced you to hang: on turn ' + (t + n) + ' you will be taken to the square and executed, unless you get out before then.')
+    : ('You are taken by ' + by + ' for ' + why + ' and locked in the cells under the keep. The cell door opens on turn ' + (t + n) + '; the sentence is ' + n + ' nights.'));
   appendEvent(state, { type: 'JAILED', actor: byId || 'system', targets: ['player'], location: state.player.location, payload: { text: msg, untilTurn: t + n, reason: state.player.jailed.reason, by: byId, byName: by, sentence: state.player.jailed.sentence, executionTurn: state.player.jailed.executionTurn }, visualCue: { type: 'ARREST', target: 'player' } });
   try { state.journal.push(msg); } catch { /* ignore */ }
   return { ok: true, jailed: true, untilTurn: t + n, sentence: state.player.jailed.sentence }; 
@@ -50,8 +54,11 @@ function attemptEscape(state, { approach = 'stealth', rollPacket = null, turn = 
     return { ok: true, escaped: true, approach: skill, eventId: ev.id, text: msg, check: { roll: check.roll, chance: check.chance, skill } };
   }
   j.untilTurn = (j.untilTurn || t) + 1;
-  const msg = 'The escape attempt fails (' + skill + '). The guards drag you back to the cell and add a night to your stay; release now on turn ' + j.untilTurn + '.';
-  const ev = appendEvent(state, { type: 'JAIL_ESCAPE_FAILED', actor: 'player', targets: [], location: state.player.location, payload: { text: msg, approach: skill, untilTurn: j.untilTurn, roll: check ? check.roll : null, chance: check ? check.chance : null }, visualCue: null });
+  if (j.sentence === 'death') j.executionTurn = j.untilTurn;
+  const msg = j.sentence === 'death'
+    ? ('The escape attempt fails (' + skill + '). The guards drag you back to the cell and add a night; you are now due to hang on turn ' + j.untilTurn + ' unless you get out before then.')
+    : ('The escape attempt fails (' + skill + '). The guards drag you back to the cell and add a night to your stay; the cell opens on turn ' + j.untilTurn + '.');
+  const ev = appendEvent(state, { type: 'JAIL_ESCAPE_FAILED', actor: 'player', targets: [], location: state.player.location, payload: { text: msg, approach: skill, sentence: j.sentence || 'release', untilTurn: j.untilTurn, executionTurn: j.sentence === 'death' ? j.untilTurn : null, roll: check ? check.roll : null, chance: check ? check.chance : null }, visualCue: null });
   return { ok: true, escaped: false, approach: skill, untilTurn: j.untilTurn, eventId: ev.id, text: msg, check: check ? { roll: check.roll, chance: check.chance, skill } : null };
 }
 
