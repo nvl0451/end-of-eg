@@ -151,7 +151,7 @@ function tick(state, turn) {
   }
 
   // 3b) Slander against the Lord: he hears of it at once and comes with the watch to confront the slanderer.
-  const lordWarrant = state.legal.warrants.find(w => w.status === 'open' && w.againstLord);
+  const lordWarrant = state.legal.warrants.find(w => w.status === 'open' && w.againstLord && !w.summoned);
   const lord = state.characters.lord_harmon;
   if (lordWarrant && lord && lord.status === 'alive' && !lordWarrant.summoned && state.player.location !== 'lord_castle' && !Gates.atClosedCastleGate(state)) {
     lordWarrant.summoned = true;
