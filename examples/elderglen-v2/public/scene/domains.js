@@ -113,114 +113,115 @@
         }
         return {dab,line,get:(i,j)=>pixels[i+j*w]||null};
       }
+      // The large leaves are folded around a raised midrib. Vary their profile and
+      // tilt in space, keeping the lowest rank beneath the arching tips above.
+      const foliage=[0x03070b,0x061112,0x0c211f,0x193732,0x375644,0x73865c,0xa7ae79];
+      const blades=[];
+      for(let k=0;k<8;k++){
+        blades.push(atlas.reserve(32,84,(u,v)=>{
+          const a=(u-15.5)/16,t=v/83,r=abs(a);
+          const fold=.43*a+.2*cos(r*4.5+t*5+k);
+          const vein=.16*cos((t-.085*r)*39+k+sin(t*12));
+          const edge=.38*max(0,(r-.83)*6);
+          const value=1.04+.23*(k%5)+1.15*sin(t*2.15)+fold+vein+edge;
+          return ink(foliage,value+.55*max(0,1-7*r));
+        }));
+      }
+      function rosette(x,y,z,height,seed,hang=false){
+        for(let i=0;i<10;i++){
+          const a=i*2.4+seed,axis=hs(seed,i),lift=height*(.45+.53*axis);
+          const spread=height*(.76-.43*axis),sag=lift*(.41+.47*hs(i,seed,4));
+          const points=[],uvs=[],triangles=[];
+          for(let j=0;j<=10;j++){
+            const t=j/10,phi=a+.42*sin(PI*t)*sin(seed+i);
+            const radius=spread*t**1.35;
+            const width=height*(.082+.044*hs(seed,i,3))*(.023+sin(PI*t)**.76)*(.65+.57*t);
+            const hgt=lift*t-sag*t**3+.24*lift*sin(PI*t);
+            for(const sign of [-1,0,1]){
+              const q=width*sign,n=points.length/3;
+              const fold=width*(.32*abs(sign)+.48*sign*sin(t*4+i));
+              points.push(x+radius*cos(phi)-q*sin(phi),y+(hang?-1:1)*hgt-fold,z+radius*sin(phi)+q*cos(phi));
+              uvs.push((sign+1)/2,t);
+              if(j&&sign!==-1)triangles.push(n-4,n-3,n,n-4,n,n-1);
+            }
+          }
+          atlas.meshRegion({points,uvs,triangles},blades[(seed+i)%8],{id:'frond-'+serial++});
+        }
+      }
+      // Reserve the brightest pigment for the throats of a few foxgloves.
       function specimen(kind,seed){
-        const {dab,line,get}=etching(224,288);
-        let index=1;
-        const rand=()=>hs(index++,seed,19);
-        // Rolled margins and veins follow a quadratic midrib.
-        function blade(x,y,X,Y,width,light,colour=fern){
-          const dx=X-x,dy=Y-y,length=hypot(dx,dy),nx=-dy/length,ny=dx/length;
-          const bend=(rand()-.5)*width*2.7;
-          for(let i=0;i<length*1.6;i++){
-            const t=i/(length*1.6),f=sin(PI*t),a=x+dx*t+nx*bend*f,b=y+dy*t+ny*bend*f;
-            const r=width*f**.78*(1.16-.5*t)*(.93+.07*cos(t*45));
-            for(const s of sides){
-              const vein=sin(i*.46+t*1.7);
-              const k=light+.43*s+.71*t+.19*vein+.21*cos(f*3.4);
-              line(a,b,a+s*nx*r,b+s*ny*r,.62,ink(colour,k));
-              if(s===1)dab(a+nx*r,b+ny*r,.51,ink(colour,k+.83));
-            }
-          }
-          line(x,y,x+dx*.5+nx*bend,y+dy*.5+ny*bend,.86,ink(colour,light+.82),.51);
-        }
-        for(let stem=0;stem<(kind===0?8:5);stem++){
-          const root=110+rand()*22-11,side=(stem%2?1:-1),span=side*(40+rand()*56);
-          const height=72+rand()*(kind===0?156:82),shine=1.27+rand()*1.34;
-          const at=t=>[root+span*(.42*t+.58*t*t),284-height*t+abs(span)*.61*t**4];
-          for(let i=1;i<=23;i++){
-            const t=i/23,[x,y]=at(t),[a,b]=at(t-.04348);
-            line(a,b,x,y,1.3-.67*t,ink(fern,shine+.92));
-            if(i<3||kind!==0&&i%5)continue;
-            for(const s of sides){
-              const len=(kind===0?26:53)*(.6+rand()*.45)*sin(t*3)**.5;
-              const angle=Math.atan2(y-b,x-a)+s*(.95+.34*t);
-              blade(x,y,x+len*cos(angle),y+len*sin(angle),kind===0?2.54:8.7,shine+rand()*.43);
-            }
+        const {dab,line,get}=etching(160,224);
+        const hue=[0x090911,0x171421,0x392239,0x5b304d,0x885173,0xba8497,0xf2c9b0];
+        let n=0;
+        const rand=()=>hs(n++,seed,32);
+        function leaf(x,y,dx,dy,w,l){
+          const m=hypot(dx,dy),nx=-dy/m,ny=dx/m;
+          for(let j=0;j<=m*1.6;j++){
+            const t=j/(m*1.6),f=sin(PI*t),r=w*f**.72;
+            const a=x+t*dx+nx*f*w*.6,b=y+t*dy+ny*f*w*.6;
+            for(const s of sides)line(a,b,a+nx*s*r,b+ny*s*r,.81,ink(foliage,l+s*.32+.53*t));
           }
         }
-        if(kind===0)return get;
-        if(kind===3){
-          // Nightshade: swept five-pointed corollas and a dense cone of ochre stamens.
-          for(let n=0;n<6;n++){
-            const x=31+rand()*164,y=37+rand()*121;
-            const X=112+(x-112)*.49,Y=y+68;
-            line(112,286,X,Y,1.85,0x263e22,.84);line(X,Y,x,y,.91,0x597241);
-            blade(X,Y,X+29-68*rand(),Y-32,9,2.6);
-            const phase=rand()*6.28;
-            for(let k=0;k<5;k++){
-              const a=k*1.257+phase,l=15+11*rand();
-              blade(x,y,x+l*cos(a),y+l*sin(a),6.2,3.86+rand()*.91,dusk);
-            }
-            dab(x,y,5,0x361733);
-            for(let k=0;k<6;k++)line(x+rand()*6-3,y,x+3+rand()*5,y+6,1.35,ink(ember,3.66+rand()*1.8),.51);
-          }
-          return get;
-        }
-        for(let stem=0;stem<3;stem++){
-          const drift=(stem-1)*60+rand()*28-14,top=17+abs(stem-1)*55+rand()*32;
-          const pos=t=>[112+drift*t+14*sin(t*4.8+seed)*t,285-(285-top)*t];
-          for(let i=1;i<=42;i++){
-            const t=i/42,[x,y]=pos(t),[a,b]=pos(t-1/42);
-            line(a,b,x,y,1.78-t,ink(fern,2.4+t*1.6));
-            if(t<.51||i%2)continue;
-            const s=(i%4?1:-1),scale=(1.24-t)*1.39*(.68+.37*rand());
-            const X=x+s*(4+13*scale*rand()),Y=y-6;
-            line(x,y,X,Y,.9,ink(fern,3.8));
-            if(kind===2){
-              blade(x,y,x+s*32,y-17,4,3);
-              for(let j=0;j<7;j++){
-                const u=X+rand()*15-7,v=Y+rand()*17;
-                dab(u,v,3.7,0x290d19);dab(u-1,v-1,2.8,0x983020);dab(u-2,v-2,.94,0xff9b58);
-              }
+        for(let i=0;i<6;i++)leaf(80,224,(i%2?1:-1)*(29+rand()*42),-26-rand()*64,10+rand()*7,1.9+rand());
+        for(let j=0;j<2;j++){
+          const lean=(j?-1:1)*(18+rand()*25),hgt=187+rand()*20-44*j;
+          const at=t=>[80+lean*t+sin(t*6+seed)*9*t,224-hgt*t];
+          for(let k=1;k<=36;k++){
+            const t=k/36,[x,y]=at(t),[a,b]=at(t-1/36);
+            line(a,b,x,y,2.4-t,ink(foliage,2.3+t*1.3));
+            if(k<8||k%3)continue;
+            const s=k%2?1:-1;
+            if(k<19){
+              leaf(x,y,s*(21+rand()*22),-10-rand()*22,8,2.5);
               continue;
             }
-            // Foxglove corolla: a hood, folded lower lip and speckled throat.
-            const size=scale*31,shade=.76*rand();
-            for(let k=0;k<size;k++){
-              const f=k/size,r=scale*(3+7*sqrt(f)+1.2*cos(f*6)),u=X+s*scale*8*sin(f*1.64);
-              for(let q=-r;q<=r;q++)
-                dab(u+q,Y+k,.85,ink(dusk,2.72+shade+1.51*f+.74*cos(q/r*2.6)+.35*sin(q*1.45)));
+            const f=1.83-t*1.24,X=x+s*(9+14*f),Y=y-5;
+            line(x,y,X,Y,1.51,0x31442e);
+            if(kind===2){
+              leaf(x,y,s*29,-20,7.3,2.9);
+              for(let q=0;q<5;q++){
+                const u=X+rand()*13-7,v=Y+rand()*14;
+                dab(u,v,4.7,0x260e19);dab(u-1,v-1,3.8,0x78211d);dab(u-2,v-2,1.71,0xb85d32);
+              }
+            }else if(kind===3){
+              for(let q=0;q<5;q++){
+                const p=q*1.257+seed;
+                line(X,Y,X+cos(p)*15*f,Y+sin(p)*13*f,6*f,ink(hue,4.25+.84*sin(p)),1.44);
+              }
+              dab(X,Y,4.6*f,0x652a25);dab(X-1,Y+1,2.84*f,0xc38946);
+            }else{
+              const u=X+s*5*f,v=Y+15*f;
+              line(X,Y,u,v,3.2*f,ink(hue,3.26+j*.53),8.2*f);
+              line(X-s*2*f,Y+2,u-s*3*f,v,1.7*f,ink(hue,4.18),3.7*f);
+              line(u-4*f,v,u+4*f,v+1,5.6*f,ink(hue,5.31));
+              line(u-4*f,v+1,u+4*f,v+2,3.7*f,ink(hue,2.04));
             }
-            const m=X+s*8*scale;
-            line(m-4*scale,Y+size,m+4*scale,Y+size+2,scale*6,ink(dusk,5.31));line(m-4*scale,Y+size-1,m+4*scale,Y+size,scale*4,ink(dusk,2.66));
-            for(let j=0;j<7;j++)dab(m+(rand()-.5)*10*scale,Y+size+4*scale*rand(),.88,ink(dusk,4.7));
           }
         }
         return get;
       }
-
-      // End specimens
       let serial=0;
       const stock=[];
-      for(let kind=0;kind<4;kind++)for(let k=0;k<3;k++){
-        const art=specimen(kind,kind+5+k*17);
-        stock.push(atlas.reserve(224,288,(u,v)=>{
-          const c=art(u,v);
-          if(!c)return null;
-          const dew=v<201&&!art(u,v-1)&&hs(u,v,k)>.956;
-          const backlight=.12+.48*v/288+.12*k+.12*sin(v*.067+u*.026);
-          const dark=blend(c,0x020709,backlight);
-          if(dew)return 0x85bb89;
-          if(!art(u-1,v)&&!art(u,v-1))return blend(dark,0x5ca78b,.32);
-          return dark;
+      for(let kind=1;kind<=3;kind++)for(let k=0;k<3;k++){
+        const art=specimen(kind,k*17+kind);
+        stock.push(atlas.reserve(80,112,(i,j)=>{
+          let a=0,b=0,c=0,n=0;
+          for(let y=0;y<2;y++)for(let x=0;x<2;x++){
+            const col=art(i*2+x,j*2+y);
+            if(col){a+=col>>16;b+=(col>>8)&255;c+=col&255;n++}
+          }
+          if(n<2)return null;
+          const shade=(.74+.26*(1-j/112))*(.36+.16*n);
+          return round(a*shade/n)<<16|round(b*shade/n)<<8|round(c*shade/n);
         }));
       }
       function plant(x,y,z,height,kind,k,hang=false){
-        const w=height*(.63+hs(k,kind)*.28),tilt=height*(hs(k,3)-.5)*.51;
-        const dz=w*(hs(k,4)-.5)*.87;
-        atlas.faceRegion([x-w/2-tilt,y,z-dz/2],[w,0,dz],[tilt,hang?-height:height,0],
-          stock[kind*3+k%3],{id:'herb-'+serial++});
+        if(!kind)return rosette(x,y,z,height,k,hang);
+        const w=height*.64,tilt=height*(hs(k,3)-.5)*.24;
+        atlas.faceRegion([x-w/2-tilt,y,z-.063],[w,0,.126],[tilt,hang?-height:height,0],
+          stock[(kind-1)*3+k%3],{id:'herb-'+serial++});
       }
+
       const grain=(u,v)=>.29*sin(u*1.25+.86*cos(v*.087+u*.16))+.22*cos(u*2.7+.51*sin(v*.3))+.27*hs(floor(u),floor(v/19));
       // Cross-section looking back at the front of the house. The three front bays are
       // turned toward the right. One exterior unit is .54 here, including the dormer.
@@ -278,11 +279,11 @@
           const cross=.34*sin(.19*v+.6*p)+.14*sin(v*.54-p*.46);
           const light=1.13+.83*cos(u*.0524-2.37+k*.54)+.41*sin(p*.82)+grain(p,v)*.66
             +cross+(fissure<.17?-.86:fissure<.32?.34:0);
-          const grit=hs(u,v,k),growth=sin(p*.19+v*.035)+.73*cos(v*.085)+.83*grit;
+          const grit=hs(u,v,k),growth=sin(p*.19+v*.035)+.73*cos(v*.085)+.27*grit;
           const ridge=(p+120)%9<1?.34:0;
           const sheen=fall((u-24-2*cos(v*.06))/6,0)*(.36+.24*cos(v*.083));
           if(k<4&&growth<1.12)return blend(ink(yew,light+ridge),ink(mire,2.44+cross+grit*.72),sheen);
-          return k<4&&growth>1.12?ink(fern,light+.36+grit*.52):
+          return k<4&&growth>1.12?ink(fern,light+.21+grit*.19):
             ink(k===6?pale:yew,light+ridge+.14*grit);
         });
         woods.push(tex);
@@ -625,7 +626,7 @@
           for(const c of sheet.surfaceCharts){
             const fire=c.id.startsWith('coal-flame-');
             const leaf=c.id.startsWith('herb-'),mote=c.id.startsWith('pollen-');
-            if(!fire&&!leaf&&!mote&&!c.id.startsWith('beard-'))continue;
+            if(!fire&&!leaf&&!mote)continue;
             const y=verts[5*(leaf||fire?c.end-1:c.first)+1];
             for(let i=c.first;i<c.end;i++){
               const k=5*i;
@@ -636,7 +637,7 @@
         const verts=sheet.vertices,a=t*PI/6;
         for(const m of moving){
           const q=a+m.phase;
-          const sway=.013*sin(q*2)+.022*sin(q*3+m.x)*(.5-.5*cos(a))**3;
+          const sway= m.fire ? .013*sin(q*2)+.022*sin(q*3+m.x)*(.5-.5*cos(a))**3 : .005*sin(q);
           verts[m.k]=m.x+(m.mote?.24*sin(q)+.051*cos(3*q):m.arm*sway);
           if(m.fire){
             verts[m.k]+=m.arm*.12*cos(13*q);
@@ -670,23 +671,23 @@
       haze([X,1.79,Z],1.16,.071,'#16ae7b');L([X,1.69,Z],3.54,1.08);
       L([X,.44,Z+.62],1.78,1.31);
       // Heights of different tiers deliberately overlap, with air between the silhouettes.
-      for(let j=0;j<24;j++){
+      for(let j=0;j<10;j++){
         const x=-4.89+hs(j,23)*3.94;
-        plant(x,3.78,-2.47+hs(j,7)*.51,.52+1.06*hs(j,11),j%5===0?1:0,j);
+        plant(x,3.78,-2.47+hs(j,7)*.51,.52+1.06*hs(j,11),j===5?1:0,j);
         if(j%3===0&&x<-2.98)plant(x,3.67,-2.14,.66+.81*hs(j,66),0,j,true);
       }
-      for(let j=0;j<28;j++){
+      for(let j=0;j<10;j++){
         const x=-4.91+1.29*hs(j,21),z=.28+hs(j,76)*3.85;
-        plant(max(-4.44,x),.014,min(z,3.44),.51+hs(j,33)*1.51,j%7===1?3:j%11===5?2:0,j);
+        plant(max(-4.44,x),.014,min(z,3.44),.51+hs(j,33)*.87,j===5?2:0,j);
       }
-      for(let j=0;j<14;j++){
-        plant(3.21+hs(j,24)*1.67,.03,.43+hs(j,15)*1.76,.57+hs(j,81)*.96,j%6===0?3:0,j+2);
-        plant(-3.39+.72*hs(j,28),.04,-2.34+.87*hs(j,17),1+hs(j,19),j%5===3?2:0,j);
+      for(let j=0;j<7;j++){
+        plant(3.21+hs(j,24)*1.67,.03,.43+hs(j,15)*1.76,.51+hs(j,81)*.69,0,j+2);
+        plant(-3.39+.72*hs(j,28),.04,-2.34+.87*hs(j,17),.81+hs(j,19)*.55,j===3?2:0,j);
       }
       for(let i=0;i<14;i++){
         const y=5.2+.49*i/14,x=-3.42+i*.31;
         if(i%3===0)limb([[x,y+.42,-2.52],[x,y,-2.38]],.017,.02,oak);
-        if(i%3===0)plant(x,y,-2.38,.74+hs(i,91)*.94,2,i,true);
+        if(i%6===0)plant(x,y,-2.38,.67+hs(i,91)*.52,2,i,true);
       }
       // Soot-stained arch on the inner fireback and a lip of wrought iron.
       pane(3.91,.37,-1.54,1.61,2.73,88,146,(i,j)=>{
@@ -736,28 +737,29 @@
         pane(x,-.155,z,.38,.16,18,8,(u,v)=>ink(yew,.67+grain(u,v)+(v===0?.97:0)));
       }
       bole([[4.54,.02,3.8,.26],[3.77,-.08,4.19,.21],[2.99,-.14,4.71,.16],[2.34,-.24,5.08,.06]],1);
-      // Lichen gathers along the underside of branches, with thinner trailing strands.
+      // Dense moss pads, with a handful of broad trailing tips. Each pad is
+      // attached to the timber and remains fixed as the air moves through it.
       const veils=[];
       for(let k=0;k<4;k++){
-        const art=etching(160,194);
-        for(let i=0;i<310;i++){
-          const x=hs(i,k)*159,l=13+(75+53*sin(x*.083+k))*hs(i,33,k)**3;
-          let A=x,B=0;
-          for(let j=1;j<=l;j+=2){
-            const u=x+2.35*sin(x+j*.076)+j*.06*sin(x*.71),g=hs(i,j,k);
-            const tone=.54+1.69*hs(i,k,3)+.53*g-.003*j;
-            art.line(A,B,u,j,.68,ink(fern,tone));
-            if(g>.47)art.line(u,j,u+g*6-4,j+4,1.2,ink(fern,tone+.87),.46);
-            A=u;B=j;
+        const art=etching(96,112);
+        for(let i=0;i<14;i++){
+          const x=4+i*6.8,len=16+hs(i,k)*31+34*max(0,cos(i*.87+k));
+          const w=4.2+hs(i,31)*3.2;
+          for(let j=0;j<len;j++){
+            const t=j/len,a=x+2.7*sin(t*4+i),r=w*(1-.91*t**1.68);
+            art.dab(a,j,r,ink(foliage,1.05+hs(i,k)*.7-.41*t));
+            art.dab(a-r*.27,j,r*.72,ink(foliage,1.53+.66*hs(i,k)+.38*cos(j*.25+i)-.54*t));
+            if(j%8===1&&t>.29)art.line(a,j,a+(j%16===1?1:-1)*4,j+7,2.51,ink(foliage,2.57-.61*t),.78);
           }
         }
-        veils.push(atlas.reserve(160,194,art.get));
+        veils.push(atlas.reserve(96,112,art.get));
       }
+
       function lichen(x,y,z,w,d,k,dy=0){
         atlas.faceRegion([x,y-d,z],[w,dy,.11],[0,d,0],veils[k%4],{id:'beard-'+serial++});
       }
-      for(let i=0;i<6;i++)lichen(-5+i*.66,3.71,-2.16,.83,.94+hs(i,2),i);
-      for(let i=0;i<4;i++)lichen(-3.02+i*.99,5+i*.27,-2.44-i*.32,1.16,1.3+.83*hs(i,44),i,.32);
+      for(let i=0;i<6;i++)lichen(-5+i*.66,3.71,-2.16,.83,.56+hs(i,2)*.75,i);
+      for(let i=0;i<4;i++)lichen(-3.02+i*.99,5+i*.27,-2.44-i*.32,1.16,.83+.64*hs(i,44),i,.32);
       for(let i=0;i<5;i++){
         const x=-.23+i*.73,y=8.91+.79*sin(i*.81);
         lichen(x,y-.07,-4.19,.88,.71+.54*hs(i,5),i,.46*cos(i*.81));
@@ -765,7 +767,7 @@
       for(const s of sides){
         for(let i=0;i<4;i++){
           const x=s*(4.51-i*.43),y=5.81+i*.97;
-          lichen(x,y,1.41,.84*s,1.97+hs(i,s),i,-1.06);
+          lichen(x,y,1.41,.84*s,1.12+hs(i,s),i,-1.06);
         }
       }
       // Slate cap and a chimney disappearing between the upper boughs.
@@ -781,7 +783,7 @@
       for(let i=0;i<5;i++){
         const x=3.63+i*.38;
         plant(x,4.88,-1.54,.99+hs(i,28)*.78,i===0?2:0,i);
-        lichen(x-.2,4.87,-1.32,.56,1.04+hs(i,6),i);
+        lichen(x-.2,4.87,-1.32,.56,.71+.54*hs(i,6),i);
       }
       // A bent yoke carries a heavy blackened hook, in front of the flue.
       bole([[4.89,3.98,-1.21,.17],[4.36,3.89,-1.08,.14],[3.72,3.75,-.78,.11],[3.19,3.81,-.74,.06]],5);
@@ -817,9 +819,9 @@
         }
         bole(root,s+2);
       }
-      for(let i=0;i<5;i++){
-        const a=i*.68;
-        plant(-3.98+.51*sin(a),.04,1.96+i*.29,1.41+.34*cos(a),i===2?3:1,i);
+      for(let i=0;i<3;i++){
+        const a=i*1.1;
+        plant(-4.18+i*.43,.04,1.83+i*.5,1.42+.32*cos(a),i===1?1:3,i);
       }
       // A low wash of light crosses the path from the open leaf, fading below the plants.
       const breath=h.KIT.atmosphere.sphere({at:[1.28,-1.83,-1.12],radius:2.86,density:.072,color:'#397f69'});
@@ -829,7 +831,7 @@
       haze([-3.61,1.53,-1.06],1.22,.037,'#b85c26');
       for(let k=0;k<9;k++){
         const a=k*.77;
-        plant(3.75+.46*cos(a),.04,1.28+.61*sin(a),.64+.62*hs(k,84),k%3===0?3:0,k);
+        plant(3.75+.46*cos(a),.04,1.28+.61*sin(a),.52+.47*hs(k,84),k===2?3:0,k);
       }
       // Waterlight in the gap between the door and the step.
       const leak=h.KIT.atmosphere.sphere({at:[2.24,1.16,-3.74],radius:1.88,density:.062,color:'#32c28f'});
@@ -850,8 +852,8 @@
       }
 
       // Flecks of foxfire hang low among the fern crowns.
-      for(let j=0;j<35;j++){
-        const s=j%3===0?1:-1,r=.014+.021*hs(j,14);
+      for(let j=0;j<12;j++){
+        const s=j%3===0?1:-1,r=.012+.014*hs(j,14);
         pane(s*(3.28+hs(j,25)*.99),.28+hs(j,51)*1.13,s>0?1.84:3.18,r,r,1,1,
           ()=>ink(mire,3.54+hs(j,72)*1.67),'pollen');
       }
