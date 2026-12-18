@@ -1700,6 +1700,8 @@
       // The mare. Local coordinates are lateral, vertical and along the stall.
       const marePoint=(x,y,z)=>[-3.87+.839*x+.544*z,y,.21+.839*z-.544*x];
       const velvet=[0x03040a,0x0d0e18,0x1c1c2a,0x353544,0x575766,0x848692,0xbec5c8];
+      let blink=0,flare=0;
+      const patches=[];
       function rings(rows,N,W,H,shape,paint,tag='mare'){
         const points=[],uvs=[],triangles=[];
         rows.forEach((row,i)=>{
@@ -1710,7 +1712,27 @@
             if(i&&j)triangles.push(k-N-2,k-N-1,k,k-N-2,k,k-1);
           }
         });
-        atlas.mesh({points,uvs,triangles},W,H,(u,v)=>paint((u/W-.5)*2*PI,v/H,hs(u,v)),{id:tag+'-'+serial++});
+        const color=(u,v)=>paint((u/W-.5)*2*PI,v/H,hs(u,v));
+        const region=atlas.reserve(W,H,color);
+        atlas.meshRegion({points,uvs,triangles},region,{id:tag+'-'+serial++});
+        if(shape===skullPoint){
+          // Prepaint small eyelid and nostril regions, leaving the coat untouched.
+          for(const side of sides)for(const eye of [true,false]){
+            const w=eye?48:80,h=eye?32:60,x=W/2+side*(eye?67:58)-w/2,y=eye?50:157;
+            const rect={x:region.x+x,y:region.y+y,width:w,height:h},frames=[];
+            for(let step=0;step<=12;step++){
+              if(eye)blink=step/12;else flare=step/12;
+              const rgba=new Uint8Array(w*h*4);
+              for(let v=0,k=0;v<h;v++)for(let u=0;u<w;u++){
+                const rgb=color(x+u,y+v);
+                rgba[k++]=rgb>>16;rgba[k++]=rgb>>8;rgba[k++]=rgb;rgba[k++]=255;
+              }
+              frames.push({w,h,rgba});
+            }
+            blink=flare=0;
+            patches.push({eye,frames,rect,last:0});
+          }
+        }
       }
       function silk(a,t,n){
         const f=1.28+.58*cos(3*a-t*5)+.39*cos(a*7+t*3)+.26*n;
@@ -1729,7 +1751,7 @@
         [.53,.28,.333,.397],[.66,.25,.307,.277],[.78,.224,.293,.19],
         [.91,.221,.286,.148],[1.02,.246,.296,.166],[1.12,.261,.306,.186],
         [1.194,.229,.285,.148],[1.246,.173,.249,.073],[1.285,.111,.202,-.025],[1.303,.005,.123,-.119]];
-      const skullPoint=([l,w,top,under],s,c)=> {
+      function skullPoint([l,w,top,under],s,c){
         const d=c*(c>0?top:under);
         return marePoint(w*s,2.973-.819*l+.574*d,.098+.574*l+.819*d);
       };
@@ -1738,12 +1760,18 @@
         const x=(u-1.089)/.224,y=(t-.256+.008*x)/.028;
         const eye=hypot(x,y*(1+.62*abs(x)));
         if(eye<1.38){
+          const seam=.38-.38*x*x;
+          if(blink>0&&y<seam*blink-1.42*(1-blink)){
+            const edge=seam*blink-1.42*(1-blink)-y;
+            return edge<.2?0x07060b:ink(velvet,2.52+.58*cos(x*3)-edge*.53);
+          }
+          if(blink>.93)return y<seam+.19?0x05040a:ink(velvet,1.81);
           if(eye>1)return ink(velvet,y<0?3.76:2.31);
           if(hypot(x+.29,y+.38)<.218)return 0xfff4cd;
           if(abs(y)<.24||eye>.86)return 0x030207;
           return ink(oak,2.95+y);
         }
-        const nostril=hypot((u-.954+(t-.729)*2.1)/.267,(t-.729)/.064);
+        const nostril=hypot((u-.954+(t-.729)*2.1)/(.215+.108*flare),(t-.729)/(.055+.021*flare));
         if(nostril<1.24)return nostril<.92?0x030309:ink(velvet,2.87+sin(a*7)+hair);
         if(abs(t-.817+.041*cos(a))<.013&&u>1.52)return 0x050408;
         const disc=hypot((u-1.723)/.212,(t-.357)/.041);
@@ -1888,6 +1916,15 @@
       let poses;
       h.shimmer=(sheet,ss,t,phase)=>{
         const beat=t%6,ripple=exp(-beat*.98),alarm=fall((beat-1.49)/.51,0);
+        const breath=.5-.5*cos(beat*2*PI/3+.35*sin(beat*PI/3));
+        const pulse=(at,width)=>fall((beat-at)/width,0);
+        const lids=min(1,1.31*pulse(.84,.103)+1.4*pulse(4.23,.131));
+        for(const patch of patches){
+          const step=round(12*(patch.eye?lids:breath));
+          if(step!==patch.last){ss.update(sheet,patch.rect,patch.frames[step]);patch.last=step;}
+        }
+        const left=.67*pulse(.54,.24)+.32*pulse(3.62,.45);
+        const right=.51*pulse(1.13,.32)+.79*pulse(4.86,.24);
         const ca=cos(beat*11)*ripple,sa=sin(beat*11)*ripple,cl=cos(t*PI/3),sl=sin(t*PI/3);
         for(let j=0;j<d;j++)for(let i=0;i<w;i++){
           const k=(j*w+i)*6,wave=fields[k]*ca-fields[k+1]*sa;
@@ -1905,19 +1942,25 @@
             if(!['mare','ear','eye','mane','chaff'].includes(tag))continue;
             for(let i=c.first;i<c.end;i++){
               const k=i*5,[x,y,z]=sheet.vertices.subarray(k,k+3);
-              poses.push({k,x,y,z,tag,q:c.first*.36});
+              const lateral=.839*(x+3.87)-.544*(z-.21);
+              const muzzle=fall((y-2.17)/.228,(z-.89)/.32);
+              const chest=fall((y-1.83)/.52,(z+.74)/.78);
+              poses.push({k,x,y,z,tag,q:c.first*.36,side:lateral<0?-1:1,
+                rise:max(0,y-3.18),expand:.14*lateral*muzzle+.047*(x+4.14)*chest});
             }
           }
         }
-        const v=sheet.vertices,angle=.093*alarm+.023*sl,sn=sin(angle),cs=cos(angle)-1;
+        const v=sheet.vertices,angle=.065*alarm+.014*sl+.011*breath,sn=sin(angle),cs=cos(angle)-1;
         for(const p of poses){
           const {k,x,y,z,tag,q}=p;
           if(tag==='chaff'){v[k]=x+.22*sin(q+t*PI/3);v[k+1]=y+.15*cos(q+t*PI/3);continue;}
           const f=min(1,max(0,(z+.51)*1.4)),turn=phase===1?.154:0;
           const a=z-.17,b=y-3.04;
-          v[k]=x+f*(.038*sl+turn*a)+(tag==='ear'?max(0,y-3.23)*alarm*.27:0);
-          v[k+1]=y+f*(a*sn+b*cs)+(tag==='mane'?.023*sin(t*PI/3+q):0);
-          v[k+2]=z+f*(a*cs-b*sn);
+          const twitch=tag==='ear'?(p.side<0?left:right):0;
+          const lean=p.rise*sin(twitch),lateral=p.side*lean+breath*p.expand;
+          v[k]=x+f*(.038*sl+turn*a)+.839*lateral-.26*lean;
+          v[k+1]=y+f*(a*sn+b*cs)-p.rise*(1-cos(twitch))+(tag==='mane'?.023*sin(t*PI/3+q):0);
+          v[k+2]=z+f*(a*cs-b*sn)-.544*lateral-.41*lean;
         }
         if(poses.length)ss.markGeometryDirty(sheet,{first:poses[0].k/5,count:(poses.at(-1).k-poses[0].k)/5+1});
       };
