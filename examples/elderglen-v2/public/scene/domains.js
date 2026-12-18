@@ -559,15 +559,18 @@
           return shade([0x260610,0x630b19,0x9e1520,0xe64325,0xff9750],3.7-u*.07-.008*abs(j-193)+.38*sin(j*.093+bay)-(lead?1.6:0));
         }
         if(variant===3){
-          const vein=sin(j*.037)*7+cos(j*.104)*3;
-          const span=15+j*.24+7*sin(j*.055)+3*sin(j*.12);
-          const edge=abs(x-vein)-span+3*sin(j*.24+x*.08)+2*sin(j*.49);
-          if(edge>0)return marble(x*.6,j*.6,.42+.45*cos(x*.17+j*.023)+Math.max(0,2-edge*.19));
-          const shaft=.6*cos(x*.16+j*.009)+.22*cos(x*.35+j*.024);
-          const spire=floor((x+180)/16);
-          const skyline=161+hs(spire,7)*74+abs((x+180)%16-8)*4;
-          if(j>skyline&&a>14)return shade(jade,1.08+hs(spire,3)*.65+(j-skyline)*.008);
-          return shade([0x061516,0x0a3b30,0x218660,0x6cd69b,0xd7ffb9],1.7-edge*.039+shaft-abs(j-160)*.005);
+          // Cut the backlight into nested lancets. Lead and stone stay sharp at grazing angles.
+          const bay=Math.round(x/24),rank=abs(bay),d=abs(x-24*bay);
+          const h=j-88-22*rank-7*rank*rank,arch=h-2*d-.12*d*d;
+          if(rank>3||arch<0||d>10){
+            const rim=rank<=3&&arch>-4&&d<=11;
+            return marble(x*.6,j*.6,rim?1.86:.48+.28*cos(x*.17+j*.023));
+          }
+          if(arch<4||d>=9)return shade(jade,arch<1||d===10?2.83:.54);
+          const lead=abs((j+2*d)%36-18)<1||abs((j-2*d)%36-18)<1;
+          const ray=1.28*Math.exp(-d*d/18)+.24*cos(x*1.6);
+          const light=3.92+ray-.37*rank-.012*abs(j-158);
+          return shade(jade,light-(lead?1.74:0)-(j%68<3?2.65:0));
         }
         const sky=3.6-r*.018+.25*sin(j*.09+.49*sin(x*.05));
         if((a+26)%53<3||abs(j-28-a*.93)<3)return 0x080c12;
@@ -618,7 +621,7 @@
             tendril(tip,[tip[0]-.26*s,tip[1]-hs(k,s)*1.62,tip[2]],.045,k+7);
           }
         }
-        haze([0,9,-18],6.3,.057,'#198764');
+
       }
       // Recesses of black iron, gold leaf worn away along the ribs.
       for(let i=-6;i<=6;i++){
@@ -745,7 +748,7 @@
       L([0,5,-14],5,1.29);L([0,11,-11],16,.94);L([0,3,1],10,1.34);
       for(const s of sides)L([s*4.8,5,-2],8,.86);
       // Cold light through the ironwork.
-      haze([0,5.3,-17.9],3.15,.117,variant===2?'#8f1722':variant===1?'#383948':'#12674f');
+      if(!dynasty)haze([0,5.3,-17.9],3.15,.117,variant===2?'#8f1722':variant===1?'#383948':'#12674f');
       for(const sign of sides){
         pane(sign*2.83,2.9,-18.48,1.9,6.8,43,156,(i,j)=>{
           const u=abs(i-21);
@@ -773,7 +776,7 @@
           ss.update(sheet,rect,{w,h:height,rgba});
         };
       }
-      haze([0,10,-19.7],5.9,.018,'#af8355');
+      if(!dynasty)haze([0,10,-19.7],5.9,.018,'#af8355');
       // Mist centres live under the paving. Only their feathered tops spill into the nave.
       const banks=[];
       for(let i=0;i<6;i++){
@@ -1063,7 +1066,7 @@
     const hs = (i, j, k) => { const v = Math.sin(i * 127.1 + j * 311.7 + (k || 0) * 74.7) * 43758.5453; return v - Math.floor(v); };
     // RS = authored splat density factor; opts.spacing coarsens everything for phone / low detail (1.55 → ~2.4x fewer splats).
     // RF is mutable: cast sculpting temporarily restores the authored density (DS) so people stay crisp.
-    const RS = def.id === 'castle_in' ? .78 : .64, SP = opts.spacing != null ? +opts.spacing : 1; let RF = RS * SP;
+    const RS = def.id === 'castle_in' ? (variant===3 ? .575 : .78) : .64, SP = opts.spacing != null ? +opts.spacing : 1; let RF = RS * SP;
     const box = (x, yBase, z, w, hgt, d, mat, res, tag) => S.box([x, yBase + hgt / 2, z], [w / 2, hgt / 2, d / 2], mat, { res: (res || 0.14) * RF, ...(tag ? { tag } : {}) });
     const ball = (x, y, z, rx, ry, rz, mat, res, tag) => S.ball([x, y, z], [rx, ry, rz], mat, { res: (res || 0.12) * RF, ...(tag ? { tag } : {}) });
     const tube = (a, b, r1, r2, mat, res, tag) => S.tube([a, b], r1, r2, mat, { res: (res || 0.12) * RF, ...(tag ? { tag } : {}) });
