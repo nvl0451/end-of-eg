@@ -349,6 +349,12 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
       const target = targetId ? getActor(state, targetId) : null;
       if (!target || !visibleToActor(state, actorId, target)) return rejectResult(actorId, name, 'target not present');
       if (targetId === actorId) return rejectResult(actorId, name, 'cannot detain yourself');
+      if (targetId === 'player' && actorId !== 'player') {
+        // an NPC may seize the player only with an open warrant or a witnessed crime from this turn
+        const openWarrant = ((state.legal && state.legal.warrants) || []).some(w => w.status === 'open');
+        const freshCrime = ((state.legal && state.legal.crimes) || []).some(cr => cr.actor === 'player' && cr.turn === turn && (cr.witnesses || []).includes(actorId));
+        if (!openWarrant && !freshCrime) return rejectResult(actorId, name, 'no warrant or witnessed crime — cannot detain the stranger');
+      }
       const check = resolveCheck(state, rollPacket, actorId, 'combat', 'standard');
       const reason = str(args.reason || 'detained', 100);
       if (check.success) {

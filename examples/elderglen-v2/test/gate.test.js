@@ -13,6 +13,7 @@ const { buildRollPacket } = require('../engine/rng.js');
 const { buildObservation } = require('../agents/character.js');
 const { buildDirectorContext } = require('../agents/director.js');
 const { fallbackEnding, defaultVerdict } = require('../agents/ending.js');
+const { presentTurn } = require('../engine/turn.js');
 
 const CFG = { maxChars: 8, castMode: 'full', difficulty: 'standard', budgetUSD: 1, godEntity: 'Hermes', persona: 'a stranger', language: 'English', bloodsport: false, seed: 41001 };
 function mk(seed = 41001, turn = 3) {
@@ -74,6 +75,12 @@ test('shut keep gate: the guard holds the step, Lord/Lady are inside and unreach
   assert.ok(guardObs.scene.presentVisible.some(p => p.id === 'player'));
   assert.deepEqual(guardObs.scene.gate, { space: 'castle_in', open: false, youAreInside: false });
   assert.ok(!guardObs.scene.presentVisible.some(p => p.id === 'lord_harmon'), 'the guard on the step does not see the Lord inside');
+
+  // the player's turn payload must not show dialogue spoken inside the hall (lord/lady talking to each other)
+  s.eventLog.push({ id: 'gate_t_say_inside', turn: 3, seq: 9001, type: 'SAY', actor: 'lord_harmon', targets: ['lady_harmon'], location: 'lord_castle', payload: { text: 'Who whispered to you before Pike died?', name: 'Lord Harmon', target: 'lady_harmon' } });
+  const pres = presentTurn(s, 3);
+  assert.ok(!pres.dialogue.some(d => d.id === 'lord_harmon'), 'speech inside the hall is not shown to the player on the step: ' + JSON.stringify(pres.dialogue.map(d => d.id)));
+  assert.ok(!pres.events.some(e => e.actor === 'lord_harmon'), 'events inside the hall are hidden from the player on the step');
 
   // Director context knows the player is outside the shut gate, not in the hall
   const dctx = buildDirectorContext(s, { turn: 3, action: 'I go to the castle.', intents: [], playerResults: [], characterResults: [], events: [], dialogue: [] });

@@ -123,6 +123,11 @@ test('punching the guard records a crime and an open warrant; next turn the watc
 test('NPC DETAIN(player) / THREATEN(player) work directly; a failed detention raises heat and keeps the warrant open', () => {
   const s = mk(41001, 9);
   const gid = guardOf(s); const guard = s.characters[gid]; guard.location = 'tavern';
+  // without a warrant or a witnessed crime from this turn an NPC cannot seize the player
+  const noCause = executeTool(s, gid, 'DETAIN', { target: 'player', reason: 'being rude' }, ctx(s, 9, { [gid]: 1 }));
+  assert.equal(noCause.ok, false); assert.match(noCause.rejected, /no warrant|witnessed crime/i);
+  // the watch has an open warrant for an earlier assault
+  s.legal.warrants.push({ id: 'warrant_1', crimeId: null, type: 'assault', turn: 8, status: 'open', reason: 'assault at tavern' });
   // failed attempt: roll 100 never succeeds; the player has no affect object, so the failure path must not crash
   const fail = executeTool(s, gid, 'DETAIN', { target: 'player', reason: 'assault' }, ctx(s, 9, { [gid]: 100 }));
   assert.equal(fail.ok, true); assert.equal(fail.result.arrested, false);

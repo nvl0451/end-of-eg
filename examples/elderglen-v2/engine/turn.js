@@ -20,6 +20,7 @@ const ST = require('./story.js');
 const CP = require('./counterplay.js');
 const LW = require('./lifeworld.js');
 const CON = require('./consequences.js');
+const Gates = require('./gates.js');
 
 function eventText(e) {
   const p = e.payload || {};
@@ -98,6 +99,8 @@ function playerVisibleEvent(state, e) {
   // Rumours are the village's backstage undercurrent: the player should feel the tension, not read the rumour machinery.
   if (e.type === 'RUMOR' || e.type === 'RUMOR_RIPPLE') return false;
   if (e.type === 'LOOK' && e.actor !== 'player') return false;
+  // words and deeds of characters inside the keep behind a shut gate do not reach the player on the step
+  if (e.actor !== 'player' && e.actor !== 'director' && e.actor !== 'system' && state.characters && state.characters[e.actor] && Gates.insideKeep(state, state.characters[e.actor])) return false;
   if (e.actor === 'player' || e.actor === 'director' || e.actor === 'system') return true;
   if (e.visibility && e.visibility.startsWith('private:') && !e.visibility.includes('player')) return false;
   return e.location === state.player.location;
@@ -107,7 +110,7 @@ function presentTurn(state, turn) {
   const allEvents = state.eventLog.filter(e => e.turn === turn);
   const playerLoc = state.player.location;
   return {
-    dialogue: allEvents.filter(e => e.type === 'SAY' && e.location === playerLoc).map(e => ({
+    dialogue: allEvents.filter(e => e.type === 'SAY' && e.location === playerLoc && !(state.characters && state.characters[e.actor] && Gates.insideKeep(state, state.characters[e.actor]))).map(e => ({
       id: e.actor, name: e.actor === 'player' ? 'You' : (e.payload.name || (state.characters[e.actor] && state.characters[e.actor].name) || e.actor),
       text: e.payload.text, target: e.payload.target, volume: e.payload.volume
     })),
@@ -504,11 +507,12 @@ function buildHistory(state, { limit = 200 } = {}) {
     const evs = byTurn[t] || [];
     const loc = rl.loc || rec.loc || null;
     const narration = rl.narration || rec.narration || '';
-    const dialogue = evs.filter(e => e.type === 'SAY' && (!loc || e.location === loc)).map(e => ({
+    const dialogue = evs.filter(e => e.type === 'SAY' && (!loc || e.location === loc) && !(state.characters && state.characters[e.actor] && Gates.insideKeep(state, state.characters[e.actor]))).map(e => ({
       id: e.actor, name: e.actor === 'player' ? 'You' : ((state.characters && state.characters[e.actor] && state.characters[e.actor].name) || (e.payload && e.payload.name) || e.actor),
       text: (e.payload && e.payload.text) || '', target: (e.payload && e.payload.target) || null
     })).filter(d => d.text);
     const events = evs.filter(e => e.type !== 'SAY' && !noise.has(e.type)).filter(e => {
+      if (e.actor !== 'player' && e.actor !== 'director' && e.actor !== 'system' && state.characters && state.characters[e.actor] && Gates.insideKeep(state, state.characters[e.actor])) return false;
       if (e.actor === 'player' || e.actor === 'director' || e.actor === 'system') return true;
       if (!loc) return true;
       return e.location === loc;
@@ -521,4 +525,4 @@ function buildHistory(state, { limit = 200 } = {}) {
   return turns.slice(-Math.max(1, limit));
 }
 
-module.exports = { startSession, playTurn, retryTurn, eventText, processTurnStart, applyQueuedBeats, pendingEndingCheck, addUsage, buildHistory };
+module.exports = { startSession, playTurn, retryTurn, eventText, processTurnStart, applyQueuedBeats, pendingEndingCheck, addUsage, buildHistory, presentTurn };
