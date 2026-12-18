@@ -48,7 +48,8 @@ node --test test/*.test.js       # 46 tests: engine, contracts, flow, parser, pl
 | VisualState | `engine/visual.js` | Weather, fog/smoke/dust, lighting, props, camera, color grade; logical modifiers for stealth/observation |
 | Tool executor | `engine/commit.js` | Character & Director tools with deterministic conflict priority; duels; weather/atmosphere tools; `WORK` applies routine activity and profile-weighted goal progress |
 | Turn loop | `engine/turn.js` | Pre-roll → intent → player tools → beliefs/pursuit → day clock & routines → parallel character agents → commit successful → TurnReport → Director → chapter/ending; partial failures become `pendingTurn`; `retryTurn` finishes only missing agents/Director |
-| Intent parser | `agents/intent.js` | Rule-based freeform parser (+ optional tiny LLM fallback), destination-aware movement |
+| Intent parser | `agents/intent.js` | **LLM-only** freeform intent hints (no keyword/regex action parser): one quick classifier call returns <=4 typed tool hints; the raw player action is passed verbatim to Character and Director agents (`scene.playerAction` / `context.playerAction`); `SAY.text` must come from the player's own words; if the classifier fails the raw words become a public `SAY` fallback |
+| Act I consequences | `engine/consequences.js` | Deterministic consequences after commits: unaddressed hostile speech -> `ROOM_REACTS` + heat; Bram warning -> ejection to the square + tavern bar ban (`MOVE` to tavern rejected while banned); witnessed player crimes open a `WARRANT`; Lord patience >= 6 + defiance -> arrest order; the watch enforces open warrants with `DETAIN{target:'player'}` -> arrest ending; plain `SAY`/`THREATEN`/`ATTACK`/`DETAIN` targeting of `player` works for NPCs |
 | Character agents | `agents/character.js` | Persistent full personal history (no `memory_write`), observation packet with beliefs/search state/goal/routine/time, typed commands + affect deltas, parallel calls; no template fallback |
 | Start agent | `agents/start.js` | Creation tools only: skills (sum 5), mystery flavour, clue text, cast masks (incl. personal goal), extras, simple relation modifiers, optional LLM-authored routines (`SET_ROUTINE`, max 2 NPCs) and storylines (`SET_NPC_PLAN`, max 3 overrides), opening, atmosphere; ≤10 s hard budget, deterministic skeleton defaults still apply on timeout |
 | Director | `agents/director.js` | Global context, short `narration` + 0–2 typed Director tool calls; never writes NPC dialogue; no template narration — failure leaves the turn pending for a Director-only retry |
@@ -145,8 +146,9 @@ moveActor, flags, journal, `hintClue`, tavern/village step, goal progress).
 - **Tools:** `USE_ITEM {itemId, use?: 'u1'..'u10', target?}` (unknown use/item rejected cleanly),
   `TAKE_ITEM {itemId}` only for ground items in the actor's location (other locations and other
   people's items are rejected; stealing from inventories goes through `STEAL`). The free-form
-  intent parser recognizes carried-item uses (`I drink the healing potion`, `I offer the potion to
-  Mira`) and ground pickups (`I take the loaf of bread`).
+  LLM intent hints map carried-item uses (`I drink the healing potion`, `I offer the potion to
+  Mira`) to `USE_ITEM` and ground pickups (`I take the loaf of bread`) to `TAKE_ITEM`; without a
+  working classifier the raw words still remain the action.
 - **World placement:** deterministic `seedItems` gives the player `it_weathered_notebook`, thematic
   inventories to core characters and on-screen extras (Bram: tankard/iron key/debt contract; Lord:
   signet ring/deed/sealed letter/chalice; Lady: pearls/sleeping draught/silver ring; Elyra:
@@ -200,9 +202,11 @@ Config: `{ godEntity, persona, difficulty, maxChars (6..8), seed, language, bloo
 ## Bounded latency
 
 - Pre-rolls <1 ms.
-- Intent parser: deterministic rules first; ambiguous free-form goes to a dedicated fast model
-  (`EG_INTENT_MODEL`, default `qwen3.8-flash`, budget 5 s; set `off`/`rules` to disable) and falls
-  back to rules if that call fails. Thinking/wondering never creates a rumour.
+- Intent parser: **LLM only** — one quick classification call (same working model as the rest of
+  the game by default; `EG_INTENT_MODEL` overrides it, `off` skips the call; budget 6 s, <=4 hints).
+  The hints are advisory: the player's raw action is passed verbatim to the Character and Director
+  agents and is always the action that happens. If the call fails, the raw words become a public
+  `SAY` fallback. There is no keyword parser to get out of sync with what the player wrote.
 - Characters run fully in parallel; per-call total budget 7 s by default. Failure leaves only that
   agent pending for retry. Optional env `EG_CHAR_TIMEOUT_MS` for slow provider routes.
 - Director total budget 4.5 s by default; optional env `EG_DIRECTOR_TIMEOUT_MS`.
@@ -238,3 +242,8 @@ Config: `{ godEntity, persona, difficulty, maxChars (6..8), seed, language, bloo
 - `agents/dialogue.js`: последовательная речь в сцене; главы планируют (`SET_CHAPTER_PLAN`, 15с×2, явный fallback), финал 30с×2 с фактами предыстории/Взрыва/хроники и канон-вердиктом.
 - `engine/blast.js`: Акт II — Взрыв после вердикта (3 шага, босс, `BLAST_ACT` fight/rally/bargain/ride/hide/help, исходы died/exiled/rode_out/ruled/pact/survived).
 - Реальный CLI-плейтест seed 21 (21 ход): Лорд-убийца и политказнь → три инсайта → `ACCUSE Lord Harmon` → `LORD_FALLS` → Взрыв → `blast_ruled` → LLM-эпилог; баги починены. 117/117 тестов, headless ok.
+
+## Full transcript on resume
+- `POST /api/turn` responses include the raw player `action` and the log shows it verbatim as "You: ...".
+- `POST /api/resume` returns `history` (built by `buildHistory` in `engine/turn.js`): every saved turn with raw action/intents, narration, dialogue and key events, reconstructed from `runLog`, `recent` and `eventLog`.
+- `public/app.js` rebuilds the whole log feed from `history` on continue/reload instead of replaying only the last response.

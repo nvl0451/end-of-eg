@@ -8,7 +8,6 @@ const CP = require('../engine/counterplay.js');
 const { executeTool } = require('../engine/commit.js');
 const { buildRollPacket } = require('../engine/rng.js');
 const { observationForNpc } = require('../engine/story.js');
-const { parseRules } = require('../agents/intent.js');
 const D = require('../engine/deduction.js');
 
 function mk(seed = 20078, cfg = {}) {
@@ -277,22 +276,3 @@ test('10 trial clash: a verified theory (presence/method/motive) + witness convi
   assert.equal(s.story.verdict, 'solved');
 });
 
-test('parser maps natural language to VERIFY_CLUE, SECURE_WITNESS and WATCH_SCENE', () => {
-  const s = mk(20078); s.player.location = 'tavern';
-  let p = parseRules('I verify the evidence c1 with Igan to confirm it is genuine', s);
-  assert.equal(p[0].tool, 'VERIFY_CLUE'); assert.equal(p[0].args.clueId, 'c1'); assert.equal(p[0].args.with, 'igan');
-  p = parseRules('I protect Mira\'s testimony and take her sworn statement', s);
-  assert.equal(p[0].tool, 'SECURE_WITNESS'); assert.equal(p[0].args.target, 'mira');
-  p = parseRules('I stake out the Gilded Ram tonight', s);
-  assert.equal(p[0].tool, 'WATCH_SCENE'); assert.equal(p[0].args.location, 'tavern');
-  p = parseRules('I keep watch here in case someone comes for the evidence', s);
-  assert.equal(p[0].tool, 'WATCH_SCENE'); assert.equal(p[0].args.location, undefined);
-  // a purpose clause ("to enter the hut") is not a destination; gate intent survives next to MOVE
-  const g = parseRules("I walk to the herbalist's shack and try to enter the hut past the ward now that night has thinned the wards", s);
-  assert.equal(g[0].tool, 'MOVE'); assert.equal(g[0].args.to, 'herbalist_shack');
-  assert.ok(g.some(i => i.tool === 'GATE' && i.args.space === 'hut_in'));
-  // accusation wording with "Mira's sworn statement" is not hijacked by the secure-witness rule
-  const a = parseRules("I walk back to the Gilded Ram and accuse Bram of killing Tobias Vane with the verified evidence and Mira's sworn statement", s);
-  assert.ok(a.some(i => i.tool === 'ACCUSE' && i.args.target === 'bram'));
-  assert.ok(!a.some(i => i.tool === 'SECURE_WITNESS'));
-});

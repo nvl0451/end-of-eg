@@ -2,35 +2,105 @@
   "note": "Recorded-style turn 2 bundle (seed 55123): the player walks to the herbalist's shack and Elyra answers.",
   "characters": {
     "bram": {
-      "commands": [{ "tool": "WORK", "args": { "activity": "counting cups and debts" } }],
+      "commands": [
+        {
+          "tool": "WORK",
+          "args": {
+            "activity": "counting cups and debts"
+          }
+        }
+      ],
       "affect_deltas": {}
     },
     "mira": {
-      "commands": [{ "tool": "WORK", "args": { "activity": "cleaning up and counting secrets" } }],
+      "commands": [
+        {
+          "tool": "WORK",
+          "args": {
+            "activity": "cleaning up and counting secrets"
+          }
+        }
+      ],
       "affect_deltas": {}
     },
     "igan": {
-      "commands": [{ "tool": "WORK", "args": { "activity": "inspecting horses and their hooves" } }],
+      "commands": [
+        {
+          "tool": "WORK",
+          "args": {
+            "activity": "inspecting horses and their hooves"
+          }
+        }
+      ],
       "affect_deltas": {}
     },
     "elyra": {
       "commands": [
-        { "tool": "SAY", "args": { "text": "Maude? She came for a tincture, as half the village does. Why do you ask - has she taken ill?", "volume": "public" } },
-        { "tool": "WORK", "args": { "activity": "grinding herbs and watching the lane" } }
+        {
+          "tool": "SAY",
+          "args": {
+            "text": "Maude? She came for a tincture, as half the village does. Why do you ask - has she taken ill?",
+            "volume": "public"
+          }
+        },
+        {
+          "tool": "WORK",
+          "args": {
+            "activity": "grinding herbs and watching the lane"
+          }
+        }
       ],
       "affect_deltas": {}
     },
     "lord_harmon": {
-      "commands": [{ "tool": "WORK", "args": { "activity": "reviewing taxes and writs" } }],
+      "commands": [
+        {
+          "tool": "WORK",
+          "args": {
+            "activity": "reviewing taxes and writs"
+          }
+        }
+      ],
       "affect_deltas": {}
     },
     "lady_harmon": {
-      "commands": [{ "tool": "WORK", "args": { "activity": "receiving quiet visitors in the solar" } }],
+      "commands": [
+        {
+          "tool": "WORK",
+          "args": {
+            "activity": "receiving quiet visitors in the solar"
+          }
+        }
+      ],
       "affect_deltas": {}
     }
   },
   "director": {
     "narration": "The crooked door of the herbalist's shack stands half-open, and beyond it the garden is all neat rows and foxglove bells, the noon fog curling low around the fence posts. Elyra's hands stay busy among the leaves while her answer comes smooth and easy - perhaps too easy, the way a well-worn path is easy.",
-    "commands": [{ "tool": "SET_ATMOSPHERE", "args": { "fog": 0.5 } }]
+    "commands": [
+      {
+        "tool": "SET_ATMOSPHERE",
+        "args": {
+          "fog": 0.5
+        }
+      }
+    ]
+  },
+  "intent": {
+    "intents": [
+      {
+        "tool": "MOVE",
+        "args": {
+          "to": "herbalist_shack"
+        }
+      },
+      {
+        "tool": "SAY",
+        "args": {
+          "text": "What did Maude come to buy?",
+          "target": "elyra"
+        }
+      }
+    ]
   }
 }

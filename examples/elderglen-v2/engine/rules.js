@@ -58,7 +58,14 @@ function addCrime(state, actorId, type, location, witnesses = []) {
   if (actorId === 'player') {
     state.player.suspicion = round2(clamp(state.player.suspicion + 0.1, 0, 1));
     state.player.heat = clamp(state.player.heat + 1, 0, 5);
-    if (crime.witnesses.length) state.player.wantedLevel = clamp(state.player.wantedLevel + 1, 0, 5);
+    if (crime.witnesses.length) {
+      state.player.wantedLevel = clamp(state.player.wantedLevel + 1, 0, 5);
+      // a witnessed crime by the player opens a warrant the watch will enforce
+      if (!Array.isArray(state.legal.warrants)) state.legal.warrants = [];
+      const warrant = { id: 'warrant_' + (state.legal.warrants.length + 1), crimeId: crime.id, type, turn: state.meta.turn, status: 'open', reason: type + ' at ' + location, witnesses: crime.witnesses.slice(0, 6) };
+      state.legal.warrants.push(warrant);
+      appendEvent(state, { type: 'WARRANT', actor: 'system', location: state.player.location, payload: { text: 'A warrant is sworn against you for ' + warrant.reason + '. The watch will arrest you on sight.', warrantId: warrant.id, reason: warrant.reason } });
+    }
     // guards who witness a crime get a search order with the player's current last-known location
     for (const w of crime.witnesses) {
       const g = state.characters[w];

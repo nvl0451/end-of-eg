@@ -9,7 +9,6 @@ const ITEMS = require('../engine/items.js');
 const W = require('../engine/world.js');
 const { buildRollPacket } = require('../engine/rng.js');
 const { executeTool } = require('../engine/commit.js');
-const { parseRules } = require('../agents/intent.js');
 
 function mk(seed = 1001) {
   return W.createSkeleton({ maxChars: 8, seed, persona: 'a detective', godEntity: 'Athena', difficulty: 'forgiving', language: 'English', castMode: 'full' });
@@ -228,31 +227,3 @@ test('every single use in the catalogue executes successfully through the kernel
   assert.equal(count, 1010);
 });
 
-test('intent parser recognises carried-item uses and taking items from the ground', () => {
-  const s = mk(1004);
-  s.characters.mira.location = 'tavern';
-  give(s, 'player', 'it_healing_potion');
-  let intents = parseRules('I drink the healing potion.', s);
-  assert.equal(intents[0].tool, 'USE_ITEM');
-  assert.equal(intents[0].args.itemId, 'it_healing_potion');
-  assert.equal(intents[0].args.use, 'u1');
-  intents = parseRules('I offer the healing potion to Mira.', s);
-  assert.equal(intents[0].tool, 'USE_ITEM');
-  assert.equal(intents[0].args.itemId, 'it_healing_potion');
-  assert.equal(intents[0].args.target, 'mira');
-  assert.equal(C.getItemDef('it_healing_potion').uses.find(u => u.id === intents[0].args.use).target, 'other');
-  // take a ground item that is actually in the tavern
-  const here = Object.values(s.items).find(it => it.location === 'tavern' && !it.holder && !it.consumed && /loaf|bread|apple|torch|rope|key|dagger/i.test(it.name));
-  assert.ok(here, 'a recognisable ground item in the tavern');
-  // make sure it is unambiguous (avoid e.g. two items with the same word)
-  s.items = Object.fromEntries(Object.entries(s.items).filter(([id]) => id === here.id || id === 'it_weathered_notebook' || id === 'it_healing_potion'));
-  s.player.inventory = ['it_weathered_notebook', 'it_healing_potion'];
-  intents = parseRules('I pick up the ' + here.name + '.', s);
-  assert.equal(intents[0].tool, 'TAKE_ITEM');
-  assert.equal(intents[0].args.itemId, here.id);
-  // a carried tool still parses as a use, not a search/look
-  give(s, 'player', 'it_torch');
-  intents = parseRules('I light the torch.', s);
-  assert.equal(intents[0].tool, 'USE_ITEM');
-  assert.equal(intents[0].args.itemId, 'it_torch');
-});

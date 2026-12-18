@@ -8,7 +8,6 @@ const E = require('../engine/epics.js');
 const { executeTool } = require('../engine/commit.js');
 const { buildRollPacket } = require('../engine/rng.js');
 const { publicView } = W;
-const { parseRules } = require('../agents/intent.js');
 const { buildDirectorContext } = require('../agents/director.js');
 const { endingFacts, fallbackEnding } = require('../agents/ending.js');
 const { playTurn } = require('../engine/turn.js');
@@ -152,13 +151,6 @@ test('mere_spirit and drowned_church: full stage walk to bosses, approaches pars
     E.evaluateEpics(m, { turn: 6 });
     assert.equal(m.epics.active[0].stageId, 'rises');
     assert.ok(m.epics.active[0].boss && m.clues.some(c => c.id === 'm2' && c.found));
-    // parser: "I offer the spirit a name" -> parley; "I lay the spirit to rest" -> bind; "I fight the spirit" -> fight/flee
-    let p = parseRules('I offer the spirit a name and ask what it wants', m);
-    assert.equal(p[0].tool, 'EPIC_ACT'); assert.equal(p[0].args.approach, 'parley');
-    p = parseRules('I bind the spirit to the mere with the old rite', m);
-    assert.equal(p[0].args.approach, 'bind');
-    p = parseRules('I flee from the spirit into the fog', m);
-    assert.equal(p[0].args.approach, 'flee');
     // flee returns no progress and costs a little hp
     const hp0 = m.player.hp; m.meta.turn = 7;
     const fl = executeTool(m, 'player', 'EPIC_ACT', { approach: 'flee' }, { rollPacket: roll(m, 'observation', 1, 7), used: {} });
@@ -181,12 +173,6 @@ test('mere_spirit and drowned_church: full stage walk to bosses, approaches pars
     assert.equal(d.epics.active[0].stageId, 'church');
     assert.ok(d.epics.active[0].boss && d.epics.active[0].boss.resolve === 3);
     assert.ok(d.clues.some(c => c.id === 'f2' && c.found) && d.clues.some(c => c.id === 'f3' && c.found));
-    p = parseRules('I ring the bell for the dead and the drowned priest', d);
-    assert.equal(p[0].tool, 'EPIC_ACT'); assert.equal(p[0].args.approach, 'ring');
-    p = parseRules('I am ringing the bell for the dead while binding the priest to the lake', d);
-    assert.equal(p[0].tool, 'EPIC_ACT'); assert.equal(p[0].args.approach, 'ring', 'gerunds parse too');
-    p = parseRules('I steal the ledger from the drowned church', d);
-    assert.equal(p[0].args.approach, 'plunder');
     // ring to completion (observation)
     d.meta.turn = 8;
     r = act(d, 'ring', roll(d, 'observation', 1, 8)); assert.equal(r.result.resolve, 2);
@@ -219,7 +205,7 @@ test('turn loop: epic triggers in a real playTurn response, advances next turn, 
     res = await playTurn(s, { action: 'I wait and listen again.', client });
     assert.equal(res.view.epics.active[0].stageId, 'one_eye');
     assert.ok(res.view.epics.active[0].boss && res.view.epics.active[0].boss.resolve === 3);
-    res = await playTurn(s, { action: 'I bind the wyrm with the old pact and prayer-chain.', client });
+    res = await playTurn(s, { action: 'I bind the wyrm with the old pact and prayer-chain.', intents: [{ tool: 'EPIC_ACT', args: { approach: 'bind' } }], client });
     assert.equal(res.intent.intents[0].tool, 'EPIC_ACT');
     assert.equal(res.intent.intents[0].args.approach, 'bind');
     const pr = res.playerResults.find(r => r.tool === 'EPIC_ACT');

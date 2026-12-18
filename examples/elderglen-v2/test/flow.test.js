@@ -126,9 +126,10 @@ test('guard belief: searched tavern, meets player unexpectedly in the square, sa
     },
     director: { narration: 'A guard freezes at the edge of the square, then turns toward you.', commands: [] }
   });
-  const res = await playTurn(s, { action: 'I go to the village square.', client: turnClient });
+  const res = await playTurn(s, { action: 'I go to the village square.', intents: [{ tool: 'MOVE', args: { to: 'village_square' } }], client: turnClient });
   assert.equal(s.player.location, 'village_square');
   assert.ok(guardPrompt, 'guard agent was called');
+  assert.match(guardPrompt, /"playerAction":"I go to the village square\."/, 'the raw player action reaches character agents');
   assert.match(guardPrompt, /"previousBelief":\{"location":"tavern"/);
   assert.match(guardPrompt, /"searched":\["tavern"\]/);
   assert.match(guardPrompt, /"presentVisible":\[\{"id":"player"/);

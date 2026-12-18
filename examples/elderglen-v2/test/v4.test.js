@@ -13,7 +13,6 @@ const Blast = require('../engine/blast.js');
 const { executeTool, executeDirectorTool } = require('../engine/commit.js');
 const { buildRollPacket } = require('../engine/rng.js');
 const ST = require('../engine/story.js');
-const { parseRules } = require('../agents/intent.js');
 const { runChapterAgent, SYSTEM_CHAPTER } = require('../agents/chapter.js');
 const { runEndingAgent, defaultVerdict, fallbackEnding, endingFacts, SYSTEM_ENDING } = require('../agents/ending.js');
 const { runStartAgent, SYSTEM_START } = require('../agents/start.js');
@@ -133,10 +132,6 @@ test('Act II — The Blast: stages fire, BLAST_ACT steering decides the outcome,
   assert.equal(s.blast.active, true); assert.equal(s.blast.cause, 'solved'); assert.ok(s.blast.boss && s.blast.boss.name);
   // ignition turn itself: no tick event
   const t0 = Blast.tick(s, 10); assert.equal(t0.events.length, 0);
-  // ride out via natural language -> maps to BLAST_ACT
-  s.meta.turn = 11;
-  const parsed = parseRules('I ride out of Elderglen before the blast takes the rest', s);
-  assert.ok(parsed.some(i => i.tool === 'BLAST_ACT' && i.args.action === 'ride'), JSON.stringify(parsed));
   const r = act(s, 'BLAST_ACT', { action: 'ride' }); assert.equal(r.ok, true); assert.equal(s.blast.request, 'rode_out');
   s.meta.turn = 12; const t1 = Blast.tick(s, 12); assert.ok(t1.events.some(e => e.type === 'BLAST_STAGE' && e.payload.step === 1));
   s.meta.turn = 13; const t2 = Blast.tick(s, 13); assert.ok(t2.events.some(e => e.type === 'BLAST_BOSS'), 'the waking power appears at step 2');

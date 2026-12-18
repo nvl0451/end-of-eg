@@ -38,7 +38,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const zlib = require('node:zlib');
-const { startSession, playTurn, retryTurn, eventText } = require('./engine/turn.js');
+const { startSession, playTurn, retryTurn, eventText, buildHistory } = require('./engine/turn.js');
 const { publicView, migrateState } = require('./engine/world.js');
 const { executeTool } = require('./engine/commit.js');
 const { buildRollPacket } = require('./engine/rng.js');
@@ -392,7 +392,7 @@ function createApp({ client = undefined } = {}) {
       if (req.method === 'POST' && p === '/api/resume') {
         const body = await readBody(req); const state = load(String(body.sessionId || ''));
         if (!state) return sendJson(res, 404, { error: 'session not found' });
-        return sendJson(res, 200, { ok: true, view: publicView(state), lastResponse: state.lastTurnResponse ? state.lastTurnResponse.response : null, sceneCheckpoint: state.scene && state.scene.checkpoint || null, sceneDigest: state.sceneDigest || null, mind: state.mindState || null });
+        return sendJson(res, 200, { ok: true, view: publicView(state), lastResponse: state.lastTurnResponse ? state.lastTurnResponse.response : null, history: buildHistory(state), sceneCheckpoint: state.scene && state.scene.checkpoint || null, sceneDigest: state.sceneDigest || null, mind: state.mindState || null });
       }
       if (req.method === 'GET' && p === '/api/sessions') {
         const rows = fs.existsSync(SESSIONS) ? fs.readdirSync(SESSIONS).filter(f => /^eg2-[a-z0-9]+\.json$/.test(f)).map(f => {

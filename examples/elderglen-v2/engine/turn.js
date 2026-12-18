@@ -19,6 +19,7 @@ const E = require('./epics.js');
 const ST = require('./story.js');
 const CP = require('./counterplay.js');
 const LW = require('./lifeworld.js');
+const CON = require('./consequences.js');
 
 function eventText(e) {
   const p = e.payload || {};
@@ -37,8 +38,16 @@ function eventText(e) {
     case 'EPIC_STAGE': return `${p.title} — stage ${p.stage + 1}: ${p.stageTitle || p.stageId || ''}`;
     case 'EPIC_COMPLETE': return `Epic event concludes: ${p.title}`;
     case 'CLUE_FOUND': return `Clue found: ${p.fragment || p.clueId}`;
-    case 'ATTACK': return `${e.actor} attacks ${p.target || (e.targets || [])[0]}: ${p.hit ? 'hit for ' + p.damage : 'miss'}${p.dead ? ' — killed' : ''}.`;
-    case 'ARREST': return `${p.target || (e.targets || [])[0]} is arrested (${p.reason || 'by the law'}).`;
+    case 'ATTACK': return `${e.actor === 'player' ? 'You attack' : e.actor + ' attacks'} ${p.target || (e.targets || [])[0]}: ${p.hit ? 'hit for ' + p.damage : 'miss'}${p.dead ? ' — killed' : ''}.`;
+    case 'ARREST': {
+      const who = p.target || (e.targets || [])[0];
+      return who === 'player' ? `You are arrested (${p.reason || 'by the law'}).` : `${who} is arrested (${p.reason || 'by the law'}).`;
+    }
+    case 'DETAIN_FAILED': return p.text || `${e.actor} fails to detain ${(e.targets || [])[0]}.`;
+    case 'ROOM_REACTS': return p.text || 'The room reacts to your words.';
+    case 'WARNING': return p.text || `${e.actor} warns you.`;
+    case 'EJECTED': return p.text || 'You are thrown out.';
+    case 'WARRANT': return p.text || 'A warrant is sworn against you.';
     case 'MURDER_SOLVED': return `The case is solved — ${p.killer} has paid for the murder.`;
     case 'RUMOR': return `Whispers move through the village: "${p.text || ''}"`;
     case 'REPORT': return `${e.actor} sends word to ${p.to}${p.subject ? ': ' + p.subject : ''}.`;
@@ -211,7 +220,7 @@ function pendingEndingCheck(state, turn) {
 function buildReportFromPending(state, pending) {
   const all = state.eventLog.filter(e => e.turn === pending.turn);
   return {
-    turn: pending.turn, action: str(pending.action, 300), intentParser: pending.intentParser, intents: pending.intents,
+    turn: pending.turn, action: str(pending.action, 600), intentParser: pending.intentParser, intents: pending.intents,
     playerResults: pending.playerResults, characterResults: pending.characterResults,
     events: all.map(e => ({ id: e.id, type: e.type, actor: e.actor, targets: e.targets, location: e.location, text: eventText(e), payload: e.payload })),
     dialogue: all.filter(e => e.type === 'SAY' && e.location === state.player.location).map(e => ({ id: e.actor, text: e.payload.text, name: e.payload.name, target: e.payload.target, volume: e.payload.volume })),
@@ -257,7 +266,7 @@ function partialResponse(state, pending, stage, failedIds, error) {
   const pres = presentTurn(state, pending.turn);
   return {
     ok: true, partial: true, pending: true, retryable: true, stage, failedCharacters: failedIds || [],
-    error: pending.error, turn: pending.turn, durationMs: Date.now() - pending.startedAt,
+    error: pending.error, turn: pending.turn, durationMs: Date.now() - pending.startedAt, action: str(pending.action, 600),
     intent: { parser: pending.intentParser, intents: pending.intents },
     narration: null, dialogue: pres.dialogue, events: pres.events, visualCues: [...pending.cues],
     director: null, playerResults: pending.playerResults, characterResults: pending.characterResults,
@@ -293,6 +302,12 @@ async function finalizeTurnWithDirector(state, pending, client) {
   // Epic events are evaluated by the kernel after this turn's consequences are committed (before the report/Director/ending see them).
   const epicFx = E.evaluateEpics(state, { turn: pending.turn });
   for (const evt of (epicFx.events || [])) {
+    const ev = appendEvent(state, evt);
+    if (ev.visualCue) pending.cues.push(ev.visualCue);
+  }
+  // Act I consequences: room reactions, tavern ejection, warrants and the watch's arrest attempt
+  const consFx = CON.tick(state, pending.turn);
+  for (const evt of (consFx.events || [])) {
     const ev = appendEvent(state, evt);
     if (ev.visualCue) pending.cues.push(ev.visualCue);
   }
@@ -349,7 +364,7 @@ async function finalizeTurnWithDirector(state, pending, client) {
   state.meta.lastTiming = timing;
   state.meta.pendingTurn = null;                 // clear BEFORE publicView so a completed turn never advertises pending
   const response = {
-    ok: true, partial: false, pending: false, retryable: false, turn: pending.turn, durationMs: timing.totalMs, timing,
+    ok: true, partial: false, pending: false, retryable: false, turn: pending.turn, durationMs: timing.totalMs, timing, action: str(pending.action, 600),
     intent: { parser: pending.intentParser, intents: pending.intents },
     narration: dir.narration, dialogue: pres.dialogue, events: pres.events, visualCues: [...pending.cues],
     director: pending.directorResult, playerResults: pending.playerResults, characterResults: pending.characterResults,
@@ -411,7 +426,7 @@ async function playTurn(state, { action = '', intents = null, client = null, tur
   state.live.turn = turn; state.live.commitsThisTurn = 0;
   const liveBetween = (state.live.liveLog || []).filter(e => !e.consumedByTurn).slice(-10);
   const pending = {
-    turn, action: str(action, 300), intentParser: parsed.parser, intents: parsed.intents, bodyDigest: digest && typeof digest === 'object' ? digest : null, liveEvents: liveBetween,
+    turn, action: str(action, 600), intentParser: parsed.parser, intents: parsed.intents, bodyDigest: digest && typeof digest === 'object' ? digest : null, liveEvents: liveBetween,
     usage: { calls: 0, promptTokens: 0, completionTokens: 0, totalTokens: 0, cachedTokens: 0, estimateUSD: 0, latencyMs: 0, byKind: {} },
     playerResults: playerResults.map(r => ({ tool: r.tool, ok: r.ok, result: r.result, rejected: r.rejected || null })),
     rollPacket, cues: [...preCues, ...playerResults.flatMap(r => r.visualCues || []), ...(beliefCues || [])],
@@ -419,10 +434,11 @@ async function playTurn(state, { action = '', intents = null, client = null, tur
     willEnd: false, endingReason: null, phase: 'characters',
     timing: { rollsMs: timing.rollsMs, intentMs: timing.intentMs, playerMs: timing.playerMs }
   };
+  if (parsed.entry) addUsage(state, 'intent', parsed.entry, pending.usage);
 
   // 5) parallel character agents (successful outputs are preserved immediately; failures are retryable)
   const tChars = Date.now();
-  const contexts = actorsAlive(state).map(ch => buildCharacterContext(state, ch, rollPacket, turn, playerOutcomes));
+  const contexts = actorsAlive(state).map(ch => buildCharacterContext(state, ch, rollPacket, turn, playerOutcomes, action));
   const batch = await runCharacterBatch({ state, client, contexts, turn });
   pending.failedCharacters = Object.fromEntries(batch.failures.map(f => [f.id, { observation: f.observation, error: f.error }]));
   // active-scene dialogue is sequential: each speaker hears the player and the speakers before them
@@ -472,4 +488,35 @@ async function retryTurn(state, { client = null } = {}) {
   return finalizeTurnWithDirector(state, pending, client);
 }
 
-module.exports = { startSession, playTurn, retryTurn, eventText, processTurnStart, applyQueuedBeats, pendingEndingCheck, addUsage };
+// Full saved transcript (turn 1..now) for UI resume and inspection: raw action, narration, dialogue, key events.
+function buildHistory(state, { limit = 200 } = {}) {
+  const maxTurn = Number(state && state.meta && state.meta.turn) || 0;
+  const byTurn = {};
+  for (const e of (state.eventLog || [])) (byTurn[e.turn] = byTurn[e.turn] || []).push(e);
+  const runByTurn = {}; for (const r of (state.runLog || [])) runByTurn[r.turn] = r;
+  const recByTurn = {}; for (const r of (state.recent || [])) recByTurn[r.turn] = r;
+  const noise = new Set(['WORK', 'ROUTINE', 'LOOK', 'WAIT', 'PLAN_BEAT', 'PLAN_COMPLETE', 'STORY_OVER_MECHANICS', 'MECHANICS_OVER_STORY', 'BOOT', 'START']);
+  const turns = [];
+  for (let t = 1; t <= maxTurn; t++) {
+    const rl = runByTurn[t] || {}; const rec = recByTurn[t] || {};
+    const evs = byTurn[t] || [];
+    const loc = rl.loc || rec.loc || null;
+    const narration = rl.narration || rec.narration || '';
+    const dialogue = evs.filter(e => e.type === 'SAY' && (!loc || e.location === loc)).map(e => ({
+      id: e.actor, name: e.actor === 'player' ? 'You' : ((state.characters && state.characters[e.actor] && state.characters[e.actor].name) || (e.payload && e.payload.name) || e.actor),
+      text: (e.payload && e.payload.text) || '', target: (e.payload && e.payload.target) || null
+    })).filter(d => d.text);
+    const events = evs.filter(e => e.type !== 'SAY' && !noise.has(e.type)).filter(e => {
+      if (e.actor === 'player' || e.actor === 'director' || e.actor === 'system') return true;
+      if (!loc) return true;
+      return e.location === loc;
+    }).map(e => ({ type: e.type, actor: e.actor, text: eventText(e) })).slice(-8);
+    const action = rl.action || null;
+    const intents = rl.intents || null;
+    if (!narration && !dialogue.length && !events.length && !action) continue;
+    turns.push({ turn: t, location: loc, action, intents, narration, dialogue, events, chapter: rl.chapter || null });
+  }
+  return turns.slice(-Math.max(1, limit));
+}
+
+module.exports = { startSession, playTurn, retryTurn, eventText, processTurnStart, applyQueuedBeats, pendingEndingCheck, addUsage, buildHistory };

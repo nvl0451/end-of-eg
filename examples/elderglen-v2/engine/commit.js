@@ -126,6 +126,9 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
     case 'MOVE': {
       const to = normalizeLocation(args.to);
       if (!to) return rejectResult(actorId, name, 'unknown location ' + args.to);
+      if (actorId === 'player' && to === 'tavern') {
+        try { const CON = require('./consequences.js'); if (CON.isBarredFromTavern(state, turn)) return rejectResult(actorId, name, 'you are barred from the Gilded Ram until turn ' + CON.tavernBanUntil(state)); } catch { /* ignore */ }
+      }
       if (state.duel && state.duel.active && (actorId === 'player' || state.duel.opponent === actorId)) return rejectResult(actorId, name, 'you cannot walk away from a deathmatch');
       const from = actor.location;
       if (to !== from) {
@@ -183,16 +186,29 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
     case 'SAY': {
       const text = str(args.text, 420); if (!text) return rejectResult(actorId, name, 'empty speech');
       const volume = ['whisper', 'public', 'shout'].includes(args.volume) ? args.volume : 'public';
-      const targetId = args.target && (args.target === 'player' || state.characters[args.target]) ? args.target : null;
-      if (actorId === 'player' && targetId && targetId !== 'player') { const tc = state.characters[targetId]; if (!tc || tc.location !== loc) return rejectResult(actorId, name, titleNameSafe(state, targetId) + ' is not here'); }
+      let targetId = args.target && (args.target === 'player' || state.characters[args.target]) ? args.target : null;
+      if (actorId === 'player' && targetId && targetId !== 'player') {
+        const tc = state.characters[targetId];
+        // addressing someone who is not in the room is speech to the room, not a failed action
+        if (!tc || tc.status !== 'alive' || tc.location !== loc || tc.hidden) targetId = null;
+      }
+      if (actorId !== 'player' && targetId && targetId !== 'player') { const tc = state.characters[targetId]; if (!tc || tc.location !== loc) return rejectResult(actorId, name, titleNameSafe(state, targetId) + ' is not here'); }
       const speakerName = actorId === 'player' ? 'You' : (actor.name || 'Someone');
       const e = pushEvent(state, res, { type: 'SAY', actor: actorId, targets: targetId ? [targetId] : [], location: loc, payload: { text, target: targetId, volume, name: speakerName }, visualCue: { type: 'SPEECH', actor: actorId, name: speakerName, text, target: targetId, volume } });
       res.result = { text, eventId: e.id, target: targetId, volume };
-      if (actorId === 'player' && targetId && targetId !== 'player') {
-        CP.onPlayerSpeech(state, targetId, text);
-        const soc = Social.resolve(state, { targetId, tool: 'SAY', text, turn });
-        for (const evt of (soc.events || [])) pushEvent(state, res, evt);
-        res.result.social = soc.result || { outcome: soc.outcome };
+      if (actorId === 'player') {
+        if (targetId && targetId !== 'player') {
+          CP.onPlayerSpeech(state, targetId, text);
+          const soc = Social.resolve(state, { targetId, tool: 'SAY', text, turn });
+          for (const evt of (soc.events || [])) pushEvent(state, res, evt);
+          res.result.social = soc.result || { outcome: soc.outcome };
+        } else if (!targetId) {
+          // speaking to the room (no target): everyone present hears it and reacts
+          CP.onPlayerSpeech(state, null, text);
+          const soc = Social.resolveRoom(state, { text, volume, turn });
+          for (const evt of (soc.events || [])) pushEvent(state, res, evt);
+          res.result.social = soc.result || { outcome: soc.outcome };
+        }
       }
       break;
     }
@@ -319,19 +335,34 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
       break;
     }
     case 'DETAIN': {
-      const targetId = args.target && state.characters[args.target] ? args.target : null;
-      const target = targetId ? state.characters[targetId] : null;
+      const targetId = args.target === 'player' ? 'player' : (args.target && state.characters[args.target] ? args.target : null);
+      const target = targetId ? getActor(state, targetId) : null;
       if (!target || !visibleToActor(state, actorId, target)) return rejectResult(actorId, name, 'target not present');
+      if (targetId === actorId) return rejectResult(actorId, name, 'cannot detain yourself');
       const check = resolveCheck(state, rollPacket, actorId, 'combat', 'standard');
+      const reason = str(args.reason || 'detained', 100);
       if (check.success) {
-        target.status = 'arrested'; target.mode = 'calm'; target.hidden = false; target.strikes = 0;
-        if (actorId !== 'player') R.rewardGoal(state, actorId, 'arrest', { reason: 'made an arrest' });
-        pushEvent(state, res, { type: 'ARREST', actor: actorId, targets: [targetId], location: loc, payload: { target: targetId, reason: str(args.reason || 'detained', 100) }, visualCue: { type: 'ARREST', target: targetId } });
-        res.result = { target: targetId, arrested: true };
-        R.updateProgress(state);
+        if (targetId === 'player') {
+          state.player.arrested = true;
+          state.flags.playerArrested = true;
+          const byName = actorId !== 'player' ? titleNameSafe(state, actorId) : 'the watch';
+          const text = 'You are taken by ' + byName + ' for ' + reason + '. The cells under the keep close on you until the Lord rules on what you did.';
+          state.pendingEnding = { reason: 'arrested', text, npc: actorId !== 'player' ? actorId : undefined };
+          state.endingReason = state.pendingEnding;
+          pushEvent(state, res, { type: 'ARREST', actor: actorId, targets: ['player'], location: loc, payload: { target: 'player', reason }, visualCue: { type: 'ARREST', target: 'player' } });
+          res.result = { target: 'player', arrested: true, reason };
+        } else {
+          target.status = 'arrested'; target.mode = 'calm'; target.hidden = false; target.strikes = 0;
+          if (actorId !== 'player') R.rewardGoal(state, actorId, 'arrest', { reason: 'made an arrest' });
+          pushEvent(state, res, { type: 'ARREST', actor: actorId, targets: [targetId], location: loc, payload: { target: targetId, reason }, visualCue: { type: 'ARREST', target: targetId } });
+          res.result = { target: targetId, arrested: true };
+          R.updateProgress(state);
+        }
       } else {
-        target.affect.anger = round2(clamp(target.affect.anger + 0.2, 0, 1));
-        pushEvent(state, res, { type: 'DETAIN_FAILED', actor: actorId, targets: [targetId], location: loc, payload: { target: targetId }, visualCue: { type: 'THREAT', actor: targetId } });
+        if (targetId === 'player') state.player.heat = clamp((state.player.heat || 0) + 1, 0, 5);
+        else if (target.affect) target.affect.anger = round2(clamp(target.affect.anger + 0.2, 0, 1));
+        const failText = targetId === 'player' ? titleNameSafe(state, actorId) + ' reaches for you and you twist free. The warrant still stands.' : titleNameSafe(state, actorId) + ' fails to take ' + (target.name || targetId) + ' into custody.';
+        pushEvent(state, res, { type: 'DETAIN_FAILED', actor: actorId, targets: [targetId], location: loc, payload: { target: targetId, text: failText }, visualCue: { type: 'THREAT', actor: targetId } });
         res.result = { target: targetId, arrested: false };
       }
       break;
@@ -547,9 +578,18 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
       const targetId = args.target === 'player' ? 'player' : (state.characters[args.target] ? args.target : null);
       const target = targetId ? getActor(state, targetId) : null;
       if (!target || targetId === actorId || target.location !== loc) return rejectResult(actorId, name, 'target not present');
-      if (targetId === 'player') return rejectResult(actorId, name, 'invalid target');
       const check = resolveCheck(state, rollPacket, actorId, 'charm', args.difficulty || 'standard');
       let strike = null;
+      if (targetId === 'player') {
+        // a character threatening the player pushes heat/publicity instead of a strike counter
+        if (check.success) {
+          state.player.heat = clamp((state.player.heat || 0) + 1, 0, 5);
+          state.player.publicity = clamp((state.player.publicity || 0) + 0.05, 0, 1);
+        }
+        pushEvent(state, res, { type: 'THREATEN', actor: actorId, targets: ['player'], location: loc, payload: { demand: str(args.demand || '', 120), success: check.success, text: check.success ? titleNameSafe(state, actorId) + ' makes the threat plain: "' + str(args.demand || 'Stay out of this.', 120) + '"' : titleNameSafe(state, actorId) + ' threatens you, but the words carry no weight.' }, roll: check, visualCue: { type: 'THREAT', actor: actorId } });
+        res.result = { target: 'player', success: check.success, strike: null };
+        break;
+      }
       if (check.success) { R.addAffect(state, targetId, { fear: 0.2, anger: 0.1 }); if (actorId === 'player') { strike = R.addStrike(state, targetId, args.severity || 1, 'threat'); ST.storySocial(state, targetId, 'threaten'); } if (actorId !== 'player') R.rewardGoal(state, actorId, 'threat', { target: targetId, reason: 'made a threat stick' }); }
       else R.addAffect(state, targetId, { anger: 0.1 });
       pushEvent(state, res, { type: 'THREATEN', actor: actorId, targets: [targetId], location: loc, payload: { demand: str(args.demand || '', 120), success: check.success }, roll: check, visualCue: { type: 'THREAT', actor: targetId } });

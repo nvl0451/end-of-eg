@@ -113,19 +113,6 @@ test('Director hints: guardsAlive/validOrders in context and constraints in the 
   assert.match(sys, /SET_VENUE fight_club only when canSetFightClub is true/);
 });
 
-test('intent rules: a later destination clause wins over an earlier one ("walk out into the square and make my way to the herbalist\'s shack")', () => {
-  const { parseRules } = require('../agents/intent.js');
-  const s = mk(12345);
-  const intents = parseRules("I thank Mira and walk out into the square, then make my way to the herbalist's shack to ask Elyra about Maude", s);
-  const move = intents.find(i => i.tool === 'MOVE');
-  assert.ok(move, 'MOVE intent parsed');
-  assert.equal(move.args.to, 'herbalist_shack');
-  // a named target right after the verb wins over an earlier mentioned bystander
-  let p = parseRules('When Bram turns to the till, I slide two coins across the table to tip Mira and ask her what she saw.', s);
-  assert.equal(p[0].tool, 'STORY_SOCIAL'); assert.equal(p[0].args.target, 'mira'); assert.equal(p[0].args.act, 'pay'); assert.equal(p[0].args.coins, 2);
-  const back = parseRules('go into the tavern and then to the stables to look around', s);
-  assert.equal(back.find(i => i.tool === 'MOVE').args.to, 'stables');
-});
 
 test('day clock wraps at dawn max instead of pinning the world in endless night (real-playtest fix)', () => {
   const { processTurnStart } = require('../engine/turn.js');
@@ -143,7 +130,6 @@ test('systemic playtest fixes: killer goal masked in public view, site matches s
   const { publicView } = require('../engine/world.js');
   const { fallbackChapter } = require('../agents/chapter.js');
   const { executeDirectorTool, executeTool } = require('../engine/commit.js');
-  const { parseRules } = require('../agents/intent.js');
   const s = mk(55123, { maxChars: 6 });
   const killer = s.truth.killer_id;
   s.characters[killer].personalGoal.text = 'Keep the village silent and bury the truth of what I sold her.';
@@ -179,10 +165,6 @@ test('systemic playtest fixes: killer goal masked in public view, site matches s
   assert.equal(w.ok, true); assert.equal(s.story.time, 'day'); assert.equal(s.clocks.dawn.value, 0, 'wait for daylight resets day clock');
   const w2 = executeTool(s, 'player', 'STORY_ERRAND', { kind: 'wait' }, { rollPacket: buildRollPacket(s.meta.seed, 2, ['player', ...s.roster]), used: {} });
   assert.equal(w2.ok, true); assert.equal(s.story.time, 'night'); assert.equal(s.clocks.dawn.value, 8, 'wait flips to night and sets clock');
-  const intents = parseRules('I wait for daylight by the door', s);
-  assert.equal(intents[0].tool, 'STORY_ERRAND'); assert.equal(intents[0].args.until, 'day');
-  const intents2 = parseRules('I wait by the fire until night falls', s);
-  assert.equal(intents2[0].tool, 'STORY_ERRAND'); assert.equal(intents2[0].args.until, 'night');
 });
 
 test('living adapter reacts to kernel turns: dialogue -> body speech percept + gesture, ACCUSE/CONFESSION/OMEN events reach the body once', () => {

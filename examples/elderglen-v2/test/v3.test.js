@@ -10,7 +10,6 @@ const Social = require('../engine/social.js');
 const LW = require('../engine/lifeworld.js');
 const { executeTool } = require('../engine/commit.js');
 const { buildRollPacket } = require('../engine/rng.js');
-const { parseRules } = require('../agents/intent.js');
 
 function mk(seed = 20005, cfg = {}) {
   const s = W.createSkeleton({ maxChars: 6, seed, persona: 'a detective', godEntity: 'Hermes', difficulty: 'standard', ...cfg });
@@ -121,9 +120,6 @@ test('deduction: no theory without verified support; presence/method/motive need
   assert.equal(mot.success, true);
   assert.equal(D.theoryComplete(s, killer), true);
   assert.ok(D.ensure(s).insights.every(i => i.text.length > 60 && /fit it together|how it was done|why|silenced/i.test(i.text)), 'insight texts read like detective realisations');
-  // parser maps natural language to DEDUCE
-  const p = parseRules('I deduce that Bram did it — I can show how the cellar hatch and the threads fit together, evidence c1 and c2', s);
-  assert.ok(p.some(i => i.tool === 'DEDUCE'));
 });
 
 test('living world: the village moves without the player — agendas fire, NPCs move, notes appear, culprit plants a decoy proactively, all deterministic by seed', () => {

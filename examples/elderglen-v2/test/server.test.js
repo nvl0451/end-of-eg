@@ -46,6 +46,11 @@ test('HTTP API: health, static UI, start, turn, idempotency, resume, sessions', 
     assert.equal(client.calls, callsAfter, 'replayed turn does not call the LLM again');
     const resumed = await (await fetch(base + '/api/resume', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sessionId: started.sessionId }) })).json();
     assert.equal(resumed.view.turn, 1);
+    assert.equal(turn1.action, 'I wait and listen.', 'turn response echoes the raw player action');
+    assert.ok(Array.isArray(resumed.history) && resumed.history.length === 1, 'resume returns the saved transcript');
+    assert.equal(resumed.history[0].action, 'I wait and listen.');
+    assert.equal(resumed.history[0].narration, 'The village watches in silence.');
+    assert.ok(resumed.history[0].dialogue.some(d => d.name === 'You' && /wait and listen/.test(d.text)), 'the player line stays in the transcript');
     const list = await (await fetch(base + '/api/sessions')).json();
     assert.ok(list.sessions.some(s => s.sessionId === started.sessionId));
     const notFound = await fetch(base + '/api/turn', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sessionId: 'eg2-nope', action: 'x' }) });

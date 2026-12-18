@@ -43,6 +43,7 @@ HOW YOU WORK
 - You only know what you have seen, heard, been told, or learned as a clue; your belief state and observation packet are below. You do not see hidden global state or other characters' private thoughts.
 - You may express feelings only as DELTAS in affect_deltas: {"trust":-0.1,"suspicion":0.1,"anger":0.1,"fear":0.0,"desire":0.0}. Omit unchanged axes; values are small (-0.3..0.35). Do not restate absolute values.
 - If you are with the player (or the player's action brings them to you / you move to them), you may speak with SAY. Otherwise dialogue can address characters where you are, or remain silent.
+- The player's exact words and action for this turn are in scene.playerAction (verbatim), together with scene.playerPublicOutcomes (how the kernel resolved them). Treat scene.playerAction as what the player really said and did in the scene: answer those actual words and react to that actual act, even if a tool result looks different or rejected. Never tell the player they did not say or do what scene.playerAction says.
 - Stay grounded: never invent characters, places, clues or powers that are not in your observation/history. If you attempt something risky or impossible, the deterministic engine will apply the check/result.
 - Write narration-free JSON only. Speech text must be in ${state.config.language || 'English'}.
 Return ONLY this JSON object:
@@ -104,7 +105,8 @@ function buildObservation(state, ch, rollPacket, turn, ctx = {}) {
       presentVisible: visiblePresent(state, ch), objects: locInfo.objects || [], exits: locInfo.exits || routes[ch.location] || [],
       venue: (state.scene && state.scene.venue) || 'tavern',
       activeScene: state.scene && state.scene.activeScene ? { sceneId: state.scene.activeScene.sceneId, phase: state.scene.activeScene.phase || 'open', role: (state.scene.activeScene.roles && state.scene.activeScene.roles[ch.id]) || (state.scene.activeScene.participants && state.scene.activeScene.participants.includes(ch.id) ? 'participant' : null) } : null,
-      newEvents, playerPublicOutcomes: ch.location === state.player.location ? (ctx.playerOutcomes || []) : []
+      newEvents, playerPublicOutcomes: ch.location === state.player.location ? (ctx.playerOutcomes || []) : [],
+      playerAction: ch.location === state.player.location ? String(ctx.playerAction || '') : null
     },
     story: ST.observationForNpc(state, ch),
     yourPast: SR.preludeFor(state, ch.id).slice(-5),
@@ -161,8 +163,8 @@ function historyTextFor(state, ch) {
     ? `PAST TURN ${h.turn}: ${JSON.stringify({ archived: true, summary: archiveSummary(h) })}`
     : `PAST TURN ${h.turn}: ${JSON.stringify(h)}`).join('\n');
 }
-function buildCharacterContext(state, ch, rollPacket, turn, playerOutcomes = []) {
-  const obs = buildObservation(state, ch, rollPacket, turn, { playerOutcomes });
+function buildCharacterContext(state, ch, rollPacket, turn, playerOutcomes = [], playerAction = '') {
+  const obs = buildObservation(state, ch, rollPacket, turn, { playerOutcomes, playerAction });
   return buildContextFromObservation(state, ch, obs);
 }
 function buildContextFromObservation(state, ch, obs) {
@@ -207,8 +209,8 @@ async function runCharacterBatch({ state, client, contexts, turn }) {
   return { successes, failures };
 }
 // Back-compat helper used by tests: builds contexts for all currently alive characters from current state.
-async function runCharacterAgents({ state, rollPacket, turn, client, playerOutcomes = [] }) {
-  const contexts = actorsAlive(state).map(ch => buildCharacterContext(state, ch, rollPacket, turn, playerOutcomes));
+async function runCharacterAgents({ state, rollPacket, turn, client, playerOutcomes = [], playerAction = '' }) {
+  const contexts = actorsAlive(state).map(ch => buildCharacterContext(state, ch, rollPacket, turn, playerOutcomes, playerAction));
   const batch = await runCharacterBatch({ state, client, contexts, turn });
   if (batch.failures.length) {
     throw new Error('Character agent call failed (no fallback): ' + batch.failures.map(f => `${f.id}: ${f.error}`).join('; '));

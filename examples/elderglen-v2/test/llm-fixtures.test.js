@@ -23,6 +23,7 @@ function makeFixtureClient() {
       calls.push(req.kind);
       if (req.kind === 'start') return { json: start };
       if (req.kind === 'character') return { json: (current && current.characters[req.agent]) || { commands: [{ tool: 'WORK', args: { activity: 'about their business' } }], affect_deltas: {} } };
+      if (req.kind === 'intent') return { json: (current && current.intent) || { intents: [] } };
       if (req.kind === 'director') return { json: current.director };
       if (req.kind === 'chapter') return { json: { commands: [] } };
       if (req.kind === 'ending') return { json: { commands: [] } };

@@ -278,9 +278,11 @@ function logEntryHtml(res, replay) {
   const meta = [`Turn ${turn}`, loc ? locName(v.player && v.player.location) : locName(v.player && v.player.location), res.durationMs ? (Math.round(res.durationMs / 100) / 10) + 's' : ''].filter(Boolean);
   const parts = [`<div class="log-meta">${esc(meta.join('  ·  '))}</div>`];
   const pr = rollChips(res);
-  const intentText = res.intent && Array.isArray(res.intent.intents) && res.intent.intents.length
-    ? res.intent.intents.map(i => `${String(i.tool || '').toLowerCase()}${i.args && Object.keys(i.args).length ? ' ' + JSON.stringify(i.args) : ''}`).join('  ·  ')
-    : (res.action || '');
+  const intentText = (res.action && String(res.action).trim())
+    ? String(res.action).trim()
+    : (res.intent && Array.isArray(res.intent.intents) && res.intent.intents.length
+      ? res.intent.intents.map(i => `${String(i.tool || '').toLowerCase()}${i.args && Object.keys(i.args).length ? ' ' + JSON.stringify(i.args) : ''}`).join('  ·  ')
+      : '');
   if (intentText) parts.push(`<div class="log-player">You: ${esc(intentText)}${pr ? ' ' + pr : ''}</div>`);
   else if (pr) parts.push(`<div class="log-player">${pr}</div>`);
   if (res.narration) parts.push(`<p class="log-prose">${esc(res.narration)}</p>`);
@@ -1149,8 +1151,25 @@ async function continueSession(id) {
     showGameScreen();
     $('feed').innerHTML = ''; closeJournal(); closeBag(); closeModal(); setLogOpen(false); clearNotifications(); speechClear(); hideTip();
     const ending = $('ending-card'); ending.classList.add('hidden'); ending.classList.remove('victory', 'defeat', 'neutral');
-    if (res.lastResponse && res.lastResponse.turn >= 1) { renderTurn(res.lastResponse, { replay: true }); }
-    else { renderOpening(); syncTavernStage(res.view); visualApply(res.view.visual || {}); renderHud(res.view); }
+    // rebuild the whole saved transcript from the session history (turn 1..now), not just the last turn
+    const history = Array.isArray(res.history) ? res.history : [];
+    const lastTurn = res.lastResponse && res.lastResponse.turn != null ? Number(res.lastResponse.turn) : null;
+    let shown = 0, lastNarration = '';
+    for (const h of history) {
+      if (lastTurn !== null && Number(h.turn) === lastTurn) continue;
+      addLog(logEntryHtml({
+        turn: h.turn, action: h.action || '', intent: h.intents && h.intents.length ? { intents: h.intents } : null,
+        narration: h.narration || '', dialogue: h.dialogue || [], events: h.events || [],
+        view: { player: { location: h.location || (res.view && res.view.player && res.view.player.location) } }
+      }, true));
+      shown++; if (h.narration) lastNarration = h.narration;
+    }
+    if (res.lastResponse && res.lastResponse.turn >= 1) { renderTurn(res.lastResponse, { replay: true }); shown++; }
+    else {
+      syncTavernStage(res.view); visualApply(res.view.visual || {}); renderHud(res.view);
+      if (lastNarration) setNarration(lastNarration);
+    }
+    if (!shown) renderOpening();
     if (res.sceneCheckpoint && window.EGLivingAdapter && typeof window.EGLivingAdapter.restoreCheckpoint === 'function') setTimeout(() => { try { window.EGLivingAdapter.restoreCheckpoint(res.sceneCheckpoint); } catch (e) { /* ignore */ } }, 1100);
     setQuickActions();
     loadAchievements(); checkAchievements(res.view);

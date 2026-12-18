@@ -6,7 +6,6 @@ const assert = require('node:assert/strict');
 const W = require('../engine/world.js');
 const { buildRollPacket } = require('../engine/rng.js');
 const { executeTool } = require('../engine/commit.js');
-const { parseRules } = require('../agents/intent.js');
 const { publicView } = require('../engine/world.js');
 const ST = require('../engine/story.js');
 
@@ -228,27 +227,6 @@ test('gates & errands: REPORT needs a lead then opens the keep pass; disguise ne
   assert.equal(dg.result.opened, true, 'disguise opens the keep: ' + JSON.stringify(dg.result));
 });
 
-test('intent parser maps story investigation language to typed story tools', () => {
-  const s = mk(555, { persona: 'a detective' });
-  s.player.location = 'herbalist_shack';
-  const cases = [
-    ['I gather night-blooming herbs at the forest edge', 'STORY_ERRAND', 'forest_herb'],
-    ['I cut a rowan twig for the ward', 'STORY_ERRAND', 'rowan_twig'],
-    ['I try to get into the hut past the ward', 'GATE', 'hut_in'],
-    ['I read the omen at the door', 'READ_OMEN', null],
-    ['I take a shift for coin', 'STORY_ERRAND', 'coin']
-  ];
-  for (const [text, tool, arg] of cases) {
-    const ints = parseRules(text, s);
-    const hit = ints.find(i => i.tool === tool);
-    assert.ok(hit, text + ' -> ' + JSON.stringify(ints));
-    if (tool === 'STORY_ERRAND') assert.equal(hit.args.kind, arg, text);
-    if (tool === 'GATE') assert.equal(hit.args.space, arg, text);
-  }
-  s.player.location = 'lord_castle';
-  const keep = parseRules('I enter the keep hall past the guards', s);
-  assert.ok(keep.some(i => i.tool === 'GATE' && i.args.space === 'castle_in'), 'keep gate intent: ' + JSON.stringify(keep));
-});
 
 test('turn loop: solved accusation triggers ending-ready pendingEnding via afterTurn; story clock follows engine slot', () => {
   const s = mk(777, { maxChars: 6 });

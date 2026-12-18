@@ -178,23 +178,28 @@ test('epic-event procedure: draft epics are inert, enabled epics trigger once by
   } finally { delete E.EPIC_DEFS.test_turn_epic; }
 });
 
-test('intent parser can use a dedicated model via EG_INTENT_MODEL (passed to the LLM client) and keeps rules as fallback', async () => {
+test('intent parser uses the LLM classifier (EG_INTENT_MODEL overrides the model, off skips the call) and falls back to the raw words', async () => {
   const s = W.createSkeleton(mkCfg(905));
   const old = process.env.EG_INTENT_MODEL;
   process.env.EG_INTENT_MODEL = 'glm-5.3-flash';
   try {
     const c = client({ intent: { intents: [{ tool: 'WAIT', args: { reason: 'thinking' } }] } });
     const res = await parseIntent('I think about the old well and its secrets.', s, { client: c });
-    assert.equal(res.parser, 'tiny-llm');
+    assert.equal(res.parser, 'llm');
     assert.equal(res.intents[0].tool, 'WAIT');
     assert.equal(c.calls.length, 1);
     assert.equal(c.calls[0].kind, 'intent');
     assert.equal(c.calls[0].model, 'glm-5.3-flash', 'intent call carries the dedicated model override');
-    // if the dedicated model fails, rules/fallback still answer without throwing
+    // if the model fails, the raw action still becomes a public SAY without throwing
     const bad = { async call() { throw new Error('model unavailable'); } };
     const fb = await parseIntent('I think about the old well and its secrets.', s, { client: bad });
     assert.equal(fb.parser, 'fallback');
-    assert.ok(Array.isArray(fb.intents) && fb.intents.length >= 1);
+    assert.equal(fb.intents[0].tool, 'SAY');
+    assert.match(fb.intents[0].args.text, /old well/);
+    process.env.EG_INTENT_MODEL = 'off';
+    const off = await parseIntent('hello there', s, { client: c });
+    assert.equal(off.parser, 'fallback'); assert.equal(off.intents[0].tool, 'SAY');
+    assert.equal(c.calls.length, 1, 'EG_INTENT_MODEL=off does not call the classifier');
   } finally {
     if (old === undefined) delete process.env.EG_INTENT_MODEL; else process.env.EG_INTENT_MODEL = old;
   }
