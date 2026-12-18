@@ -240,8 +240,16 @@
           const bevel=joint===.5||v%28===.5?.52:joint===55.5||v%28===27.5?-.31:0;
           const glint=pool*(.23*cos(v*.41)+.14*sin(v*1.58+x*.07));
           const contact=Math.max(0,1-abs(x-108)/18)*Math.max(0,1-abs(v-480)/62);
+          // Occlusion beneath the east bench and its four feet, in world units.
+          const dx=abs((u-384)*19/384-5.36), dz=abs((v-480)/20);
+          let shadow=0;
+          if(dx<1.6&&dz<3.1){
+            const r=Math.max(0,1-hypot(Math.max(0,dx-.35),Math.max(0,dz-1.83))/1.08);
+            const foot=hypot(dx-.37,dz-1.86);
+            shadow=1.07*r*r*(3-2*r)+1.55*Math.max(0,1-foot/.32)**2;
+          }
           return marble(u+hs(a,b)*38,v,1.03+hs(a,b)*.62+pool*1.35+ref*2.7
-            +glint+bevel-contact*1.27-(edge?1.25:0));
+            +glint+bevel-shadow-contact*1.27-(edge?1.25:0));
         }
         return shade([0x06090e,0x0e151e,0x192431,0x2d3944,0x495258,0x65584d],
           .58+hs(a,b)*.34+ref*2.7+.23*sin(v*.43+x*.048)+.18*hs(floor(u/9),floor(v/3))+Math.exp(-((axis-106)**2)/440)*.96-(edge?.79:0));
@@ -792,6 +800,12 @@
           mist.at[1]=-2.48+.21*sin(a);
           mist.at[2]=z+.62*sin(a);
           mist.density=.086+.021*sin(a+.7);
+          // Let the eastern mist curl back into the aisle as it reaches the bench.
+          if(dynasty&&side>0&&z>-4){
+            const reach=Math.max(0,(mist.at[0]-2)/2.38);
+            mist.at[0]-=1.33*reach*reach;
+            mist.at[1]-=.52*reach*reach;
+          }
         }
       };
     },
