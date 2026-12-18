@@ -50,6 +50,8 @@ function tick(state, turn) {
   if (Jail.isJailed(state)) {
     const jr = Jail.tickJail(state, t);
     out.events.push(...jr.events);
+    // the village stays on alert (or comes back out when the watch stands down and no warrant is open)
+    try { const sh = Watch.shelter(state, t); for (const evt of (sh.events || [])) out.events.push(evt); } catch { /* ignore */ }
     return out;
   }
 
@@ -198,12 +200,19 @@ function tick(state, turn) {
       return out;
     }
   }
-  // 5) The Lord's watch: moves on the last-known location, challenges a visible culprit, and seizes them next turn if they are still there.
+  // 5) The Lord's watch: moves on the last-known location (or chases a culprit seen bolting), searches, challenges, seizes.
+  let watchJailed = false;
   try {
     const wfx = Watch.tick(state, t);
     for (const evt of (wfx.events || [])) out.events.push(evt);
-    if (wfx.jailed) { out.ending = null; out.jailed = true; return out; }
+    watchJailed = !!wfx.jailed;
   } catch { /* ignore */ }
+  // 6) Village alert: on a capital warrant / manhunt, ordinary villagers and the downed take cover inside the keep.
+  try {
+    const sh = Watch.shelter(state, t);
+    for (const evt of (sh.events || [])) out.events.push(evt);
+  } catch { /* ignore */ }
+  if (watchJailed) { out.ending = null; out.jailed = true; return out; }
   return out;
 }
 

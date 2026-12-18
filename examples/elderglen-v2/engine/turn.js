@@ -44,7 +44,7 @@ function eventText(e) {
     case 'EPIC_STAGE': return `${p.title} — stage ${p.stage + 1}: ${p.stageTitle || p.stageId || ''}`;
     case 'EPIC_COMPLETE': return `Epic event concludes: ${p.title}`;
     case 'CLUE_FOUND': return `Clue found: ${p.fragment || p.clueId}`;
-    case 'ATTACK': return `${e.actor === 'player' ? 'You attack' : e.actor + ' attacks'} ${p.target || (e.targets || [])[0]}: ${p.hit ? 'hit for ' + p.damage : 'miss'}${p.dead ? ' — killed' : ''}.`;
+    case 'ATTACK': return `${e.actor === 'player' ? 'You attack' : e.actor + ' attacks'} ${p.target || (e.targets || [])[0]}: ${p.hit ? 'hit for ' + p.damage : 'miss'}${p.dead ? ' — killed' : p.downed ? ' — down' : ''}.`;
     case 'ARREST': {
       const who = p.target || (e.targets || [])[0];
       if (who === 'player') return p.text || `You are arrested (${p.reason || 'by the law'}).`;
@@ -58,7 +58,10 @@ function eventText(e) {
     case 'LORD_DECREES': return p.text || 'Lord Harmon signs a decree against you and sends the watch.';
     case 'WATCH_MOVES': return p.text || 'A watchman follows the watch report.';
     case 'WATCH_CHALLENGE': return p.text || 'A watchman spots you and orders you to stand still.';
+    case 'WATCH_MUSTER': return p.text || 'The keep calls for more watchmen and two fresh men take the road.';
     case 'WATCH_FINDS_YOU': return p.text || 'A watchman finds your hiding place.';
+    case 'VILLAGERS_TAKE_COVER': return p.text || 'Ordinary villagers hurry into the keep and the gate bars behind them.';
+    case 'VILLAGERS_EMERGE': return p.text || 'With the watch stood down, the villagers come back out.';
     case 'WARD_RAISED': return p.text || 'A ward closes over the room.';
     case 'WARD_BROKEN': return p.text || 'A ward breaks.';
     case 'WARD_REVEALS': return p.text || 'The ward strips your hiding place away.';
@@ -210,8 +213,9 @@ function processTurnStart(state, turn) {
     const entry = ch.routine && ch.routine[slot] ? ch.routine[slot] : null;
     ch.currentActivity = entry ? entry.activity : 'about their business';
     if (ch.hidden) continue;
-    const busyOrder = ch.orders && ['search', 'arrest', 'follow', 'hunt', 'duel'].includes(ch.orders.duty);
-    if (busyOrder || ch.mode === 'fighting' || (state.duel && state.duel.active && state.duel.opponent === ch.id)) continue;
+    const busyOrder = ch.orders && ['search', 'arrest', 'follow', 'hunt', 'duel', 'shelter'].includes(ch.orders.duty);
+    // sheltered villagers (and the downed) stay behind the shut keep gate; routine does not drag them back out
+    if (busyOrder || ch.inKeep || ch.hidden || ch.mode === 'fighting' || (state.duel && state.duel.active && state.duel.opponent === ch.id)) continue;
     if (ch.plan && P.isAtPlanOpportunity(state, ch)) continue; // where their storyline needs them — routine does not drag them away
     if (entry && entry.location && entry.location !== ch.location) {
       const from = ch.location; ch.location = entry.location;
@@ -219,12 +223,12 @@ function processTurnStart(state, turn) {
       events.push(e.id); if (e.visualCue) cues.push(e.visualCue);
     }
   }
-  // scheduled arrivals (override routine)
+  // scheduled arrivals (override routine; never pulls someone out of a shut keep while sheltering)
   const due = (state.scheduled || []).filter(s => s.dueTurn <= turn);
   state.scheduled = (state.scheduled || []).filter(s => s.dueTurn > turn);
   for (const s of due) {
     const ch = state.characters[s.npc];
-    if (ch && ch.status === 'alive') {
+    if (ch && ch.status === 'alive' && !ch.inKeep) {
       const from = ch.location; ch.location = s.location; ch.hidden = false;
       const e = appendEvent(state, { type: 'ARRIVE', actor: ch.id, location: s.location, payload: { from, to: s.location, reason: s.reason || '' }, visualCue: { type: 'NPC_ARRIVE', actor: ch.id, location: s.location } });
       events.push(e.id); cues.push({ type: 'NPC_ARRIVE', actor: ch.id, location: s.location });
@@ -426,6 +430,8 @@ async function playTurn(state, { action = '', intents = null, client = null, tur
   state.meta.turn += 1;
   state.meta.phase = 'playing';
   const turn = state.meta.turn;
+  // what the watch (and the room) could see at the start of the turn: hidden culprits can slip out unseen
+  state.meta.playerStart = { turn, location: state.player.location, hidden: !!state.player.hidden };
   const timing = { turn };
   // persistent per-turn run log (raw action + narration + results) for post-run dissection
   state.runLog = Array.isArray(state.runLog) ? state.runLog : [];
@@ -473,6 +479,8 @@ async function playTurn(state, { action = '', intents = null, client = null, tur
       if (item.tool === 'IMPROVISE') {
         const ir = await IMP.improvise(state, { intent: item.args && item.args.intent, action, target: item.args && item.args.target, location: item.args && item.args.location, client, turn, rollPacket });
         if (ir.entry) impEntries.push(ir.entry);
+        // an immediate violent improvisation (burst, blast, collapse) also commits the player to the spot
+        if (ir && ir.ok && ir.result && ir.result.triggered && Array.isArray(ir.result.effects) && ir.result.effects.some(e => e.type === 'damage' || e.type === 'incapacitate')) ctxPlayer.used.playerStruck = true;
         playerResults.push(ir);
         continue;
       }

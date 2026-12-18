@@ -10,6 +10,8 @@ const IMP = require('../engine/improvised.js');
 const Magic = require('../engine/magic.js');
 const Watch = require('../engine/watch.js');
 const Jail = require('../engine/jail.js');
+const Gates = require('../engine/gates.js');
+const { playTurn } = require('../engine/turn.js');
 const { resolveCheck, buildRollPacket, chanceFor } = require('../engine/rng.js');
 
 const CFG = { maxChars: 8, castMode: 'full', difficulty: 'standard', budgetUSD: 1, godEntity: 'Hermes', persona: 'a grinning gutter rat', language: 'English', bloodsport: false, seed: 41022 };
@@ -52,19 +54,23 @@ test('the Lord stays in the keep and sends the watch: decree + bounty, watch cha
   assert.equal(s.meta.phase, 'playing');
 });
 
-test('smart evasion: moving away or hiding outside the reported scene before the watch arrives avoids seizure; hiding AT the reported scene is found', () => {
-  // A) after the challenge, move to the forest and hide: the watch stays at the old report and does not catch you
+test('the watch chases a culprit it sees bolt; hiding in the forest does not shake them; hiding at the scene is found; walking onto waiting watchmen gets you seized on entry with no free blow', () => {
+  // A) after the challenge, the player bolts from the tavern (where the watch stands) and hides in the forest:
+  // the watch sees the flight, follows, searches the trees and hauls the player out. No easy trail-breaking.
   const s = mk(41022, 1); s.player.location = 'tavern';
   R.addCrime(s, 'player', 'slander', 'tavern', [], { againstLord: true, warrant: true, reason: 'slander' });
   CON.tick(s, 1);
-  s.meta.turn = 2;
+  s.meta.turn = 2; s.meta.playerStart = { turn: 2, location: 'tavern', hidden: false };
   const mv = executeTool(s, 'player', 'MOVE', { to: 'forest' }, ctx(s, 2));
   assert.equal(mv.ok, true);
   executeTool(s, 'player', 'HIDE', { spot: 'under the ferns' }, ctx(s, 2));
   const fx2 = CON.tick(s, 2);
-  assert.equal(s.player.jailed, undefined, 'the watch lost the trail: ' + JSON.stringify(fx2.events.map(e => e.type)));
-  assert.equal(s.player.hidden, true);
-  // B) hiding in the reported scene itself does not save you: the watch searches it and hauls you out
+  assert.ok(fx2.events.some(e => e.type === 'WATCH_MOVES' && e.payload.pursuing === true && e.location === 'forest'), 'the watch gives chase: ' + JSON.stringify(fx2.events.map(e => e.type)));
+  assert.ok(fx2.events.some(e => e.type === 'WATCH_FINDS_YOU' && e.location === 'forest'), 'hidden in the forest is found: ' + JSON.stringify(fx2.events.map(e => e.type)));
+  assert.equal(s.player.hidden, false);
+  assert.ok(fx2.events.some(e => e.type === 'WATCH_CHALLENGE' && e.location === 'forest'));
+  assert.equal(s.player.jailed, undefined, 'still alive for one turn to obey, fight or use a trick');
+  // B) hiding at the reported scene itself does not save you either
   const s2 = mk(41022, 1); s2.player.location = 'tavern';
   executeTool(s2, 'player', 'HIDE', { spot: 'under a table' }, ctx(s2, 1));
   R.addCrime(s2, 'player', 'slander', 'tavern', [], { againstLord: true, warrant: true, reason: 'slander' });
@@ -76,6 +82,100 @@ test('smart evasion: moving away or hiding outside the reported scene before the
   assert.equal(s2.player.jailed, undefined);
   s2.meta.turn = 2; CON.tick(s2, 2);
   assert.ok(s2.player.jailed, 'still there next turn -> seized');
+  // C) walking onto watchmen who are already waiting, with an open warrant: seized as you step in — no free attack
+  const s3 = mk(41022, 3); s3.player.location = 'village_square';
+  for (const h of s3.watch && s3.watch.hunters || []) h.status = 'dead';
+  R.addCrime(s3, 'player', 'assault', 'tavern', ['bram'], { severity: 'capital' });
+  // put the two watchmen waiting in the tavern, the player on the square, then walk in
+  const hs = s3.watch.hunters.filter(h => h.status === 'alive');
+  assert.equal(hs.length, 2);
+  for (const h of hs) { h.location = 'tavern'; h.arrivedTurn = 1; }
+  s3.player.location = 'village_square'; s3.player.hidden = false; s3.meta.turn = 3;
+  const c3 = ctx(s3, 3);
+  const walkIn = executeTool(s3, 'player', 'MOVE', { to: 'tavern' }, c3);
+  assert.equal(walkIn.ok, true); assert.equal(walkIn.result.jailed, true, 'seized on entry: ' + JSON.stringify(walkIn.result));
+  assert.ok(s3.player.jailed, 'in the cells');
+  assert.ok(walkIn.events.map(id => s3.eventLog.find(e => e.id === id)).some(e => e && e.type === 'ARREST'));
+  const atk = executeTool(s3, 'player', 'ATTACK', { target: 'mira' }, c3);
+  assert.equal(atk.ok, false); assert.match(atk.rejected, /cells/i, 'no blow lands after being seized: ' + atk.rejected);
+});
+
+test('violence is decisive, not an HP grind: a landed blow drops an ordinary villager; the blow commits you to the spot; a second blow in the same turn finishes; a third attack is refused', () => {
+  const s = mk(41022, 1); s.player.location = 'tavern';
+  const c = ctx(s, 1, { player: 100 });
+  const a1 = executeTool(s, 'player', 'ATTACK', { target: 'bram' }, c);
+  assert.equal(a1.ok, true, JSON.stringify(a1.rejected));
+  assert.equal(a1.result.hit, true); assert.equal(a1.result.downed, true, 'ordinary villager drops on the first landed blow');
+  assert.equal(s.characters.bram.status, 'alive'); assert.equal(s.characters.bram.hp, 12, 'no 100-hp punchbag');
+  assert.ok(s.characters.bram.incapacitatedUntil >= 4, 'downed for the next turns');
+  // one landed blow commits the turn: no walking, fleeing or hiding in the same turn
+  for (const [tool, args] of [['MOVE', { to: 'forest' }], ['FLEE', { to: 'forest' }], ['HIDE', { spot: 'under a table' }]]) {
+    const r = executeTool(s, 'player', tool, args, c);
+    assert.equal(r.ok, false, tool + ' must be refused after a blow');
+    assert.match(r.rejected, /struck a blow|slip away/i);
+  }
+  assert.equal(s.player.location, 'tavern'); assert.equal(s.player.hidden, false);
+  // second blow on the same turn kills the downed man; a third ATTACK that turn is refused
+  const a2 = executeTool(s, 'player', 'ATTACK', { target: 'bram' }, c);
+  assert.equal(a2.ok, true, JSON.stringify(a2.rejected));
+  assert.equal(a2.result.dead, true, 'finishing a downed victim kills'); assert.equal(s.characters.bram.status, 'dead');
+  const a3 = executeTool(s, 'player', 'ATTACK', { target: 'mira' }, c);
+  assert.equal(a3.ok, false); assert.match(a3.rejected, /ATTACK/i, 'at most two attacks per turn: ' + a3.rejected);
+  // a trained fighter takes real damage first and only goes down when badly hurt
+  const s2 = mk(41022, 1); s2.player.location = 'tavern';
+  const gid = (s2.roster || []).find(id => /guard/i.test(id + ' ' + (s2.characters[id].archetype || ''))) || 'guard_adder';
+  s2.characters[gid].location = 'tavern';
+  const hp0 = s2.characters[gid].hp;
+  const g1 = executeTool(s2, 'player', 'ATTACK', { target: gid }, ctx(s2, 1));
+  assert.equal(g1.ok, true, JSON.stringify(g1.rejected));
+  assert.ok(s2.characters[gid].hp < hp0 && s2.characters[gid].hp > 12, 'guard takes ordinary damage: ' + s2.characters[gid].hp + ' from ' + hp0);
+  assert.equal(g1.result.downed, false, 'a guard is not dropped by one blow');
+});
+
+test('on a manhunt ordinary villagers and the downed take cover inside the keep behind the shut gate; they are unreachable from the step and come out when the watch stands down', () => {
+  const s = mk(41022, 1); s.player.location = 'herbalist_shack';
+  const hit = executeTool(s, 'player', 'ATTACK', { target: 'elyra' }, ctx(s, 1));
+  assert.equal(hit.ok, true); assert.equal(hit.result.downed, true);
+  assert.ok(s.legal.warrants.some(w => w.status === 'open' && w.type === 'assault'), 'the downed victim still witnessed the blow: warrant open');
+  const fx = CON.tick(s, 1);
+  assert.ok(fx.events.some(e => e.type === 'VILLAGERS_TAKE_COVER'), 'villagers take cover: ' + JSON.stringify(fx.events.map(e => e.type)));
+  for (const id of ['elyra', 'igan', 'bram', 'mira']) {
+    assert.equal(s.characters[id].location, 'lord_castle', id + ' hurried to the keep');
+    assert.equal(s.characters[id].inKeep, true, id + ' is inside');
+    assert.equal(Gates.insideKeep(s, s.characters[id]), true, id + ' is behind the shut gate');
+  }
+  assert.equal(s.characters.elyra.status, 'alive'); assert.ok(s.characters.elyra.incapacitatedUntil > 1, 'the wounded herbalist was carried in');
+  assert.ok(fx.events.some(e => e.type === 'WATCH_CHALLENGE'), 'the watch reached the shack and challenged');
+  assert.equal(Watch.activeHunters(s, 1).every(h => h.location === 'herbalist_shack'), true);
+  // from the keep step nobody sheltered inside can be targeted, and they do not walk out of the shut keep
+  s.player.location = 'lord_castle';
+  const atk = executeTool(s, 'player', 'ATTACK', { target: 'bram' }, ctx(s, 1));
+  assert.equal(atk.ok, false); assert.match(atk.rejected, /keep gate is shut/i);
+  const out = executeTool(s, 'igan', 'MOVE', { to: 'stables' }, ctx(s, 1));
+  assert.equal(out.ok, false); assert.match(out.rejected, /barred|stay inside/i);
+  // a wanted player walking into a refuges' old shop finds nobody
+  s.player.location = 'tavern';
+  assert.notEqual(s.characters.bram.location, 'tavern', 'Bram is not at the Ram');
+  assert.equal(s.characters.bram.location, 'lord_castle');
+  assert.equal(Watch.activeHunters(s, 1).length, 2);
+  // the watch stands down and the warrant is settled: the alert lifts and the villagers come back out
+  for (const w of s.legal.warrants) w.status = 'served';
+  for (const h of s.watch.hunters) h.status = 'dead';
+  const fx2 = CON.tick(s, 2);
+  assert.ok(fx2.events.some(e => e.type === 'VILLAGERS_EMERGE'), 'emerged: ' + JSON.stringify(fx2.events.map(e => e.type)));
+  assert.equal(s.characters.bram.location, 'village_square'); assert.equal(s.characters.bram.inKeep, false);
+  assert.equal(s.characters.lord_harmon.inKeep, undefined, 'the Lord already lives in the keep');
+});
+
+test('hiding and striking from the shadows: a hidden attacker downs a villager with one blow, is revealed by the blow and still cannot slip away that turn', () => {
+  const s = mk(41022, 1); s.player.location = 'herbalist_shack';
+  executeTool(s, 'player', 'HIDE', { spot: 'behind the drying racks' }, ctx(s, 1));
+  assert.equal(s.player.hidden, true);
+  const c = ctx(s, 1);
+  const a = executeTool(s, 'player', 'ATTACK', { target: 'elyra' }, c);
+  assert.equal(a.ok, true); assert.equal(a.result.downed, true); assert.equal(s.player.hidden, false, 'the blow gives the attacker away');
+  const flee = executeTool(s, 'player', 'HIDE', { spot: 'again' }, c);
+  assert.equal(flee.ok, false, 'no vanishing in the same turn as the blow');
 });
 
 test('improvised traps catch watchmen; player can fight a watchman directly and attacks land deterministically; attacks reveal the hidden attacker', async () => {
@@ -185,4 +285,63 @@ test('relaxed checks: suspicion no longer penalizes the player, floor is 0.35, j
   assert.equal(s2.player.jailed.untilTurn, 12, 'failed escape does not extend the deadline');
   assert.equal(s2.player.jailed.executionTurn, 12);
   assert.match(s2.eventLog[s2.eventLog.length - 1].payload.text, /still comes on turn 12/i);
+});
+
+function fakeTurnClient() {
+  return {
+    async call(req) {
+      if (req.kind === 'intent') return { json: { intents: [] }, entry: { ok: true } };
+      if (req.kind === 'read') return { json: { hostile: true, approach: 'attack', defamesLord: false, targets: {}, jail: { action: 'wait', approach: 'stealth' } }, entry: { ok: true } };
+      if (req.kind === 'character') return { json: { commands: [{ tool: 'WAIT', args: {} }], affect_deltas: {} }, entry: { ok: true } };
+      if (req.kind === 'director') return { json: { narration: 'The room goes still; steel shows and the watch comes up the street.', commands: [] }, entry: { ok: true } };
+      if (req.kind === 'ending') return { json: { commands: [] }, entry: { ok: true } };
+      return { json: {}, entry: { ok: true } };
+    }
+  };
+}
+
+test('playTurn integration: a strike commits the whole turn; the watch arrives and challenges; the village takes cover; next turn the watch chases a runner into the forest', async () => {
+  const s = mk(41022, 1); s.player.location = 'tavern'; s.runLog = []; s.recent = [];
+  const c = fakeTurnClient();
+  const res = await playTurn(s, { action: 'I stab Bram with the carving knife and bolt for the forest.', intents: [{ tool: 'ATTACK', args: { target: 'bram' } }, { tool: 'MOVE', args: { to: 'forest' } }, { tool: 'HIDE', args: { spot: 'under the ferns' } }], client: c });
+  assert.equal(res.ok, true, String(res.error || ''));
+  const prs = res.playerResults || [];
+  assert.equal(prs[0].ok, true); assert.equal(prs[0].result.downed, true, 'Bram drops from one blow');
+  assert.equal(prs[1].ok, false, 'MOVE after the blow is refused'); assert.match(prs[1].rejected, /slip away|struck a blow/i);
+  assert.equal(prs[2].ok, false, 'HIDE after the blow is refused');
+  assert.equal(s.player.location, 'tavern', 'still at the scene when the watch arrives');
+  assert.equal(s.player.hidden, false);
+  const tA = s.meta.turn;
+  const types = s.eventLog.filter(e => e.turn === tA).map(e => e.type);
+  assert.ok(types.includes('ATTACK')); assert.ok(types.includes('WARRANT'));
+  assert.ok(types.includes('WATCH_CHALLENGE'), 'watch arrived and challenged: ' + types.join(','));
+  assert.ok(types.includes('VILLAGERS_TAKE_COVER'), 'villagers take cover: ' + types.join(','));
+  assert.equal(s.characters.bram.location, 'lord_castle'); assert.equal(s.characters.bram.inKeep, true); assert.equal(s.characters.bram.status, 'alive');
+  assert.equal(s.player.jailed, undefined, 'challenged, not yet seized');
+  // turn 2: the player bolts for the forest and hides; the watch saw it and gives chase
+  const res2 = await playTurn(s, { action: 'I run for the forest and hide under the ferns.', intents: [{ tool: 'MOVE', args: { to: 'forest' } }, { tool: 'HIDE', args: { spot: 'under the ferns' } }], client: c });
+  assert.equal(res2.ok, true, String(res2.error || ''));
+  assert.equal(s.player.location, 'forest'); assert.equal(s.player.hidden, false, 'the watch found the hiding place');
+  const tB = s.meta.turn;
+  const types2 = s.eventLog.filter(e => e.turn === tB).map(e => e.type);
+  assert.ok(types2.includes('WATCH_FINDS_YOU'), 'found in the forest: ' + types2.join(',')); assert.ok(types2.includes('WATCH_CHALLENGE'));
+  assert.ok(s.eventLog.some(e => e.turn === tB && e.type === 'WATCH_MOVES' && e.payload && e.payload.pursuing === true));
+  assert.equal(s.player.jailed, undefined);
+});
+
+test('the Lord does not run out of watchmen: when the whole watch is dead, two fresh men are mustered after a full turn and march on the last report', () => {
+  const s = mk(41022, 1); s.player.location = 'tavern';
+  R.addCrime(s, 'player', 'slander', 'tavern', [], { againstLord: true, warrant: true, reason: 'slander' });
+  CON.tick(s, 1);
+  assert.equal(Watch.activeHunters(s, 1).length, 2);
+  for (const h of s.watch.hunters) { h.status = 'dead'; h.hp = 0; }
+  s.meta.turn = 2; s.player.location = 'forest';
+  const fx = CON.tick(s, 2);
+  assert.equal(Watch.activeHunters(s, 2).length, 0, 'no instant replacement');
+  assert.equal(fx.events.some(e => e.type === 'WATCH_MUSTER'), false);
+  s.meta.turn = 3; s.player.location = 'herbalist_shack';
+  const fx3 = CON.tick(s, 3);
+  assert.ok(fx3.events.some(e => e.type === 'WATCH_MUSTER'), JSON.stringify(fx3.events.map(e => e.type)));
+  assert.equal(Watch.activeHunters(s, 3).length, 2, 'two fresh watchmen on the road');
+  assert.ok(fx3.events.some(e => e.type === 'WATCH_MOVES' && e.location === 'tavern'), 'fresh watchmen march on the last report');
 });

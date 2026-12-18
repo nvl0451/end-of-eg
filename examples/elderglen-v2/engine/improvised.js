@@ -123,7 +123,7 @@ async function improvise(state, { intent, action = '', target = null, location =
     const text = (obj.triggerText || obj.setupText || obj.name) + (log.length ? ' (' + log.join('; ') + ')' : '');
     const ev = appendEvent(state, { type: 'IMPROVISED', actor: 'player', targets: [], location: loc, payload: { text, setupText: obj.setupText, name: obj.name, kind: obj.kind, effects: obj.effects, log, roll: check.roll, chance: check.chance, skill }, visualCue: { type: 'IMPROVISED', kind: obj.kind } });
     out.events.push(ev.id); out.ok = true;
-    out.result = { name: obj.name, kind: obj.kind, created: true, triggered: true, effectLog: log, check: { roll: check.roll, chance: check.chance, skill } };
+    out.result = { name: obj.name, kind: obj.kind, created: true, triggered: true, effectLog: log, effects: obj.effects, check: { roll: check.roll, chance: check.chance, skill } };
     return out;
   }
   // waiting object: triggers when someone other than the creator arrives at its location after this turn

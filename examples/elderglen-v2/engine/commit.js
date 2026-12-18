@@ -109,6 +109,9 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
   if (!actor) return rejectResult(actorId, name, 'unknown actor ' + actorId);
   if (actorId !== 'player' && actor.status !== 'alive') return rejectResult(actorId, name, 'actor is not alive');
   if (actorId === 'player' && (state.player.hp <= 0 || state.meta.phase !== 'playing')) return rejectResult(actorId, name, 'player cannot act');
+  if (actorId === 'player' && Jail.isJailed(state)) return rejectResult(actorId, name, 'you are locked in the cells under the keep');
+  // a blow commits you to the spot: no slipping away in the same turn you strike someone
+  if (actorId === 'player' && ctx.used && ctx.used.playerStruck && ['MOVE', 'FLEE', 'HIDE'].includes(name)) return rejectResult(actorId, name, 'you struck a blow this turn — you are still standing over them and cannot slip away');
   const rollPacket = ctx.rollPacket;
   const turn = state.meta.turn;
   ctx.used = ctx.used || {};
@@ -124,7 +127,7 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
     const th = rd.targets && rd.targets[tid] ? rd.targets[tid] : null;
     return th ? { ...th, approach: th.approach || rd.approach } : { approach: rd.approach };
   };
-  if (toolDef.maxPerTurn && (u.tools[key] || 0) >= toolDef.maxPerTurn) return rejectResult(actorId, name, `tool ${name} once per turn`);
+  if (toolDef.maxPerTurn && (u.tools[key] || 0) >= toolDef.maxPerTurn) return rejectResult(actorId, name, toolDef.maxPerTurn === 1 ? `tool ${name} once per turn` : `tool ${name} at most ${toolDef.maxPerTurn} times per turn`);
   const res = okResult(actorId, name);
   const loc = actor.location;
   // Shut keep gate: the player on the step cannot reach Lord/Lady inside (SAY is converted to speech at the gate below).
@@ -153,15 +156,24 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
       if (actorId === 'lord_harmon' && to !== 'lord_castle') {
         try { const Wt = require('./watch.js'); const openLord = ((state.legal && state.legal.warrants) || []).some(w => w.status === 'open' && w.againstLord); if (Wt.hasActiveHunt(state) || openLord) return rejectResult(actorId, name, 'the Lord rules from the keep; the watch does the chasing'); } catch { /* ignore */ }
       }
+      if (actorId !== 'player' && to !== 'lord_castle') {
+        let inside = false; try { inside = Gates.insideKeep(state, actor); } catch { /* ignore */ }
+        if (inside) return rejectResult(actorId, name, 'the keep gate is barred — you stay inside');
+      }
       const from = actor.location;
+      let interceptHit = null;
       if (to !== from) {
         try { const w = require('./magic.js').rootingWard(state, actorId, from); if (w) return rejectResult(actorId, name, 'the ward "' + w.label + '" holds your feet here — break the circle first'); } catch { /* ignore */ }
         actor.location = to; actor.hidden = false;
-        if (actorId === 'player') { state.visual.sceneId = to; res.visualCues.push({ type: 'SCENE', location: to }); }
-        else res.visualCues.push({ type: 'NPC_MOVE', actor: actorId, from, to });
+        if (actorId !== 'player' && actor.inKeep && to !== 'lord_castle') actor.inKeep = false;
+        if (actorId === 'player') {
+          state.visual.sceneId = to; res.visualCues.push({ type: 'SCENE', location: to });
+          // walking onto waiting watchmen while wanted: seized on the spot, no free blow from inside their reach
+          try { interceptHit = require('./watch.js').intercept(state, 'player', turn); if (interceptHit) pushEvent(state, res, interceptHit.event); } catch { /* ignore */ }
+        } else res.visualCues.push({ type: 'NPC_MOVE', actor: actorId, from, to });
         pushEvent(state, res, { type: 'MOVE', actor: actorId, location: to, payload: { from, to }, visualCue: { type: 'MOVE', actor: actorId, from, to } });
       }
-      res.result = { from, to };
+      res.result = { from, to, ...(interceptHit ? { jailed: true, arrested: true } : {}) };
       break;
     }
     case 'LOOK': {
@@ -434,18 +446,42 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
         res.result = { opponent: actorId, stakes: state.duel.stakes };
         break;
       }
+      const witnesses = R.witnessedBy(state, loc, actorId);
       const check = resolveCheck(state, rollPacket, actorId, 'combat', args.difficulty || 'standard') || { roll: 50, chance: 1, success: true };
       if (actorId === 'player') { state.player.hidden = false; check.success = true; check.auto = true; }
-      const dmg = check.success ? Math.max(4, Math.round(10 + (check.roll % 12) + ((getActor(state, actorId).skills.combat || 0) * 2.5))) : 0;
-      if (dmg) { target.hp = Math.max(0, (target.hp == null ? 100 : target.hp) - dmg); if (target.hp <= 0) { target.status = 'dead'; target.mode = 'dead'; target.hidden = false; } }
-      target.affect.anger = round2(clamp(target.affect.anger + (dmg ? 0.4 : 0.2), 0, 1));
-      if (target.status === 'alive' && (target.affect.anger >= 0.8 || target.strikes >= 5)) target.mode = 'enraged';
-      const witnesses = R.witnessedBy(state, loc, actorId);
+      let dmg = check.success ? Math.max(4, Math.round(10 + (check.roll % 12) + ((getActor(state, actorId).skills.combat || 0) * 2.5))) : 0;
+      let downedNow = false, finished = false;
+      if (dmg && target && targetId !== 'player') {
+        const maxHp = Number(target.maxHp) || 100;
+        const helpless = target.status === 'alive' && Number(target.incapacitatedUntil) > turn;
+        if (helpless) {
+          // a downed, senseless or trapped victim cannot survive another landed blow
+          target.hp = 0; finished = true;
+        } else {
+          target.hp = Math.max(0, (target.hp == null ? 100 : target.hp) - dmg);
+          // a landed blow drops an ordinary villager at once; the fight is not ground down hit-point by hit-point
+          if (target.hp > 0 && !(target.id && target.id === 'player') && !R.isFighterChar(target)) target.hp = Math.min(target.hp, 12);
+          const downAt = Math.max(12, Math.round(maxHp * 0.25));
+          if (target.hp > 0 && target.hp <= downAt && target.status === 'alive') {
+            target.incapacitatedUntil = Math.max(Number(target.incapacitatedUntil) || 0, turn + 3);
+            downedNow = true;
+            try { target.conditions = Array.from(new Set([...(target.conditions || []), 'downed', 'bleeding'])); } catch { /* ignore */ }
+          }
+        }
+        if (target.hp <= 0) { target.hp = 0; if (target.status === 'alive') { target.status = 'dead'; target.mode = 'dead'; target.hidden = false; } try { target.incapacitatedUntil = 0; } catch { /* ignore */ } }
+      }
+      if (target.affect) {
+        target.affect.anger = round2(clamp(target.affect.anger + (dmg ? 0.4 : 0.2), 0, 1));
+        if (target.status === 'alive' && !downedNow && (target.affect.anger >= 0.8 || target.strikes >= 5)) target.mode = 'enraged';
+      }
+      if (downedNow) { target.mode = 'downed'; try { target.conditions = Array.from(new Set([...(target.conditions || []), 'downed', 'bleeding'])); } catch { /* ignore */ } }
+      if (actorId === 'player') { ctx.used.playerStruck = true; ctx.used.playerAttackCount = (ctx.used.playerAttackCount || 0) + 1; }
       if (witnesses.length) R.addCrime(state, actorId, 'assault', loc, witnesses);
-      pushEvent(state, res, { type: 'ATTACK', actor: actorId, targets: [targetId], location: loc, payload: { target: targetId, hit: check.success, damage: dmg, hp: target.hp, dead: target.status === 'dead' }, roll: check, visualCue: { type: 'STRIKE', actor: actorId, target: targetId, hit: check.success } });
+      const downAfter = !!(target.status === 'alive' && Number(target.incapacitatedUntil) > turn);
+      pushEvent(state, res, { type: 'ATTACK', actor: actorId, targets: [targetId], location: loc, payload: { target: targetId, hit: check.success, damage: dmg, hp: target.hp, dead: target.status === 'dead', downed: downAfter, finished }, roll: check, visualCue: { type: 'STRIKE', actor: actorId, target: targetId, hit: check.success } });
       if (dmg && actorId !== 'player') R.rewardGoal(state, actorId, 'attack', { target: targetId, reason: 'drew blood' });
       if (target.status === 'dead') { state.journal.push(`${target.name} is killed.`); R.updateProgress(state); }
-      res.result = { target: targetId, hit: check.success, damage: dmg, hp: target.hp, dead: target.status === 'dead' };
+      res.result = { target: targetId, hit: check.success, damage: dmg, hp: target.hp, dead: target.status === 'dead', downed: downAfter, finished };
       break;
     }
     case 'DEFEND': {
@@ -481,7 +517,8 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
             const d = state.duel; d.active = false; d.result = 'escaped'; d.resolvedTurn = turn;
             const dest = to || (routes[loc] || ['village_square'])[0]; state.player.location = dest; state.visual.sceneId = dest;
             pushEvent(state, res, { type: 'DUEL_END', actor: 'player', location: loc, payload: { result: 'escaped', to: dest }, visualCue: { type: 'SCENE', location: dest } });
-            res.result = { escaped: true, to: dest };
+            let fledHit = null; try { fledHit = require('./watch.js').intercept(state, 'player', turn); if (fledHit) pushEvent(state, res, fledHit.event); } catch { /* ignore */ }
+            res.result = { escaped: true, to: dest, ...(fledHit ? { jailed: true, arrested: true } : {}) };
           } else {
             state.player.hp = Math.max(0, state.player.hp - 8);
             pushEvent(state, res, { type: 'FLEE_FAILED', actor: 'player', location: loc, payload: { hp: state.player.hp }, visualCue: { type: 'STRIKE', actor: state.duel.opponent, target: 'player', hit: true } });
@@ -498,9 +535,14 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
       }
       const dest = to || (routes[loc] || ['village_square'])[0];
       actor.location = dest; actor.hidden = false;
-      if (actorId === 'player') state.visual.sceneId = dest;
+      if (actorId !== 'player' && actor.inKeep && dest !== 'lord_castle') actor.inKeep = false;
+      let fleeHit = null;
+      if (actorId === 'player') {
+        state.visual.sceneId = dest;
+        try { fleeHit = require('./watch.js').intercept(state, 'player', turn); if (fleeHit) pushEvent(state, res, fleeHit.event); } catch { /* ignore */ }
+      }
       pushEvent(state, res, { type: 'FLEE', actor: actorId, location: dest, payload: { from: loc, to: dest }, visualCue: { type: 'RUN', actor: actorId } });
-      res.result = { to: dest };
+      res.result = { to: dest, ...(fleeHit ? { jailed: true, arrested: true } : {}) };
       break;
     }
     case 'STEAL': {

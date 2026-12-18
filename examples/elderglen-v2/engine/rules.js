@@ -279,6 +279,14 @@ function tellCharacter(state, id, text, meta = {}) {
   }
   return true;
 }
+// Trained fighters vs ordinary villagers. A landed blow drops a villager at once (no HP-grind);
+// guards/watchmen/spies have to be beaten down and can be knocked out.
+const FIGHTER_TAG = /guard|watch|captain|sergeant|soldier|knight|mercenary|sellsword|duelist|enforcer|\bspy\b|assassin|brigand|bandit|rebel|thug|fighter/i;
+function isFighterChar(ch) {
+  if (!ch) return false;
+  const tag = [ch.id, ch.archetype, ch.station].filter(Boolean).join(' ');
+  return FIGHTER_TAG.test(tag);
+}
 function isWatchAuthority(state, ch) {
   if (!ch || ch.status !== 'alive') return false;
   if (ch.id === 'lord_harmon') return true;
@@ -332,4 +340,4 @@ function describeScene(state, loc) {
   return out;
 }
 
-module.exports = { addAffect, addStrike, addCrime, severityOfCrime, witnessedBy, discoverClueFor, updateProgress, updateBeliefsForTurn, relationFor, addRumor, tellCharacter, tellTheWatch, isWatchAuthority, describeScene, str, num, round2, advanceGoal, rewardGoal, canNpcFindClue, GOAL_REWARDS };
+module.exports = { addAffect, addStrike, addCrime, severityOfCrime, witnessedBy, discoverClueFor, updateProgress, updateBeliefsForTurn, relationFor, addRumor, tellCharacter, tellTheWatch, isWatchAuthority, isFighterChar, describeScene, str, num, round2, advanceGoal, rewardGoal, canNpcFindClue, GOAL_REWARDS };

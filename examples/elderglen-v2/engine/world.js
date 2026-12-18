@@ -440,7 +440,9 @@ const isIncapacitated = (state, ch) => !!(ch && ch.incapacitatedUntil && ch.inca
 const actorsAlive = state => state.roster.map(id => state.characters[id]).filter(c => c && c.status === 'alive' && !isIncapacitated(state, c));
 const actorsAll = state => [{ id: 'player', ...state.player }, ...state.roster.map(id => state.characters[id])];
 const getActor = (state, id) => (id === 'player' ? state.player : state.characters[id]);
-const presentAt = (state, loc, exclude = null) => actorsAlive(state).filter(c => c.location === loc && c.id !== exclude && !c.hidden);
+// Everyone standing or lying there (downed/knocked-out living people are still visible in the room);
+// actorsAlive() is the list that gets to act.
+const presentAt = (state, loc, exclude = null) => (state.roster || []).map(id => state.characters[id]).filter(c => c && c.status === 'alive' && c.location === loc && c.id !== exclude && !c.hidden);
 
 // ---------- creation tools (Start Agent) ----------
 const ALLOWED_REL_TAGS = ['family', 'rival', 'ally', 'owes_favour', 'secret_lover', 'fears', 'protects', 'debt', 'desire', 'wariness'];
