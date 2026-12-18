@@ -37,7 +37,7 @@ function resolve(state, { targetId, tool = 'SAY', text = '', act = '', turn = nu
   const target = state.characters && state.characters[targetId];
   if (!target || target.status !== 'alive') return { outcome: 'none', success: false, events: [], result: null };
   // Lord/Lady inside the keep behind a shut gate are out of reach from the approach
-  if (Gates.insideKeep(state, target)) return { outcome: 'none', success: false, events: [], result: null };
+  if (Gates.hiddenInKeep(state, target)) return { outcome: 'none', success: false, events: [], result: null };
   const s = ensure(state); const t = turn == null ? ((state.meta && state.meta.turn) || 0) : turn;
   const nm = nameOf(state, targetId); const location = target.location || state.player.location;
   const rawText = String(text || '').trim();
@@ -170,8 +170,8 @@ function publicView(state) {
 function resolveRoom(state, { text = '', volume = 'public', turn = null, hint = null } = {}) {
   const loc = state.player.location;
   const s = ensure(state); const t = turn == null ? ((state.meta && state.meta.turn) || 0) : turn;
-  // characters inside a shut keep do not hear what is said on the gate step
-  const listeners = (state.roster || []).map(id => state.characters[id]).filter(c => c && c.status === 'alive' && c.location === loc && !c.hidden && !Gates.insideKeep(state, c));
+  // characters inside a shut keep do not hear what is said on the gate step (unless the player is inside too)
+  const listeners = (state.roster || []).map(id => state.characters[id]).filter(c => c && c.status === 'alive' && c.location === loc && !c.hidden && !Gates.hiddenInKeep(state, c));
   const hostile = hint && typeof hint.hostile === 'boolean' ? hint.hostile : volume === 'shout';
   const insult = !!(hint && hint.approach === 'insult');
   const events = [];

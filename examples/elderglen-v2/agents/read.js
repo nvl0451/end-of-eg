@@ -17,7 +17,7 @@ function neutralRead() {
 
 function presentForRead(state) {
   const here = state.player.location;
-  return (state.roster || []).map(id => state.characters[id]).filter(c => c && c.status === 'alive' && c.location === here && !c.hidden && !Gates.insideKeep(state, c)).map(c => ({
+  return (state.roster || []).map(id => state.characters[id]).filter(c => c && c.status === 'alive' && c.location === here && !c.hidden && !Gates.hiddenInKeep(state, c)).map(c => ({
     id: c.id, name: c.name, role: c.archetype || c.station || c.role,
     publicFace: c.identityDoc && c.identityDoc.front,
     privateSelf: c.identityDoc && c.identityDoc.true_personality,

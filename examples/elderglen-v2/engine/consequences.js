@@ -209,6 +209,11 @@ function tick(state, turn) {
     for (const evt of (wfx.events || [])) out.events.push(evt);
     watchJailed = !!wfx.jailed;
   } catch { /* ignore */ }
+  // 5b) Searchers (spies, guards, ordered pursuers) look for a hidden player: spies read a room, guards grope.
+  try {
+    const hfx = require('./hide.js').searchForHidden(state, t);
+    for (const evt of (hfx.events || [])) out.events.push(evt);
+  } catch { /* ignore */ }
   // 6) Village alert: on a capital warrant / manhunt, ordinary villagers and the downed take cover inside the keep.
   try {
     const sh = Watch.shelter(state, t);

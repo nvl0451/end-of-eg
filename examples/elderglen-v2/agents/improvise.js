@@ -26,11 +26,13 @@ Allowed effects (closed set; anything else is rejected):
 {"type":"affect","target":"entrant"|"all"|"witnesses","deltas":{"fear":-0.25..0.25,"anger":-0.25..0.25,"trust":-0.25..0.25,"suspicion":-0.25..0.25}}
 {"type":"heat","delta":-2..2}
 {"type":"dispel","target":"ward"}  (breaks hostile magical wards/circles at the location, e.g. counter-ritual, torn ward-lines)
+{"type":"breach","target":"gate"|"castle","power":1..3,"mode":"destroy"|"climb"}  (ONLY at lord_castle against the Black Keep's shut gate: "destroy" hits the gate — fire, acid, explosives, a battering ram, a hammered hinge, a collapsing arch, a war ritual each strike for 1..3 damage; the gate has 3 points and opens for good at 0; "climb" gets the player over the wall into the hall using a rope, grappling hook, ladder, chain or other real means at hand. Never use breach anywhere else.)
 Semantics:
 - "enter": the thing waits at its location; when someone other than the creator arrives there later, the effects hit the first entrant ("entrant" = that character, "witnesses" = the others present, "all" = everyone present except the creator). It is consumed after one trigger. Use this for traps, lures, wards, rigged devices, barricades, hidden snares.
 - "now": it happens immediately this turn. "entrant"/"witnesses"/"all" act on the people present (except the creator). Use this for stunts, performances, tricks, immediate rituals, spectacles.
 - "affect" changes how those present feel (fear, anger, trust, suspicion); "heat" shifts the player's notoriety.
 - "dispel" is for breaking a ward/circle at the location (tearing the lines, spilling the salt, a counter-charm).
+- "breach" is ONLY for the shut Black Keep gate at lord_castle (when keepGate.open is false and keepGate.inside is false). Use mode "destroy" with power 1-3 for explosives, fire, acid, a ram, a hammer, collapsing masonry or a war ritual (power 3 only for a prepared blast or strong fire/ritual; ordinary force 1-2); the gate has 3 points and its hp is in keepGate.hp. Use mode "climb" when the player has a real means to get over the wall (rope, grappling hook, ladder, or clear handholds and a plausible athlete's route). Breaking or climbing the keep is loud and brings the watch; that is expected and fine.
 - The kernel sets the player's improvising up/off without a dice roll: plan-based traps, devices, stunts and counter-rituals work as authored, scaled only by what is plausible here.
 Rules:
 - Stay inside what THIS player, with these skills, inventory, location and people, could plausibly pull off in one turn. No summoning items or armies out of nothing, no magic from nowhere; named characters only die if truly plausible with what is at hand (lethal true is rare; usually lethal false, damage 4-15, max 25).
@@ -45,6 +47,7 @@ function sketch(state, payload) {
   return {
     action: String(payload.action || '').slice(0, 600), intent: String(payload.intent || '').slice(0, 300),
     location: here, present, playerSkills: state.player.skills, inventory,
+    keepGate: here === 'lord_castle' ? { open: Gates.castleGateOpen(state), inside: Gates.playerInsideKeep ? Gates.playerInsideKeep(state) : false, hp: (() => { try { return require('../engine/siege.js').gateHp(state); } catch (e) { return null; } })() } : undefined,
     objectsHere: (state.improvised || []).filter(o => !o.consumed && o.location === here).map(o => ({ name: o.name, kind: o.kind, hidden: !!o.hidden })),
     recent
   };

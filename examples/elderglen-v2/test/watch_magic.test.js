@@ -11,6 +11,9 @@ const Magic = require('../engine/magic.js');
 const Watch = require('../engine/watch.js');
 const Jail = require('../engine/jail.js');
 const Gates = require('../engine/gates.js');
+const Siege = require('../engine/siege.js');
+const Hide = require('../engine/hide.js');
+const ST = require('../engine/story.js');
 const { playTurn, processTurnStart } = require('../engine/turn.js');
 const { resolveCheck, buildRollPacket, chanceFor } = require('../engine/rng.js');
 
@@ -321,11 +324,13 @@ test('playTurn integration: a strike commits the whole turn; the watch arrives a
   // turn 2: the player bolts for the forest and hides; the watch saw it and gives chase
   const res2 = await playTurn(s, { action: 'I run for the forest and hide under the ferns.', intents: [{ tool: 'MOVE', args: { to: 'forest' } }, { tool: 'HIDE', args: { spot: 'under the ferns' } }], client: c });
   assert.equal(res2.ok, true, String(res2.error || ''));
-  assert.equal(s.player.location, 'forest'); assert.equal(s.player.hidden, false, 'the watch found the hiding place');
+  assert.equal(s.player.location, 'forest');
   const tB = s.meta.turn;
   const types2 = s.eventLog.filter(e => e.turn === tB).map(e => e.type);
-  assert.ok(types2.includes('WATCH_FINDS_YOU'), 'found in the forest: ' + types2.join(',')); assert.ok(types2.includes('WATCH_CHALLENGE'));
-  assert.ok(s.eventLog.some(e => e.turn === tB && e.type === 'WATCH_MOVES' && e.payload && e.payload.pursuing === true));
+  assert.ok(s.eventLog.some(e => e.turn === tB && e.type === 'WATCH_MOVES' && e.payload && e.payload.pursuing === true && e.location === 'forest'), 'the watch gives chase: ' + types2.join(','));
+  // ordinary watchmen search the scene, but finding a hidden runner is a check now, not a certainty
+  if (types2.includes('WATCH_FINDS_YOU')) { assert.equal(s.player.hidden, false); assert.ok(types2.includes('WATCH_CHALLENGE')); }
+  else { assert.equal(s.player.hidden, true, 'hiding in the forest can beat ordinary watchmen'); assert.equal(types2.includes('WATCH_CHALLENGE'), false); }
   assert.equal(s.player.jailed, undefined);
 });
 
@@ -433,4 +438,105 @@ test('a dead tavern-keeper cannot throw anyone out: no EJECTED teleport when Bra
   const s2 = mk(41022, 1); s2.player.location = 'tavern'; s2.player.heat = 5;
   const fx2 = CON.tick(s2, 1);
   assert.ok(fx2.events.some(e => e.type === 'WARNING' || e.type === 'EJECTED'), 'living Bram still reacts');
+});
+
+test('hiding from guards vs spies: spies get search orders and find a hidden player far more often than guards do', () => {
+  const s = mk(41022, 1); s.player.location = 'village_square'; s.player.skills.stealth = 1; s.player.hidden = true;
+  const guard = { id: 'guard_adder', archetype: "Serpent's Eye guard", station: 'guard', skills: { observation: 2 }, orders: { duty: 'search' } };
+  const spy = { id: 'spy_red', archetype: "Serpent's Eye spy", station: 'spy', skills: { observation: 2 }, orders: { duty: 'search' } };
+  const gc = Hide.searcherChance(s, guard), sc = Hide.searcherChance(s, spy);
+  assert.ok(sc >= 0.9, 'a searching spy almost always finds a hidden player: ' + sc);
+  assert.ok(gc < 0.6 && sc - gc >= 0.3, 'guards are much worse than spies at finding hiders: guard ' + gc + ', spy ' + sc);
+  assert.equal(R.isPatrolGuard(spy), true, 'spies can search (they get search orders)');
+  assert.equal(R.isWatchAuthority(s, s.characters.spy_red), true, 'the word of the watch reaches the spies');
+  // deterministic simulation over 100 turns: spy finds far more often than a guard / ordinary watchman
+  let spyFound = 0, guardFound = 0, watchFound = 0;
+  for (let t = 1; t <= 100; t++) {
+    const a = mk(41022, 1); a.player.location = 'village_square'; a.player.skills.stealth = 1; a.player.hidden = true;
+    a.characters.spy_red.location = 'village_square'; a.characters.spy_red.orders = { duty: 'search' }; a.meta.turn = t;
+    if (Hide.searchForHidden(a, t).events.length) { spyFound++; assert.equal(a.player.hidden, false); assert.equal(a.eventLog[a.eventLog.length - 1].type, 'HIDDEN_FOUND'); }
+    const b = mk(41022, 1); b.player.location = 'village_square'; b.player.skills.stealth = 1; b.player.hidden = true;
+    b.characters.guard_adder.location = 'village_square'; b.characters.guard_adder.orders = { duty: 'search' }; b.meta.turn = t;
+    if (Hide.searchForHidden(b, t).events.length) guardFound++;
+    const w = mk(41022, 1); w.player.skills.stealth = 1; if (Hide.watchFindsHidden(w, { id: 'watch_1' }, t)) watchFound++;
+  }
+  assert.ok(spyFound >= 85, 'spy finds in ' + spyFound + '/100 turns');
+  assert.ok(guardFound <= 65 && guardFound >= 15, 'guard finds less often: ' + guardFound + '/100');
+  assert.ok(watchFound <= 60, 'ordinary watchmen miss hidden runners often: ' + watchFound + '/100');
+  assert.ok(spyFound - guardFound >= 25, 'spies beat guards by a wide margin: ' + spyFound + ' vs ' + guardFound);
+});
+
+test('siege: IMPROVISE breach destroys the keep gate (3 points) and it stays broken; IMPROVISE climb puts the player inside the hall while the gate stays shut', async () => {
+  const s = mk(41022, 3); s.player.location = 'lord_castle'; ST.story(s);
+  const fireClient = { async call() { return { json: { ok: true, object: { name: 'Oil Rag Ritual', description: 'Rags soaked in lamp oil wedged into the gate bars, lit with a candle stub.', setupText: 'You wedge the oil-soaked rags into the gate bars and touch them off.', triggerText: 'Flame roars up the gate bars and the old oak splits.', kind: 'ritual', location: 'lord_castle', hidden: false, trigger: { on: 'now' }, effects: [{ type: 'breach', target: 'gate', mode: 'destroy', power: 3 }] } }, entry: { ok: true } }; } };
+  const r = await IMP.improvise(s, { intent: 'burn the keep gate down', action: 'I wedge oil rags in the gate bars and set them alight.', client: fireClient, turn: 3 });
+  assert.equal(r.ok, true, JSON.stringify(r.rejected));
+  assert.equal(Siege.gateBroken(s), true, 'power 3 breaks the 3-point gate');
+  assert.equal(Gates.castleGateOpen(s), true, 'broken gate stands open');
+  assert.equal(Gates.insideKeep(s, s.characters.lord_harmon), false, 'the hall is no longer sealed');
+  const types = s.eventLog.filter(e => e.turn === 3).map(e => e.type);
+  assert.ok(types.includes('GATE_HIT') && types.includes('GATE_BREACHED'), 'gate events: ' + types.join(','));
+  assert.ok(s.legal.warrants.some(w => w.status === 'open' && w.type === 'sedition'), 'breaking the keep gate is a capital crime with a warrant');
+  // the shelter tick cannot close a broken gate, and the Lord in the open hall can be attacked
+  const fx = CON.tick(s, 3);
+  assert.equal(Gates.castleGateOpen(s), true, 'broken gate stays open after the alert tick');
+  assert.equal(fx.events.some(e => e.type === 'GATE_CLOSED'), false);
+  const atk = executeTool(s, 'player', 'ATTACK', { target: 'lord_harmon' }, ctx(s, 3));
+  assert.equal(atk.ok, true, 'the hall stands open: ' + JSON.stringify(atk.rejected));
+  assert.equal(atk.result.downed, true);
+  // --- climb the wall while the gate stays shut ---
+  const s2 = mk(41022, 4); s2.player.location = 'lord_castle'; ST.story(s2);
+  const climbClient = { async call() { return { json: { ok: true, object: { name: 'Grappling Line', description: 'A knotted rope with an iron hook from the market awning.', setupText: 'You swing the hook over the keep wall and pull the rope taut.', triggerText: 'You climb the rope and drop inside the wall.', kind: 'device', location: 'lord_castle', hidden: false, trigger: { on: 'now' }, effects: [{ type: 'breach', target: 'castle', mode: 'climb', power: 1 }] } }, entry: { ok: true } }; } };
+  const c = await IMP.improvise(s2, { intent: 'climb over the keep wall into the hall', action: 'I hook a rope over the keep wall and climb in.', client: climbClient, turn: 4 });
+  assert.equal(c.ok, true, JSON.stringify(c.rejected));
+  assert.equal(Gates.playerInsideKeep(s2), true, 'player is inside the hall while the gate stays shut');
+  assert.equal(Gates.castleGateOpen(s2), false, 'gate itself still shut');
+  assert.equal(Gates.atClosedCastleGate(s2), false, 'no longer standing on the gate step');
+  assert.ok(s2.eventLog.some(e => e.turn === 4 && e.type === 'KEEP_CLIMBED'));
+  const atk2 = executeTool(s2, 'player', 'ATTACK', { target: 'lord_harmon' }, ctx(s2, 4));
+  assert.equal(atk2.ok, true, 'inside the hall the player can strike an inside villager: ' + JSON.stringify(atk2.rejected));
+  assert.equal(atk2.result.downed, true);
+  assert.ok(s2.legal.warrants.some(w => w.status === 'open'), 'climbing into the keep is a crime with a warrant');
+  // leaving the keep clears the inside flag (remove the watch first so entry seizure does not muddy the move)
+  for (const h of (s2.watch && s2.watch.hunters) || []) h.status = 'dead';
+  const mv = executeTool(s2, 'player', 'MOVE', { to: 'village_square' }, ctx(s2, 4));
+  assert.equal(mv.ok, true);
+  assert.equal(Gates.playerInsideKeep(s2), false);
+});
+
+test('carried gear can breach or climb the keep gate too: a fireball scroll blasts it open, a grappling hook carries the player over the wall', () => {
+  const s = mk(41022, 5); s.player.location = 'lord_castle'; ST.story(s);
+  (s.player.inventory = s.player.inventory || []).push('it_scroll_fireball');
+  const use = executeTool(s, 'player', 'USE_ITEM', { itemId: 'it_scroll_fireball', use: 'u2' }, ctx(s, 5));
+  assert.equal(use.ok, true, JSON.stringify(use.rejected));
+  assert.equal(use.result.success, true);
+  assert.equal(Siege.gateBroken(s), true, 'scroll of fireball u2 destroys the 3-point gate');
+  assert.equal(Gates.castleGateOpen(s), true);
+  assert.ok(s.eventLog.some(e => e.type === 'GATE_BREACHED' && e.turn === 5));
+  assert.equal((s.player.inventory || []).includes('it_scroll_fireball'), false, 'the scroll is consumed');
+  // a grappling hook gets the player over the wall of a still-shut keep
+  const s2 = mk(41022, 6); s2.player.location = 'lord_castle'; ST.story(s2);
+  (s2.player.inventory = s2.player.inventory || []).push('it_grappling_hook');
+  const climb = executeTool(s2, 'player', 'USE_ITEM', { itemId: 'it_grappling_hook', use: 'u1' }, ctx(s2, 6, { player: 1 }));
+  assert.equal(climb.ok, true, JSON.stringify(climb.rejected));
+  assert.equal(climb.result.success, true);
+  assert.equal(Gates.playerInsideKeep(s2), true, 'grappling hook climbs the keep wall');
+  assert.equal(Gates.castleGateOpen(s2), false, 'gate still shut');
+  assert.ok(s2.eventLog.some(e => e.type === 'KEEP_CLIMBED' && e.turn === 6));
+});
+
+test('improvised "now" effects catch watchmen standing there too: a dropped awning can knock out both watchmen', async () => {
+  const s = mk(41022, 1); s.player.location = 'village_square';
+  const w = Watch.ensure(s);
+  Watch.spawnWatchmen(s, 1, 2);
+  for (const h of w.hunters) { h.location = 'village_square'; h.arrivedTurn = 1; }
+  const client = { async call() { return { json: { ok: true, object: { name: 'Dropped Awning', description: 'The market awning and its lead counterweights cut loose from the stall posts.', setupText: 'You slash the awning ropes and the whole rig comes down.', triggerText: 'The canvas and its weights crash onto the watchmen below.', kind: 'device', location: 'village_square', hidden: false, trigger: { on: 'now' }, effects: [{ type: 'damage', target: 'all', amount: 25, lethal: false }, { type: 'damage', target: 'all', amount: 25, lethal: false }, { type: 'incapacitate', target: 'all', turns: 3 }] } }, entry: { ok: true } }; } };
+  const r = await IMP.improvise(s, { intent: 'drop the market awning on the two watchmen', action: 'I slash the awning ropes so it falls on the watchmen.', client, turn: 1 });
+  assert.equal(r.ok, true, JSON.stringify(r.rejected));
+  assert.equal(w.hunters.length, 2);
+  for (const h of w.hunters) { assert.ok(h.hp <= 5, h.id + ' took the blast: hp ' + h.hp); assert.ok(h.incapacitatedUntil >= 4, h.id + ' knocked out'); assert.equal(h.status, 'alive'); }
+  assert.equal(Watch.activeHunters(s, 1).length, 0, 'both watchmen are out of the fight');
+  const fx = CON.tick(s, 1);
+  assert.equal(!!s.player.jailed, false, 'knocked-out watchmen cannot seize the player');
+  assert.equal(fx.events.some(e => e.type === 'ARREST'), false);
 });

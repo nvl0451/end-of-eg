@@ -60,6 +60,10 @@ function eventText(e) {
     case 'WATCH_CHALLENGE': return p.text || 'A watchman spots you and orders you to stand still.';
     case 'WATCH_MUSTER': return p.text || 'The keep calls for more watchmen and two fresh men take the road.';
     case 'WATCH_FINDS_YOU': return p.text || 'A watchman finds your hiding place.';
+    case 'HIDDEN_FOUND': return p.text || 'Someone searches out your hiding place.';
+    case 'GATE_HIT': return p.text || 'The keep gate shudders under the blow.';
+    case 'GATE_BREACHED': return p.text || 'The keep gate is broken open.';
+    case 'KEEP_CLIMBED': return p.text || 'You climb over the keep wall into the hall.';
     case 'VILLAGERS_TAKE_COVER': return p.text || 'Ordinary villagers hurry into the keep and the gate bars behind them.';
     case 'VILLAGERS_EMERGE': return p.text || 'With the watch stood down, the villagers come back out.';
     case 'WARD_RAISED': return p.text || 'A ward closes over the room.';
@@ -129,7 +133,7 @@ function playerVisibleEvent(state, e) {
   if (e.type === 'RUMOR' || e.type === 'RUMOR_RIPPLE') return false;
   if (e.type === 'LOOK' && e.actor !== 'player') return false;
   // words and deeds of characters inside the keep behind a shut gate do not reach the player on the step
-  if (e.actor !== 'player' && e.actor !== 'director' && e.actor !== 'system' && state.characters && state.characters[e.actor] && Gates.insideKeep(state, state.characters[e.actor])) return false;
+  if (e.actor !== 'player' && e.actor !== 'director' && e.actor !== 'system' && state.characters && state.characters[e.actor] && Gates.hiddenInKeep(state, state.characters[e.actor])) return false;
   if (e.actor === 'player' || e.actor === 'director' || e.actor === 'system') return true;
   if (e.visibility && e.visibility.startsWith('private:') && !e.visibility.includes('player')) return false;
   return e.location === state.player.location;
@@ -139,7 +143,7 @@ function presentTurn(state, turn) {
   const allEvents = state.eventLog.filter(e => e.turn === turn);
   const playerLoc = state.player.location;
   return {
-    dialogue: allEvents.filter(e => e.type === 'SAY' && e.location === playerLoc && !(state.characters && state.characters[e.actor] && Gates.insideKeep(state, state.characters[e.actor]))).map(e => ({
+    dialogue: allEvents.filter(e => e.type === 'SAY' && e.location === playerLoc && !(state.characters && state.characters[e.actor] && Gates.hiddenInKeep(state, state.characters[e.actor]))).map(e => ({
       id: e.actor, name: e.actor === 'player' ? 'You' : (e.payload.name || (state.characters[e.actor] && state.characters[e.actor].name) || e.actor),
       text: e.payload.text, target: e.payload.target, volume: e.payload.volume
     })),
@@ -580,12 +584,12 @@ function buildHistory(state, { limit = 200 } = {}) {
     const evs = byTurn[t] || [];
     const loc = rl.loc || rec.loc || null;
     const narration = rl.narration || rec.narration || '';
-    const dialogue = evs.filter(e => e.type === 'SAY' && (!loc || e.location === loc) && !(state.characters && state.characters[e.actor] && Gates.insideKeep(state, state.characters[e.actor]))).map(e => ({
+    const dialogue = evs.filter(e => e.type === 'SAY' && (!loc || e.location === loc) && !(state.characters && state.characters[e.actor] && Gates.hiddenInKeep(state, state.characters[e.actor]))).map(e => ({
       id: e.actor, name: e.actor === 'player' ? 'You' : ((state.characters && state.characters[e.actor] && state.characters[e.actor].name) || (e.payload && e.payload.name) || e.actor),
       text: (e.payload && e.payload.text) || '', target: (e.payload && e.payload.target) || null
     })).filter(d => d.text);
     const events = evs.filter(e => e.type !== 'SAY' && !noise.has(e.type)).filter(e => {
-      if (e.actor !== 'player' && e.actor !== 'director' && e.actor !== 'system' && state.characters && state.characters[e.actor] && Gates.insideKeep(state, state.characters[e.actor])) return false;
+      if (e.actor !== 'player' && e.actor !== 'director' && e.actor !== 'system' && state.characters && state.characters[e.actor] && Gates.hiddenInKeep(state, state.characters[e.actor])) return false;
       if (e.actor === 'player' || e.actor === 'director' || e.actor === 'system') return true;
       if (!loc) return true;
       return e.location === loc;

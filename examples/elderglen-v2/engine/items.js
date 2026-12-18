@@ -201,7 +201,22 @@ function useInventoryItem(state, actorId, args = {}, ctx = {}) {
   }
   const effect = success ? use.effect : (use.fail || {});
   const instance = ensureInstance(state, def);
-  const fx = applyEffect(state, actorId, targetId, effect, { item: def, use, rollPacket: ctx.rollPacket });
+  // The shut Black Keep gate can be acted on by the right item uses (explosives, acid, hammer, hook, rope):
+  // the use breaches or climbs instead of its generic prop/escape effect.
+  let keepSiege = null;
+  try {
+    const Gates = require('./gates.js');
+    if (success && actorId === 'player' && actor.location === 'lord_castle' && !Gates.castleGateOpen(state) && !Gates.playerInsideKeep(state) && !state.player.jailed) {
+      const Siege = require('./siege.js');
+      const gu = Siege.gateUseFor(def.id, use.id);
+      if (gu) {
+        keepSiege = gu.mode === 'climb'
+          ? Siege.climbKeep(state, { by: 'player', method: def.name + ' — ' + gu.how, turn: state.meta.turn })
+          : Siege.damageGate(state, { power: gu.power, method: def.name + ' — ' + gu.how, by: 'player', turn: state.meta.turn });
+      }
+    }
+  } catch { /* fall back to the generic effect */ }
+  const fx = keepSiege ? { cues: [], outcomeBits: [keepSiege.log || 'the keep gate'] } : applyEffect(state, actorId, targetId, effect, { item: def, use, rollPacket: ctx.rollPacket });
   const consumed = use.consume !== undefined ? !!use.consume : !!def.consumable;
   if (consumed) {
     const inv = ensureInventory(actor); const idx = inv.indexOf(def.id); if (idx >= 0) inv.splice(idx, 1);

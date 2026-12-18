@@ -39,8 +39,8 @@ function samePlace(a, b) { return !!a && !!b && a.location === b.location; }
 function visibleToActor(state, actorId, target) {
   if (!target || target.status && target.status !== 'alive' && target.status !== undefined) return false;
   if (target.id === 'player' && state.player && state.player.jailed) return false;
-  // a character inside the keep behind a shut gate cannot see or reach the player on the gate step
-  if (actorId !== 'player' && target.id === 'player' && Gates.insideKeep(state, state.characters[actorId])) return false;
+  // a character inside the keep behind a shut gate cannot see or reach the player unless the player is inside too
+  if (actorId !== 'player' && target.id === 'player' && Gates.hiddenInKeep(state, state.characters[actorId])) return false;
   if (!samePlace(getActor(state, actorId), target)) return false;
   if (target.hidden && (actorId !== 'player' && actorId !== target.id)) return false;
   return true;
@@ -135,7 +135,7 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
     const targetArg = args.target && args.target !== 'player' && state.characters[args.target] ? args.target : null;
     const toArg = (name === 'GIVE_CLUE' || name === 'REPORT') && args.to && state.characters[args.to] ? args.to : null;
     const blocked = targetArg || toArg;
-    if (blocked && Gates.insideKeep(state, state.characters[blocked])) return rejectResult(actorId, name, 'the keep gate is shut — ' + state.characters[blocked].name + ' is inside and out of reach from the step');
+    if (blocked && Gates.hiddenInKeep(state, state.characters[blocked])) return rejectResult(actorId, name, 'the keep gate is shut — ' + state.characters[blocked].name + ' is inside and out of reach from the step');
   }
   const storyBefore = state.story ? ST.snap(state) : null;
   // Lord/Lady Harmon: they may interrogate each other, but only in one direction per turn.
@@ -167,6 +167,7 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
         actor.location = to; actor.hidden = false;
         if (actorId !== 'player' && actor.inKeep && to !== 'lord_castle') actor.inKeep = false;
         if (actorId === 'player') {
+          state.player.insideKeep = false;
           state.visual.sceneId = to; res.visualCues.push({ type: 'SCENE', location: to });
           // walking onto waiting watchmen while wanted: seized on the spot, no free blow from inside their reach
           try { interceptHit = require('./watch.js').intercept(state, 'player', turn); if (interceptHit) pushEvent(state, res, interceptHit.event); } catch { /* ignore */ }
@@ -226,7 +227,7 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
       if (actorId === 'player' && targetId && targetId !== 'player') {
         const tc = state.characters[targetId];
         // addressing someone who is not in the room (or is inside the keep behind a shut gate) is speech where you stand
-        if (!tc || tc.status !== 'alive' || tc.location !== loc || tc.hidden || Gates.insideKeep(state, tc)) targetId = null;
+        if (!tc || tc.status !== 'alive' || tc.location !== loc || tc.hidden || Gates.hiddenInKeep(state, tc)) targetId = null;
       }
       if (actorId !== 'player' && targetId && targetId !== 'player') { const tc = state.characters[targetId]; if (!tc || tc.location !== loc) return rejectResult(actorId, name, titleNameSafe(state, targetId) + ' is not here'); }
       const speakerName = actorId === 'player' ? 'You' : (actor.name || 'Someone');
@@ -519,7 +520,7 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
         if (actorId === 'player') {
           if (check.success) {
             const d = state.duel; d.active = false; d.result = 'escaped'; d.resolvedTurn = turn;
-            const dest = to || (routes[loc] || ['village_square'])[0]; state.player.location = dest; state.visual.sceneId = dest;
+            const dest = to || (routes[loc] || ['village_square'])[0]; state.player.location = dest; state.player.insideKeep = false; state.visual.sceneId = dest;
             pushEvent(state, res, { type: 'DUEL_END', actor: 'player', location: loc, payload: { result: 'escaped', to: dest }, visualCue: { type: 'SCENE', location: dest } });
             let fledHit = null; try { fledHit = require('./watch.js').intercept(state, 'player', turn); if (fledHit) pushEvent(state, res, fledHit.event); } catch { /* ignore */ }
             res.result = { escaped: true, to: dest, ...(fledHit ? { jailed: true, arrested: true } : {}) };
@@ -542,6 +543,7 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
       if (actorId !== 'player' && actor.inKeep && dest !== 'lord_castle') actor.inKeep = false;
       let fleeHit = null;
       if (actorId === 'player') {
+        state.player.insideKeep = false;
         state.visual.sceneId = dest;
         try { fleeHit = require('./watch.js').intercept(state, 'player', turn); if (fleeHit) pushEvent(state, res, fleeHit.event); } catch { /* ignore */ }
       }

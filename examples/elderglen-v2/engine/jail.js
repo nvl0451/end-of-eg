@@ -26,6 +26,7 @@ function jailPlayer(state, { by = 'the watch', byId = null, reason = 'your crime
   state.player.arrested = true;
   state.flags.playerArrested = true;
   state.player.location = 'lord_castle';
+  state.player.insideKeep = false;
   // the cell clears the open warrants for the offences already judged
   for (const w of ((state.legal && state.legal.warrants) || [])) if (w.status === 'open') { w.status = 'served'; w.servedTurn = t; }
   const msg = text || (death
@@ -53,6 +54,7 @@ function attemptEscape(state, { approach = 'stealth', rollPacket = null, turn = 
     const by = j.byName || j.by || 'the watch';
     state.player.jailed = null; state.player.arrested = false; state.flags.playerArrested = false;
     state.player.location = 'village_square';
+    state.player.insideKeep = false;
     // you slip out into the shadows: no one standing in the square can grab you the same instant you come up
     state.player.hidden = true;
     const msg = 'You get out of the cells under the keep (' + skill + ') and slip into the shadows of the square before ' + by + ' notices.';
@@ -90,6 +92,7 @@ function tickJail(state, turn) {
     const msg = 'The cell door opens after ' + j.nights + ' nights. The watch lets you out into the square; the sentence is served.';
     state.player.jailed = null; state.player.arrested = false; state.flags.playerArrested = false;
     state.player.location = 'village_square';
+    state.player.insideKeep = false;
     out.released = true;
     out.events.push({ type: 'RELEASED', actor: 'system', targets: ['player'], location: 'village_square', payload: { text: msg, untilTurn: j.untilTurn, reason: j.reason }, visualCue: null });
     try { state.journal.push(msg); } catch { /* ignore */ }

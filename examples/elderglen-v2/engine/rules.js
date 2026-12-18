@@ -292,19 +292,18 @@ function isFighterChar(ch) {
   const tag = [ch.id, ch.archetype, ch.station].filter(Boolean).join(' ');
   return FIGHTER_TAG.test(tag);
 }
-// Armed men who actually chase suspects: guards/watchmen/captains. The Lord and Lady rule from the keep and never
-// take search orders; spies and ordinary villagers are not beat constables.
+// Armed men who hunt suspects: guards/watchmen/captains AND the Lord's spies (who search better than guards do).
 function isPatrolGuard(ch) {
   if (!ch || ch.id === 'lord_harmon' || ch.id === 'lady_harmon') return false;
   const tag = [ch.id, ch.archetype, ch.station].filter(Boolean).join(' ');
-  if (/\bspy\b/i.test(tag)) return false;
-  return /guard|watch(?:man)?|captain|sergeant|soldier/i.test(tag);
+  return /\bspy\b|guard|watch(?:man)?|captain|sergeant|soldier/i.test(tag);
 }
+// Everyone the Lord's word reaches: the Lord himself, his guards, and his spies.
 function isWatchAuthority(state, ch) {
   if (!ch || ch.status !== 'alive') return false;
   if (ch.id === 'lord_harmon') return true;
-  const tag = String(ch.id || '') + ' ' + String(ch.archetype || '');
-  return /guard|captain|watch(?:man)?|sergeant/i.test(tag) && !/spy/i.test(String(ch.archetype || ''));
+  const tag = [ch.id, ch.archetype, ch.station].filter(Boolean).join(' ');
+  return /\bspy\b|guard|captain|watch(?:man)?|sergeant|soldier/i.test(tag);
 }
 // Word reaches the Lord and his watch (no extra RUMOR event; just their beliefs).
 function tellTheWatch(state, text, meta = {}) {
@@ -346,7 +345,7 @@ function shadowText(text) { return str(text, 60); }
 
 function describeScene(state, loc) {
   // characters inside a shut keep are not visible from the gate
-  const ch = actorsAlive(state).filter(c => c.location === loc && !c.hidden && !Gates.insideKeep(state, c)).map(c => c.name);
+  const ch = actorsAlive(state).filter(c => c.location === loc && !c.hidden && !Gates.hiddenInKeep(state, c)).map(c => c.name);
   const exits = (state.locations[loc] && state.locations[loc].exits) || routes[loc] || [];
   const out = { location: loc, exits, present: ch, timeOfDay: state.visual.timeOfDay, weather: state.visual.weather.type, lighting: state.visual.lighting.ambient, smoke: state.visual.atmosphere.smoke, fog: state.visual.atmosphere.fog };
   if (loc === 'lord_castle') out.gate = { space: 'castle_in', open: Gates.castleGateOpen(state) };

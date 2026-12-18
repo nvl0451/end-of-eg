@@ -10,6 +10,7 @@
 const { appendEvent } = require('./world.js');
 const Jail = require('./jail.js');
 const R = require('./rules.js');
+const Gates = require('./gates.js');
 
 const LOC_LABEL = { tavern: 'the Gilded Ram', village_square: 'the square', stables: 'the stables', herbalist_shack: "the herbalist's shack", lord_castle: 'the keep', forest: 'the forest' };
 
@@ -139,8 +140,14 @@ function tick(state, turn = null) {
     }
     if (h.location !== ploc) { h.arrivedTurn = null; continue; }
     if (Jail.isJailed(state)) { h.arrivedTurn = null; continue; }
+    // the watch on the gate step cannot see a player who is inside the hall behind the shut gate
+    if (Gates.playerInsideKeep(state)) continue;
     if (player.hidden) {
-      // they are searching the place they came to: hiding there does not save you
+      // they are searching the place they came to, but ordinary watchmen are no bloodhounds:
+      // hiding at the scene works until they stumble on you (spies are the ones who find hiders)
+      let found = false;
+      try { found = require('./hide.js').watchFindsHidden(state, h, t); } catch { found = false; }
+      if (!found) continue;
       player.hidden = false;
       out.events.push({ type: 'WATCH_FINDS_YOU', actor: h.id, targets: ['player'], location: ploc, payload: { text: h.name + ' searches the scene, finds your hiding place and hauls you out into the open.', hunterId: h.id, hunterName: h.name }, visualCue: null });
     }
@@ -188,8 +195,9 @@ function shelter(state, turn = null) {
   if (state.pendingEnding) return out;
   const alert = isAlert(state, t);
   if (alert) {
-    // the keep seals behind the villagers
-    if (state.story && state.story.gatesOpen && state.story.gatesOpen.castle_in) {
+    // the keep seals behind the villagers — unless the gate has been broken open (a broken gate stays open)
+    let gateBrokenNow = false; try { gateBrokenNow = require('./siege.js').gateBroken(state); } catch { /* ignore */ }
+    if (state.story && state.story.gatesOpen && state.story.gatesOpen.castle_in && !gateBrokenNow) {
       delete state.story.gatesOpen.castle_in;
       out.events.push({ type: 'GATE_CLOSED', actor: 'system', targets: [], location: 'lord_castle', payload: { gate: 'castle_in', label: 'the keep gate', text: 'The keep gate slams shut and the bar drops behind the guard.' }, visualCue: null });
     }

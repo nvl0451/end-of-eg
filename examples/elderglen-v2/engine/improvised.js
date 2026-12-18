@@ -7,7 +7,7 @@ const { resolveCheck } = require('./rng.js');
 const R = require('./rules.js');
 
 const KINDS = ['trap', 'device', 'charm', 'ritual', 'stunt', 'other'];
-const EFFECT_TYPES = ['damage', 'incapacitate', 'move', 'affect', 'heat', 'dispel'];
+const EFFECT_TYPES = ['damage', 'incapacitate', 'move', 'affect', 'heat', 'dispel', 'breach'];
 const TARGETS = ['entrant', 'all', 'witnesses'];
 
 function ensure(state) { if (!Array.isArray(state.improvised)) state.improvised = []; return state.improvised; }
@@ -31,6 +31,10 @@ function sanitizeObject(raw, state, ctx = {}) {
     else if (e.type === 'affect') { const d = {}; for (const k of ['fear', 'anger', 'trust', 'suspicion']) if (e.deltas && Number.isFinite(Number(e.deltas[k]))) d[k] = Math.round(clampNum(e.deltas[k], -0.25, 0.25) * 100) / 100; if (Object.keys(d).length) effects.push({ type: 'affect', target, deltas: d }); }
     else if (e.type === 'heat') effects.push({ type: 'heat', delta: Math.round(clampNum(e.delta, -2, 2)) });
     else if (e.type === 'dispel') effects.push({ type: 'dispel', target: 'ward' });
+    else if (e.type === 'breach') {
+      const mode = (e.mode === 'climb' || e.target === 'castle' || e.target === 'wall') ? 'climb' : 'destroy';
+      effects.push({ type: 'breach', target: mode === 'climb' ? 'castle' : 'gate', mode, power: Math.round(clampNum(e.power == null ? 1 : e.power, 1, 3)) });
+    }
   }
   if (!effects.length) return null;
   ensure(state);
@@ -48,15 +52,18 @@ function skillForKind(kind) { return kind === 'trap' ? 'stealth' : kind === 'stu
 
 function targetsFor(state, effect, { entrant = null, creatorId = 'player', location = null } = {}) {
   const loc = location || (entrant && entrant.location) || state.player.location;
-  const presentChars = (state.roster || []).map(id => state.characters[id]).filter(c => c && c.status === 'alive' && c.location === loc && c.id !== creatorId && !(Number(c.incapacitatedUntil) > ((state.meta && state.meta.turn) || 0)));
+  const t = (state.meta && state.meta.turn) || 0;
+  const presentChars = (state.roster || []).map(id => state.characters[id]).filter(c => c && c.status === 'alive' && c.location === loc && c.id !== creatorId && !(Number(c.incapacitatedUntil) > t));
+  // virtual watchmen standing here are people too: a dropped awning or blast catches them as well as villagers
+  const watchHere = ((state.watch && state.watch.hunters) || []).filter(h => h && h.status === 'alive' && h.location === loc && h.id !== creatorId && !(Number(h.incapacitatedUntil) > t));
   if (effect.target === 'entrant') {
     if (entrant && entrant.id !== creatorId && entrant.status === 'alive') return [entrant];
-    if (!entrant) return presentChars; // "now" effect: entrant means the people present
+    if (!entrant) return presentChars.concat(watchHere); // "now" effect: entrant means the people present
     return [];
   }
-  if (effect.target === 'witnesses') return presentChars.filter(c => !entrant || c.id !== entrant.id);
-  const all = presentChars.slice();
-  if (entrant && entrant.id !== creatorId && entrant.status === 'alive' && !all.includes(entrant)) all.push(entrant);
+  if (effect.target === 'witnesses') return presentChars.filter(c => !entrant || c.id !== entrant.id).concat(entrant ? [] : watchHere);
+  const all = presentChars.slice().concat(watchHere);
+  if (entrant && entrant.id !== creatorId && entrant.status === 'alive' && !all.some(x => x.id === entrant.id)) all.push(entrant);
   return all;
 }
 
@@ -70,6 +77,10 @@ function applyEffects(state, obj, { entrant = null, turn = null, creatorId = 'pl
       try { const magic = require('./magic.js'); const broken = magic.dispelWards(state, { location: loc, by: creatorId, turn: t }); if (broken.length) log.push('the ward breaks'); else log.push('no ward gives way'); } catch { /* ignore */ }
       continue;
     }
+    if (e.type === 'breach') {
+      try { const S = require('./siege.js'); const r = S.applyImprovisedBreach(state, { effect: e, by: creatorId, location: loc, turn: t }); if (r && r.log) log.push(r.log); } catch { /* ignore */ }
+      continue;
+    }
     const targets = targetsFor(state, e, { entrant, creatorId, location: loc });
     for (const ch of targets) {
       if (!ch || ch.id === creatorId) continue;
@@ -79,7 +90,14 @@ function applyEffects(state, obj, { entrant = null, turn = null, creatorId = 'pl
         let hp = hp0 - dmg; if (!e.lethal && hp < 1) hp = 1;
         ch.hp = Math.max(0, hp);
         if (ch.hp <= 0) { ch.status = 'dead'; ch.mode = 'dead'; ch.hidden = false; log.push(ch.name + ' is killed'); try { state.journal.push(ch.name + ' is killed.'); } catch { /* ignore */ } }
-        else log.push(ch.name + ' takes ' + dmg + ' damage');
+        else {
+          log.push(ch.name + ' takes ' + dmg + ' damage');
+          // watchmen are fighters: badly hurt, they go down (same 25% threshold as in combat)
+          if (ch.virtual && ch.hp <= Math.max(1, Math.round((Number(ch.maxHp) || 55) * 0.25))) {
+            ch.incapacitatedUntil = Math.max(Number(ch.incapacitatedUntil) || 0, t + 3);
+            log.push(ch.name + ' is knocked out');
+          }
+        }
       } else if (e.type === 'incapacitate') {
         const turns = Math.max(1, Math.min(5, Number(e.turns) || 1));
         ch.incapacitatedUntil = Math.max(Number(ch.incapacitatedUntil) || 0, t + turns);

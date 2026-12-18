@@ -67,7 +67,8 @@ Return ONLY this JSON object:
 function eventVisibleTo(state, evt, ch) {
   if (!evt) return false;
   // inside the keep behind a shut gate: the player's words and deeds at the gate step do not reach you
-  if (evt.actor === 'player' && Gates.insideKeep(state, ch)) return false;
+  // (unless the player has also gotten inside — climbed over the wall or came through a broken gate)
+  if (evt.actor === 'player' && Gates.hiddenInKeep(state, ch)) return false;
   if (evt.actor === ch.id) return true;
   const vis = String(evt.visibility || 'public');
   if (vis === 'public') return evt.location === null || evt.location === ch.location;
@@ -85,7 +86,8 @@ function eventVisibleTo(state, evt, ch) {
 function visiblePresent(state, ch) {
   const out = [];
   const chInside = Gates.insideKeep(state, ch);
-  if (ch.location === state.player.location && !state.player.hidden && !chInside && !(state.player && state.player.jailed)) out.push({ id: 'player', name: 'Player (' + state.player.identity + ')', archetype: 'stranger', status: 'alive', mode: 'player' });
+  const playerInside = Gates.playerInsideKeep(state);
+  if (ch.location === state.player.location && !state.player.hidden && !(chInside && !playerInside) && !(state.player && state.player.jailed)) out.push({ id: 'player', name: 'Player (' + state.player.identity + ')', archetype: 'stranger', status: 'alive', mode: 'player' });
   for (const c of presentAt(state, ch.location, ch.id)) {
     if (c.hidden) continue;
     if (!chInside && Gates.insideKeep(state, c)) continue; // gate step sees only the outside, never the hall inside
@@ -108,7 +110,7 @@ function buildObservation(state, ch, rollPacket, turn, ctx = {}) {
   const locInfo = state.locations[ch.location] || { exits: routes[ch.location] || [] };
   const vs = state.visual;
   const inside = Gates.insideKeep(state, ch);
-  const maybePlayerHere = ch.location === state.player.location && !inside && !(state.player && state.player.jailed);
+  const maybePlayerHere = ch.location === state.player.location && !(inside && !Gates.playerInsideKeep(state)) && !(state.player && state.player.jailed);
   const improvisedHere = IMP.visibleAt(state, ch);
   const watchLike = ch.id === 'lord_harmon' || R.isWatchAuthority(state, ch);
   const cityWatch = watchLike ? {
