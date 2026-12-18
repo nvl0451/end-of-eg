@@ -26,6 +26,10 @@ function fire(state, key, evt, effects) {
   const w = ensure(state); if (w.fired.includes(key)) return null;
   w.fired.push(key); addNews(state, evt); if (effects) try { effects(w); } catch { /* ignore */ } return evt;
 }
+// every fired living-world beat is the soft story taking precedence over the routine simulation; mark it in the ledger
+function fireArb(state, key, evt) {
+  try { const SR = require('./showrunner.js'); const arb = SR.arbitrate(state, 'story', 'living-world beat fired: ' + key, (evt && evt.payload && evt.payload.text) || ''); if (arb) require('./world.js').appendEvent(state, arb); } catch { /* ignore */ }
+}
 function mood(w, id, mood, untilTurn) { w.targetMood[id] = mood; w.moodUntil[id] = untilTurn; }
 
 // The culprit also acts unprompted (not only when pressure rises): plant, spin, lean on people, test the room.
@@ -66,14 +70,14 @@ function tick(state, turn) {
     const e = fire(state, 'mira_errand', mk('WORLD', 'Mira takes her basket and slips out of the Ram toward the market stalls — away from Bram\'s watch for once.', { kind: 'mira_errand', location: 'village_square' }), null);
     mood(w, 'mira', 'open', next);
     try { state.scheduled = state.scheduled || []; state.scheduled.push({ npc: 'mira', location: 'village_square', dueTurn: next, reason: 'errand' }); } catch { /* ignore */ }
-    if (e) events.push(e);
+    if (e) { events.push(e); fireArb(state, 'mira_errand', e); }
   }
   // --- the Lord's writ: law and order pressure the Ram ---
   if (turn >= 4 + off.lord && !played(state, 'lord_writ')) {
     const e = mk('WORLD', 'The Lord\'s writ is posted on the Gilded Ram: taxes and deeds are to be accounted for by dusk. Guards loiter in the square, asking who has been asking questions.', { kind: 'lord_writ', location: 'village_square' });
     if (fire(state, 'lord_writ', e, w2 => { w2.flags.lordWrit = true; })) {
       w.flags.lordWrit = true; mood(w, 'bram', 'tense', next); mood(w, 'lord_harmon', 'open', next);
-      events.push(e);
+      events.push(e); fireArb(state, 'lord_writ', e);
     }
   }
   // --- the Lady's intrigue: letters and whispers ---
@@ -82,7 +86,7 @@ function tick(state, turn) {
     if (fire(state, 'lady_intrigue', e, w2 => { w2.flags.ladyIntrigue = true; })) {
       mood(w, 'lady_harmon', 'open', next); mood(w, 'lord_harmon', 'tense', next);
       D.addNote(state, 'A sealed note from the keep is in circulation; Lady Harmon is collecting leverage.', { source: 'world', keywords: ['letter', 'note', 'lady', 'secrets', 'keep'] });
-      events.push(e);
+      events.push(e); fireArb(state, 'lady_intrigue', e);
     }
   }
   // --- Igan's brawl at the Ram: a public diversion ---
@@ -91,7 +95,7 @@ function tick(state, turn) {
     if (fire(state, 'igan_brawl', e, w2 => { w2.diversionTurn = next; })) {
       w.diversionTurn = next; mood(w, 'bram', 'tense', next); mood(w, 'igan', 'open', next);
       D.addNote(state, 'Igan and Bram came to blows in the Ram over Mira; the whole street was watching them, not their neighbours.', { source: 'world', keywords: ['brawl', 'fight', 'igan', 'bram', 'mira', 'tavern'] });
-      events.push(e);
+      events.push(e); fireArb(state, 'igan_brawl', e);
     }
   }
   // --- Elyra goes to the forest: the ward thins ---
@@ -100,7 +104,7 @@ function tick(state, turn) {
     if (fire(state, 'elyra_forest', e, w2 => { w2.flags.elyraAway = true; })) {
       w.flags.elyraAway = true; mood(w, 'elyra', 'open', next);
       try { state.scheduled = state.scheduled || []; state.scheduled.push({ npc: 'elyra', location: 'forest', dueTurn: next, reason: 'gathering herbs' }); } catch { /* ignore */ }
-      events.push(e);
+      events.push(e); fireArb(state, 'elyra_forest', e);
     }
   }
   // --- Bram locks up early ---
@@ -109,7 +113,7 @@ function tick(state, turn) {
     if (fire(state, 'bram_lockup', e, () => {})) {
       mood(w, 'bram', 'tense', next);
       D.addNote(state, 'Bram barred the taproom early and dragged a keg over the cellar hatch.', { source: 'world', keywords: ['bram', 'tavern', 'cellar', 'hatch', 'barred'] });
-      events.push(e);
+      events.push(e); fireArb(state, 'bram_lockup', e);
     }
   }
   // --- market day / fishwife gossip: another organic hint ---
@@ -118,7 +122,7 @@ function tick(state, turn) {
     if (fire(state, 'market_news', e, () => {})) {
       mood(w, 'mira', 'open', next);
       D.addNote(state, 'Market talk: a lantern crossed the square after midnight, and someone was washing up in a hurry before dawn.', { source: 'world', keywords: ['lantern', 'square', 'midnight', 'washed', 'hurry', 'dawn'] });
-      events.push(e);
+      events.push(e); fireArb(state, 'market_news', e);
     }
   }
   // --- the culprit acts proactively even if the player has done nothing ---

@@ -420,6 +420,7 @@ function createSkeleton(rawConfig) {
   seedItems(state);
   state.journal = ['A body has been found in Elderglen.'];
   appendEvent(state, { type: 'BOOT', actor: 'system', visibility: 'public', location: 'village_square', payload: { text: 'A body lies in the mud.' } });
+  try { require('./showrunner.js').init(state); } catch (e) { state.bootWarnings.push('showrunner init failed: ' + String(e && e.message || e).slice(0, 120)); }
   return state;
 }
 
@@ -667,6 +668,8 @@ function publicView(state) {
     cluesFound: state.clues.filter(c => c.found).map(c => ({ id: c.id, fragment: c.fragment, detail: c.detail, location: c.location, holder: c.holder, space: c.space, placeLabel: c.placeLabel, state: c.state, verified: !!c.verified, raw: !!c.raw, lost: c.state === 'destroyed' || !!c.lost, falseLead: !!c.falseLead, planted: !!c.planted, plantedExposed: !!c.plantedExposed, epic: !!c.epic })),
     casework: (() => { const CP = require('./counterplay.js'), D = require('./deduction.js'), Social = require('./social.js'), LW = require('./lifeworld.js'); const dv = D.publicView(state); return Object.assign({}, CP.publicView(state), { notebook: dv.notes, insights: dv.insights, credibility: dv.credibility, wrong: dv.wrong, completeFor: dv.completeFor, world: LW.publicView(state), social: Social.publicView(state) }); })(),
     story: ST.publicStory(state),
+    showrunner: (() => { try { return require('./showrunner.js').publicView(state); } catch { return null; } })(),
+    blast: (() => { try { return require('./blast.js').publicView(state); } catch { return { active: false }; } })(),
     items: player.inventory.map(id => itemView(state, id)).filter(Boolean),
     hereItems: Object.values(state.items || {}).filter(it => it && it.location === player.location && !it.holder && !it.consumed).map(it => ({ id: it.id, name: it.name, category: it.category })),
     visual: state.visual,

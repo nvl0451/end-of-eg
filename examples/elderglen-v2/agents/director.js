@@ -7,15 +7,19 @@ const E = require('../engine/epics.js');
 const CP = require('../engine/counterplay.js');
 const { buildSceneDigest } = require('../engine/digest.js');
 const ST = require('../engine/story.js');
+const SR = require('../engine/showrunner.js');
+const Blast = require('../engine/blast.js');
 
 const DIRECTOR_TIMEOUT_MS = Math.max(1000, Number(process.env.EG_DIRECTOR_TIMEOUT_MS) || 9000);
 const VALID_ORDERS = ['search', 'arrest', 'guard', 'report', 'summon', 'patrol', 'none'];
 const SYSTEM_DIRECTOR = (state) => {
   const menu = catalogFor('director').map(t => t.name + (t.required.length ? '(' + t.required.join(',') + ')' : '')).join(' ');
-  return `You are the DIRECTOR / DUNGEON MASTER of ELDERGLEN, a deterministic multi-agent RPG. You have a GLOBAL view: the whole world, the hidden truth, all characters, their states, beliefs, orders, clocks and this turn's resolved TurnReport. Characters are autonomous agents with their own voices; the engine already resolved every check and consequence.
+  const bible = SR.directorBibleFor(state);
+  return `You are the DIRECTOR / DUNGEON MASTER of ELDERGLEN, a deterministic multi-agent RPG — and this case's chosen storyteller: ${bible.name}. YOUR PERSONA (canon): voice — ${bible.style}; imagery you reach for — ${bible.imagery}; pacing — ${bible.pacing}; when you reach for a command, your taste favours: ${(bible.bias || []).join(', ')} (${bible.biasWords || ''}). Style sample (do not copy): ${bible.sample}. You have a GLOBAL view: the whole world, the hidden truth, all characters, their states, beliefs, orders, clocks and this turn's resolved TurnReport. Characters are autonomous agents with their own voices; the engine already resolved every check and consequence.
 YOUR ONLY OUTPUT:
 1) narration — 2–4 vivid sentences in ${state.config.language || 'English'} describing the scene, consequences and atmosphere of this turn. Never write or quote NPC dialogue (the SAY commands are shown separately and verbatim); never invent facts, characters, clues or outcomes that contradict TurnReport; never mention JSON, tools, prompts or AI.
 2) commands — 0–2 typed DIRECTOR tool calls to steer pacing/plot/atmosphere. Allowed tools (required args): ${menu}.
+SCENE CRAFT (hard rules for narration): stay in the player's scene — the people, words and consequences that reach the player here. At most ONE short cut to another place, and only if it truly changes the board. NEVER tour the keep, taproom, square and fog in the same paragraph. 2–4 sentences normally; 1–2 on a quiet beat, up to 5 on a turning point. Do not open every turn with weather or light unless the weather changed this turn. Do not reuse any construction listed in context.styleMemory (openings and repeated phrases). Do not restate the player's action; show what it changed. No NPC dialogue, no paraphrased speeches; show reactions through hands, doors, silence, distance. context.plan is the active beat sheet: play toward the next uncompleted beat without announcing it as a checklist; context.storySoFar is the chronicle so far — keep continuity. When context.blast.active is true the story is in ACT II — THE BLAST: narrate the explosion, the waking power and the village breaking; never resolve the player's choice for them; make the pressure physical.
 RULES: You do NOT decide stats, damage, discoveries, statuses, progress, trust deltas, or dialogue; the deterministic kernel already did. Never write or quote NPC lines. Use commands to add pressure, advance clocks, assign orders/search, dispatch patrols, trigger whitelisted events (fire_starts, blackout, chandelier_falls, brawl_starts, music_starts, bell_tolls, messenger_arrives, patrol_arrives, crowd_gathers, rumor_wave), spread rumours (rarely — max once every 3 turns), stage scenes (OPEN_SCENE {sceneId, location, participants?, params?{positions, rules, roleHints, venue, durationTurns}}, CLOSE_SCENE, DIRECT_BEAT {sceneId, beat} for accents like toast/blackout/guards_enter), change the venue (SET_VENUE {venue: 'tavern'|'fight_club'} — fight_club only if the player owns the Ram), open/close story gates (SET_GATE {space: 'hut_in'|'castle_in'|'forest', open?, reason?}), schedule arrivals, or set weather/fog/smoke/lighting/camera/sound. sceneDigest tells you what ACTUALLY happened in the 60fps diorama and among live minds; story tells you the investigation state (clues/gates/witnesses/omen/heat); use them to pace act II/III. Never exceed 2 commands. If nothing is needed, return []. Vary your commands across turns and keep continuity with recentNarrations — do not repeat the same tool robotically every turn.
 CONSTRAINTS FROM THE KERNEL: sceneDigest tells you what really happened in the 60fps diorama and among live minds (actors zones/actions/intents, fire, active scene, liveBeats/liveEvents) — never contradict it; story tells you the investigation state (clues found/destroyed, gates open, witnesses who spoke, omen, heat, standing, layers, verdict) without leaking it as narration mechanics. SET_ORDER {npc, order} must use one of validOrders in the context and an npc from characters; DISPATCH_PATROL {guards, location} may ONLY use ids listed in guardsAlive (if guardsAlive is empty, do NOT dispatch a patrol — choose another tool or none); ADVANCE_CLOCK {clock} requires a clock name from validClocks (never send it empty); the day clock (dawn) advances on its own — never advance it, use lord_patience or rumor_fire only; SET_VENUE fight_club only when canSetFightClub is true; SET_GATE changes story gates only with a story reason; DIRECT_BEAT is an accent in an active scene, never a forced emotion or line of dialogue. epics.active is canon: narrate its stage and boss consequences (serpent under the keep, mere spirit, drowned church) and never resolve or skip an epic stage yourself. casework is the cat-and-mouse pressure: never quote its numbers or hidden pressure to the player, but treat COUNTER_TELL / POWER_MOVE / CLUE_TAMPERED / WITNESS_SILENCED / TAMPER_FOILED / FLIGHT_WARNING events as canon — the cornered culprit strikes at evidence, witnesses and the stranger's reputation through their own leverage; make the rising desperation felt in the room (a slammed cellar door, a guard's writ, a carriage being readied) without naming the culprit or revealing hidden values.
 RUMOURS ARE BACKSTAGE: rumours in the context (rumors, hidden beliefs, SPREAD_RUMOR) are the village's undercurrent. In narration NEVER report "a rumour is spreading", never quote gossip as a bulletin, and never expose the rumour machinery. Let the tension surface indirectly: averted eyes, lowered voices, a table going quiet, sudden wariness, a hard look from a guard — make the player FEEL the paranoia, not read its mechanics.
@@ -58,7 +62,14 @@ function buildDirectorContext(state, report, opts = {}) {
     scenes: state.scenes.filter(s => s.open), scheduled: state.scheduled, rumors: Object.values(state.rumors).slice(-4),
     visual: { sceneId: state.visual.sceneId, timeOfDay: state.visual.timeOfDay, weather: state.visual.weather, atmosphere: state.visual.atmosphere, lighting: state.visual.lighting.ambient, colorGrade: state.visual.colorGrade },
     atmosphereText: visualText(state),
-    recentNarrations: (state.recent || []).slice(-3).map(r => ({ turn: r.turn, location: r.loc, narration: r.narration })),
+    director: SR.directorStyleNote(state),
+    plan: (() => { const p = SR.ensurePlan(state); return { act: p.act, chapter: p.chapter, beats: (p.beats || []).map(b => ({ id: b.id, title: b.title, goal: b.goal, done: !!b.done })), next: ((p.beats || []).find(b => !b.done) || null), completed: (p.completed || []).length }; })(),
+    storySoFar: (state.chronicle && state.chronicle.storySoFar) || '',
+    preludeSummary: (SR.ensure(state).prelude && SR.ensure(state).prelude.summary) || '',
+    blast: (() => { const bv = Blast.publicView(state); return bv && bv.active ? bv : null; })(),
+    arbitration: SR.arbitrationCounts(state),
+    styleMemory: (() => { const rec = (state.recent || []).slice(-8); const txt = rec.map(r => String(r.narration || '').toLowerCase()); const grams = {}; for (const t of txt) { const w = t.replace(/[^a-z' ]+/g, ' ').split(/\s+/).filter(x => x.length > 2); for (let i = 0; i + 2 < w.length; i++) { const g = w.slice(i, i + 3).join(' '); grams[g] = (grams[g] || 0) + 1; } } const repeated = Object.entries(grams).filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1]).slice(0, 10).map(x => x[0]); const openers = rec.slice(-4).map(r => String(r.narration || '').split(/[.!?—]/)[0].trim().slice(0, 48)).filter(Boolean); return { openers, repeated }; })(),
+    recentNarrations: (state.recent || []).slice(-4).map(r => ({ turn: r.turn, location: r.loc, narration: r.narration })),
     recentDirectorRejections: (state.meta && Array.isArray(state.meta.directorRejections) ? state.meta.directorRejections.slice(-4) : []),
     epics: E.epicContext(state),
     casework: CP.directorView(state),
@@ -89,7 +100,7 @@ async function runDirector({ state, report, client, bodyDigest = null }) {
   let narration = '', rawCommands = [];
   let res;
   try {
-    res = await client.call({ kind: 'director', agent: 'director', system: SYSTEM_DIRECTOR(state), user: JSON.stringify(context), maxTokens: 300, temperature: 0.6, timeoutMs: DIRECTOR_TIMEOUT_MS, maxRetries: 0, sessionKey: state.meta.sessionId + ':director', reasoningEffort: 'none' });
+    res = await client.call({ kind: 'director', agent: 'director', system: SYSTEM_DIRECTOR(state), user: JSON.stringify(context), maxTokens: 360, temperature: 0.72, timeoutMs: DIRECTOR_TIMEOUT_MS, maxRetries: 0, sessionKey: state.meta.sessionId + ':director', reasoningEffort: 'none' });
   } catch (e) { throw new Error('Director call failed (no fallback): ' + str(e && e.message ? e.message : String(e), 300)); }
   const raw = res && res.json && typeof res.json === 'object' ? res.json : null;
   if (!raw) throw new Error('Director call failed (no fallback): empty response');
@@ -109,7 +120,14 @@ async function runDirector({ state, report, client, bodyDigest = null }) {
       applied.push({ tool: v.name, args: v.args, events: r.events, result: r.result });
       cues.push(...(r.visualCues || []));
       count++;
-    } else rejected.push({ tool: v.name, reason: r.rejected || 'rejected by engine' });
+      if (['SET_ORDER', 'TRIGGER_EVENT', 'OPEN_SCENE', 'SCHEDULE_ARRIVAL', 'SET_GATE', 'SET_PRESSURE', 'ADVANCE_CLOCK', 'SET_VENUE'].includes(v.name)) {
+        try { const arb = SR.arbitrate(state, 'story', 'director ' + v.name + ' steered the world', JSON.stringify(v.args).slice(0, 160)); if (arb) { const W = require('../engine/world.js'); W.appendEvent(state, arb); } } catch { /* ignore */ }
+      }
+    } else {
+      const reason = r.rejected || 'rejected by engine';
+      rejected.push({ tool: v.name, reason });
+      try { const arb = SR.arbitrate(state, 'mechanics', 'director command rejected', v.name + ' — ' + String(reason).slice(0, 160)); if (arb) { const W = require('../engine/world.js'); W.appendEvent(state, arb); } } catch { /* ignore */ }
+    }
   }
   if (rejected.length) {
     state.meta.directorRejections = (state.meta.directorRejections || []).concat(rejected.map(r => ({ turn: state.meta.turn, tool: r.tool || null, reason: String(r.reason || '').slice(0, 100) }))).slice(-8);

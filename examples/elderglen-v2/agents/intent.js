@@ -5,7 +5,7 @@ const { catalogFor } = require('../engine/registry.js');
 const C = require('../engine/item-catalog.js');
 const E = require('../engine/epics.js');
 
-const PLAYER_TOOLS = catalogFor('character').filter(t => ['GATE', 'STORY_ERRAND', 'STORY_SOCIAL', 'READ_OMEN', 'MOVE', 'LOOK', 'SEARCH', 'SAY', 'INTERACT', 'USE_ITEM', 'TAKE_ITEM', 'GIVE_CLUE', 'SHARE_RUMOR', 'LIE', 'DROP_PROP', 'FOLLOW', 'HIDE', 'REPORT', 'DETAIN', 'ATTACK', 'DEFEND', 'CHALLENGE_DUEL', 'FLEE', 'STEAL', 'OFFER', 'SEDUCE', 'HELP', 'THREATEN', 'ACCUSE', 'CONFESS', 'WAIT', 'EPIC_ACT', 'VERIFY_CLUE', 'SECURE_WITNESS', 'WATCH_SCENE', 'DEDUCE'].includes(t.name)).map(t => t.name);
+const PLAYER_TOOLS = catalogFor('character').filter(t => ['GATE', 'STORY_ERRAND', 'STORY_SOCIAL', 'READ_OMEN', 'MOVE', 'LOOK', 'SEARCH', 'SAY', 'INTERACT', 'USE_ITEM', 'TAKE_ITEM', 'GIVE_CLUE', 'SHARE_RUMOR', 'LIE', 'DROP_PROP', 'FOLLOW', 'HIDE', 'REPORT', 'DETAIN', 'ATTACK', 'DEFEND', 'CHALLENGE_DUEL', 'FLEE', 'STEAL', 'OFFER', 'SEDUCE', 'HELP', 'THREATEN', 'ACCUSE', 'CONFESS', 'WAIT', 'EPIC_ACT', 'VERIFY_CLUE', 'SECURE_WITNESS', 'WATCH_SCENE', 'DEDUCE', 'BLAST_ACT'].includes(t.name)).map(t => t.name);
 
 const NAME_TITLES = new Set(['lord', 'lady', 'red', 'old', 'young', 'the', 'sir', 'madam', 'miss', 'master', 'captain']);
 const MOVE_VERB_SRC = 'go|walk|head|travel|move|run|leave|return|ride|come|flee|escape|slip|sneak|cross|approach|stride|stroll|wander|hurry|rush|proceed|set off|make (?:my|our|your|his|her|their) way|make for|march|climb|descend';
@@ -147,6 +147,10 @@ function parseRules(text, state) {
   if (!raw) return intents;
   // thinking actions are recognised on the whole utterance before movement parsing (descriptive words like 'stride' or 'stables' inside evidence text must not turn them into MOVE)
   const lowerAll = raw.toLowerCase();
+  // Act II — The Blast: freeform action maps to a blast beat while the powder keg is going off
+  if (state.blast && state.blast.active && !state.blast.outcome && /\b(fight|stand (?:and )?fight|attack|strike|slay|hold (?:the|my) ground|draw (?:my )?(?:sword|blade|knife)|rally|gather|raise the village|claim|take (?:the )?(?:ram|tavern|keep|village|throne)|seize|barricade|bargain|parley|negotiate|treat|pact|bind|placate|ride out|ride away|ride south|flee|escape|run (?:for|to)|leave (?:the|this) village|mount|take (?:a|the) horse|hide|shelter|take cover|duck|stay low|lie low|help|save|rescue|shield|evacuate|pull .* out|protect)\b/i.test(lowerAll)) {
+    try { const Blast = require('../engine/blast.js'); intents.push({ tool: 'BLAST_ACT', args: { action: Blast.classifyAction(raw) } }); return intents; } catch { /* fall through */ }
+  }
   if (/\b(verify|authenticate|confirm|certify|corroborate|validate)\b|\b(double[- ]?check|prove)\b.{0,20}\b(evidence|clue|letter|strap|prints|token)\b/i.test(lowerAll)) {
     const cm = /\b(?:clue\s*(?:id\s*)?)?([cemfp]\d{1,2})\b/i.exec(lowerAll);
     const t0 = findCharacter(raw, state);
@@ -160,7 +164,9 @@ function parseRules(text, state) {
     if (/\b(where|there|present|opportunity|saw|seen|access|keys?)\b/i.test(lowerAll)) slots.push('presence');
     const ids = []; const reId = /\b([cemfp]\d{1,2})\b/gi; let mm; while ((mm = reId.exec(lowerAll))) ids.push(mm[1].toLowerCase());
     const t0 = findCharacter(raw, state);
-    intents.push({ tool: 'DEDUCE', args: { ...(t0 ? { suspect: t0 } : {}), ...(slots.length === 1 ? { slot: slots[0] } : {}), claim: raw.slice(0, 400), ...(ids.length ? { evidenceIds: Array.from(new Set(ids)) } : {}) } });
+    const pri = /\b(why|motive|reason)\b/i.test(lowerAll) ? 'motive' : /\b(how|method|means|weapon)\b/i.test(lowerAll) ? 'method' : /\b(where|there|present)\b/i.test(lowerAll) ? 'presence' : null;
+    const slotPick = slots.length === 1 ? slots[0] : pri;
+    intents.push({ tool: 'DEDUCE', args: { ...(t0 ? { suspect: t0 } : {}), ...(slotPick ? { slot: slotPick } : {}), claim: raw.slice(0, 400), ...(ids.length ? { evidenceIds: Array.from(new Set(ids)) } : {}) } });
     return intents;
   }
   let rest = raw;
@@ -183,7 +189,9 @@ function parseRules(text, state) {
     if (/\b(why|motive|reason|wanted|needed|cover|silence|lied|lie|planted|frame)\b/i.test(lowerRest)) slots.push('motive');
     if (/\b(where|there|present|opportunity|saw|seen|access|keys?)\b/i.test(lowerRest)) slots.push('presence');
     const ids = []; const reId = /\b([cemfp]\d{1,2})\b/gi; let mm; while ((mm = reId.exec(lowerRest))) ids.push(mm[1].toLowerCase());
-    push('DEDUCE', { ...(target ? { suspect: target } : {}), ...(slots.length === 1 ? { slot: slots[0] } : {}), claim: rest.slice(0, 400), ...(ids.length ? { evidenceIds: Array.from(new Set(ids)) } : {}) });
+    const pri = /\b(why|motive|reason)\b/i.test(lowerRest) ? 'motive' : /\b(how|method|means|weapon)\b/i.test(lowerRest) ? 'method' : /\b(where|there|present)\b/i.test(lowerRest) ? 'presence' : null;
+    const slotPick = slots.length === 1 ? slots[0] : pri;
+    push('DEDUCE', { ...(target ? { suspect: target } : {}), ...(slotPick ? { slot: slotPick } : {}), claim: rest.slice(0, 400), ...(ids.length ? { evidenceIds: Array.from(new Set(ids)) } : {}) });
     return intents;
   }
 
@@ -275,7 +283,7 @@ function parseRules(text, state) {
     if (!storyAny) {
       if (/\b(earn|gain|build|win)\b.{0,20}\b(trust|confidence|favour|favor|friendship)\b/i.test(lowerRest) && target) { push('STORY_SOCIAL', { target, act: 'socialize', text: rest.slice(0, 220) }); storyAny = true; }
       else if (/\b(do|run|perform|swear)\b.{0,20}\b(a )?(favour|favor|errand|service)\b/i.test(lowerRest) && target) { push('STORY_SOCIAL', { target, act: 'favor', text: rest.slice(0, 220) }); storyAny = true; }
-      else if (/\b(pay|bribe|tip|hand (over )?(some )?coins?)\b/i.test(lowerRest) && target) { const cm = /(\d+)\s*coins?/i.exec(lowerRest); const wm = /\b(one|two|three|four|five|six|seven|eight|nine|ten)\s+coins?\b/i.exec(lowerRest); const words = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 }; push('STORY_SOCIAL', { target, act: 'pay', coins: cm ? Number(cm[1]) : wm ? words[wm[1].toLowerCase()] : 4 }); storyAny = true; }
+      else if (/\b(pay|bribe|tip|hand (over )?(some )?coins?)\b/i.test(lowerRest) && target && !/\bpay(?:ing|s|ed)?\s+for\b/i.test(lowerRest)) { const cm = /(\d+)\s*coins?/i.exec(lowerRest); const wm = /\b(one|two|three|four|five|six|seven|eight|nine|ten)\s+coins?\b/i.exec(lowerRest); const words = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 }; push('STORY_SOCIAL', { target, act: 'pay', coins: cm ? Number(cm[1]) : wm ? words[wm[1].toLowerCase()] : 4 }); storyAny = true; }
     }
   }
   if (storyAny) return intents;

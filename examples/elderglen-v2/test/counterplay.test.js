@@ -11,7 +11,7 @@ const { observationForNpc } = require('../engine/story.js');
 const { parseRules } = require('../agents/intent.js');
 const D = require('../engine/deduction.js');
 
-function mk(seed = 41006, cfg = {}) {
+function mk(seed = 20078, cfg = {}) {
   const s = W.createSkeleton({ maxChars: 6, seed, persona: 'a detective', godEntity: 'Hermes', difficulty: 'standard', ...cfg });
   s.agentSessions = {}; for (const id of s.roster) s.agentSessions[id] = { history: [] };
   s.meta.sessionId = 'cp-' + seed; s.meta.turn = 3;
@@ -31,7 +31,7 @@ function setDay(s) { s.visual.timeOfDay = 'morning'; s.story.time = 'day'; s.sto
 function verifyClue(s, id) { const c = s.clues.find(x => x.id === id); c.found = true; c.verified = true; c.raw = false; c.state = 'found'; return c; }
 
 test('1 honest info: no omniscient clue counter in NPC observations; domain/witness awareness only', () => {
-  const s = mk(41006); // killer bram, domain tavern
+  const s = mk(20078); // killer bram, domain tavern
   const bram = s.characters.bram;
   let obs = observationForNpc(s, bram);
   assert.equal(obs.cluesTheStrangerHasFound, undefined, 'global found count leaked to NPCs before');
@@ -46,14 +46,14 @@ test('1 honest info: no omniscient clue counter in NPC observations; domain/witn
   const cw = CP.ensure(s);
   assert.ok((cw.awareness.bram || []).length > 0);
   // searching in an open field with nobody from the domain leaves the killer unwarned (unless present)
-  const s2 = mk(41006); s2.player.location = 'village_square'; s2.characters.bram.location = 'tavern';
+  const s2 = mk(20078); s2.player.location = 'village_square'; s2.characters.bram.location = 'tavern';
   CP.addLead(s2, 'village_square', 'lead', 'test');
   act(s2, 'SEARCH', { target: 'the stalls' }, { observation: 1 });
   assert.ok(!(CP.ensure(s2).awareness.bram || []).some(x => x.kind === 'saw_search'), 'absent non-domain killer did not see the square search');
 });
 
 test('3/4/6 (no shopping list): there is no unfound-clue list; contextual search is focused, blind search is noisy, clues and talk feed the notebook', () => {
-  const s = mk(41006); setDay(s); // forest has c3 + c9
+  const s = mk(20078); setDay(s); // forest has c3 + c9
   const view = W.publicView(s);
   assert.ok(!('leads' in view.casework), 'no lead shopping list in public view');
   assert.ok(view.casework.notebook.length >= 1, 'notebook starts with what the case publicly says');
@@ -69,7 +69,7 @@ test('3/4/6 (no shopping list): there is no unfound-clue list; contextual search
   assert.equal(CP.ensure(s).exposure >= 2, true);
   // focused search only when the player uses something they actually learned (here: the clearing from a conversation/note)
   D.addNote(s, 'A stablehand mentioned the clearing behind the trees.', { keywords: ['clearing', 'trees'] });
-  const s3 = mk(41006); setDay(s3); s3.player.location = 'forest';
+  const s3 = mk(20078); setDay(s3); s3.player.location = 'forest';
   D.addNote(s3, 'You heard about the clearing and the old cart track.', { keywords: ['clearing', 'track', 'cart'] });
   const rf2 = act(s3, 'SEARCH', { target: 'the clearing and the cart track' }, { observation: 1 });
   assert.equal(rf2.result.lead, true);
@@ -80,7 +80,7 @@ test('3/4/6 (no shopping list): there is no unfound-clue list; contextual search
 });
 
 test('5 verify: raw clue becomes verified and tamper-proof; planted and false leads are exposed by verification', () => {
-  const s = mk(41006); setDay(s); s.player.location = 'forest'; D.addNote(s, 'You heard about the clearing.', { keywords: ['clearing'] });
+  const s = mk(20078); setDay(s); s.player.location = 'forest'; D.addNote(s, 'You heard about the clearing.', { keywords: ['clearing'] });
   s.meta.turn = 3;
   const r = act(s, 'SEARCH', { target: 'the clearing' }, { observation: 1 });
   const id = r.result.found.find(x => /^c/.test(x) || true);
@@ -110,14 +110,14 @@ test('5 verify: raw clue becomes verified and tamper-proof; planted and false le
   const assess = CP.assessAccusation(s, 'x', [planted.id]);
   assert.equal(assess.verifiedBase, 1, 'only the earlier genuine verified clue counts; planted evidence does not');
   // a false base clue verifies as a false lead
-  const s2 = mk(41006); const fc = s2.clues.find(c => c.category === 'false'); fc.found = true; fc.raw = true; s2.meta.turn = 4;
+  const s2 = mk(20078); const fc = s2.clues.find(c => c.category === 'false'); fc.found = true; fc.raw = true; s2.meta.turn = 4;
   const fv = act(s2, 'VERIFY_CLUE', { clueId: fc.id }, { observation: 1 });
   assert.equal(fv.result.falseLead, true); assert.equal(fc.falseLead, true);
   assert.ok(s2.eventLog.some(e => e.type === 'CLUE_VERIFIED' && e.payload.falseLead));
 });
 
 test('6 living witness: speaking makes them fragile; killer can silence an unsecured witness; securing protects testimony and is required for some chains', () => {
-  const s = mk(41006); const mira = s.characters.mira; s.player.location = mira.location;
+  const s = mk(20078); const mira = s.characters.mira; s.player.location = mira.location;
   verifyClue(s, 'c7'); // pressure: one verified side clue + witness = 25 (spooked)
   // Mira speaks (as RT would set it)
   s.story.witnessBroken.mira = true; s.meta.turn = 4;
@@ -151,7 +151,7 @@ test('6 living witness: speaking makes them fragile; killer can silence an unsec
 });
 
 test('7 watch scene: watching the location foils tampering and raises pressure; the clue survives', () => {
-  const s = mk(41006); setDay(s); s.player.location = 'forest'; verifyClue(s, 'c1'); verifyClue(s, 'c2'); D.addNote(s, 'You heard about the clearing.', { keywords: ['clearing'] }); s.meta.turn = 4;
+  const s = mk(20078); setDay(s); s.player.location = 'forest'; verifyClue(s, 'c1'); verifyClue(s, 'c2'); D.addNote(s, 'You heard about the clearing.', { keywords: ['clearing'] }); s.meta.turn = 4;
   const r = act(s, 'SEARCH', { target: 'the clearing' }, { observation: 1 });
   const id = r.result.found[0]; const clue = s.clues.find(c => c.id === id); const cw = CP.ensure(s);
   // killer knows the raw clue
@@ -167,7 +167,7 @@ test('7 watch scene: watching the location foils tampering and raises pressure; 
 });
 
 test('7/9/8 escalation: aware killer destroys raw clues, plants traps, and power moves differ per character; pressure rises with verified evidence', () => {
-  const s = mk(41006); const cw = CP.ensure(s);
+  const s = mk(20078); const cw = CP.ensure(s);
   // give the killer an aware raw clue at the tavern (Bram domain) and real pressure from verified evidence
   const c = s.clues.find(x => x.id === 'c1'); c.found = true; c.raw = true; c.state = 'found'; c.location = 'tavern'; c.placeLabel = 'the great hall';
   verifyClue(s, 'c2'); verifyClue(s, 'c3'); verifyClue(s, 'c7'); verifyClue(s, 'c8'); verifyClue(s, 'c9');
@@ -180,7 +180,7 @@ test('7/9/8 escalation: aware killer destroys raw clues, plants traps, and power
   assert.equal(cw.powerUsed, true);
   assert.ok(c.state === 'destroyed' || c.lost, 'raw clue destroyed by the tavern hearth/power');
   // the killer now plants a trap when aware of nothing (power already spent; pressure from verified evidence)
-  const s2 = mk(41006); const cw2 = CP.ensure(s2); cw2.killer = 'bram';
+  const s2 = mk(20078); const cw2 = CP.ensure(s2); cw2.killer = 'bram';
   verifyClue(s2, 'c2'); verifyClue(s2, 'c3'); verifyClue(s2, 'c7'); verifyClue(s2, 'c8'); verifyClue(s2, 'c9');
   cw2.powerUsed = true; s2.meta.turn = 6; cw2.nextSabotageTurn = 6;
   CP.afterTurn(s2, 6);
@@ -191,7 +191,7 @@ test('7/9/8 escalation: aware killer destroys raw clues, plants traps, and power
   // all six core characters have distinct leverage powers with concrete effects
   const names = new Set();
   for (const id of ['lord_harmon', 'lady_harmon', 'elyra', 'igan', 'bram', 'mira']) {
-    const st = mk(41006); const c3 = CP.ensure(st); c3.killer = id;
+    const st = mk(20078); const c3 = CP.ensure(st); c3.killer = id;
     const raw = st.clues.find(x => x.id === 'c2'); raw.found = true; raw.raw = true; raw.state = 'found'; raw.location = 'herbalist_shack';
     CP.notify(st, id, 'saw', 'raw', { clueId: 'c2' });
     const p = CP.powerFor(id); names.add(p.name);
@@ -203,7 +203,7 @@ test('7/9/8 escalation: aware killer destroys raw clues, plants traps, and power
 });
 
 test('9 pressure & flight: verified chain + witness push pressure to desperate; warning first, then the killer flees if not accused', () => {
-  const s = mk(41006, { difficulty: 'standard' }); const cw = CP.ensure(s);
+  const s = mk(20078, { difficulty: 'standard' }); const cw = CP.ensure(s);
   const vite = ['c1', 'c2', 'c3', 'c7', 'c8', 'c9'];
   for (const id of vite) { const c = s.clues.find(x => x.id === id); c.found = true; c.verified = true; c.raw = false; c.definitive = /^c[123]$/.test(id); }
   s.story.witnessBroken.mira = true; cw.witness.mira = { id: 'mira', spoken: true, secured: true, retracted: false, lockUntil: 0, known: false };
@@ -226,7 +226,7 @@ test('9 pressure & flight: verified chain + witness push pressure to desperate; 
 });
 
 test('10 trial clash: a verified theory (presence/method/motive) + witness convicts; without the deduction it collapses with defense and heat', () => {
-  const s = mk(41006); const killer = s.truth.killer_id; s.player.location = s.characters[killer].location;
+  const s = mk(20078); const killer = s.truth.killer_id; s.player.location = s.characters[killer].location;
   const first4 = s.clues.slice(0, 4); first4.forEach(c => { c.found = true; c.raw = true; c.state = 'found'; });
   const heat0 = s.player.heat;
   const fail = act(s, 'ACCUSE', { target: killer, evidence: first4.map(c => c.id), reason: 'too fast' });
@@ -259,7 +259,7 @@ test('10 trial clash: a verified theory (presence/method/motive) + witness convi
 });
 
 test('parser maps natural language to VERIFY_CLUE, SECURE_WITNESS and WATCH_SCENE', () => {
-  const s = mk(41006); s.player.location = 'tavern';
+  const s = mk(20078); s.player.location = 'tavern';
   let p = parseRules('I verify the evidence c1 with Igan to confirm it is genuine', s);
   assert.equal(p[0].tool, 'VERIFY_CLUE'); assert.equal(p[0].args.clueId, 'c1'); assert.equal(p[0].args.with, 'igan');
   p = parseRules('I protect Mira\'s testimony and take her sworn statement', s);

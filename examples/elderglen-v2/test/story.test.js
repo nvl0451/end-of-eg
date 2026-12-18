@@ -80,9 +80,9 @@ test('space-scoped search: hut interior clues stay hidden until the ward gate is
 });
 
 test('evidence presentation: GIVE_CLUE to an evidence witness breaks them; presenting traces + witness to the killer produces a confession', () => {
-  // find a magic/evidence witness seed: bram is an evidence witness on seed 104 (witness2)
-  const seed = 104, s = mk(seed), cs = SC.generateCase(seed);
-  const w = cs.witness2 || cs.witness;
+  // find an evidence-witness seed: on seed 17 Bram is the principal witness and breaks when shown c1
+  const seed = 17, s = mk(seed), cs = SC.generateCase(seed);
+  const w = cs.witness;
   assert.equal(w.who, 'bram'); assert.equal(w.breaksBy.kind, 'evidence'); assert.equal(w.breaksBy.clue, 'c1');
   s.player.location = s.characters.bram.location;
   // mark c1 + two other clues found directly (kernel evidence in hand)
@@ -182,7 +182,11 @@ test('deduction & accusation: a theory needs presence/method/motive insights, we
   assert.equal(s2.story.verdict, 'solved');
   assert.equal(s2.progress.murderSolved, true);
   ST.afterTurn(s2, 5);
-  assert.ok(s2.pendingEnding && s2.pendingEnding.reason === 'solved');
+  // v4: the verdict ignites Act II — The Blast instead of ending the story immediately
+  assert.equal(s2.pendingEnding, undefined, 'no immediate ending on the verdict');
+  assert.ok(s2.blast && s2.blast.active, 'solving the murder ignites the blast');
+  assert.ok(s2.eventLog.some(e => e.type === 'BLAST_IGNITES'), 'blast ignition event recorded');
+  assert.ok(s2.showrunner.arbitrations.some(a => a.winner === 'story' && /powder keg/.test(a.topic)), 'arbitration records the story overriding the solved->ending mechanic');
 });
 
 test('gates & errands: REPORT needs a lead then opens the keep pass; disguise needs a spy cloak; errands + effects', () => {

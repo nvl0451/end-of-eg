@@ -6,7 +6,9 @@ const { createSkeleton, appendEvent, normalizeLocation, publicView, visualText, 
 const { executeTool, executeDirectorTool, PRIORITY } = require('./commit.js');
 const R = require('./rules.js');
 const { parseIntent } = require('../agents/intent.js');
-const { buildCharacterContext, buildContextFromObservation, runCharacterBatch } = require('../agents/character.js');
+const { buildCharacterContext, buildContextFromObservation, runCharacterBatch, refineSceneDialogue } = require('../agents/character.js');
+const Blast = require('./blast.js');
+const SR = require('./showrunner.js');
 const { runDirector } = require('../agents/director.js');
 const { runStartAgent } = require('../agents/start.js');
 const { runChapterAgent } = require('../agents/chapter.js');
@@ -73,6 +75,9 @@ function eventText(e) {
     case 'STORY_VERDICT': return p.text || `Case verdict: ${p.verdict}`;
     case 'STORY_SOCIAL': return `You ${p.act === 'socialize' ? 'spend time with' : p.act === 'favor' ? 'do a favour for' : p.act === 'pay' ? 'pay' : p.act === 'threaten' ? 'threaten' : p.act === 'present' ? 'show evidence to' : 'approach'} ${p.target ? (state.characters[p.target] ? state.characters[p.target].name : p.target) : 'them'}.${p.text ? ' ' + p.text : ''}`;
     case 'ERRAND': return p.text || `You run an errand (${p.kind}).`;
+    case 'STORY_OVER_MECHANICS': case 'MECHANICS_OVER_STORY': case 'COMPROMISE':
+    case 'BLAST_IGNITES': case 'BLAST_STAGE': case 'BLAST_BOSS': case 'BLAST_PEAK': case 'BLAST_DAMAGE': case 'BLAST_ACTION': case 'BLAST_OUTCOME':
+      return p.text || `${e.actor}: ${e.type}`;
     default: return p.text || `${e.actor}: ${e.type}`;
   }
 }
@@ -183,6 +188,7 @@ function processTurnStart(state, turn) {
       const from = ch.location; ch.location = s.location; ch.hidden = false;
       const e = appendEvent(state, { type: 'ARRIVE', actor: ch.id, location: s.location, payload: { from, to: s.location, reason: s.reason || '' }, visualCue: { type: 'NPC_ARRIVE', actor: ch.id, location: s.location } });
       events.push(e.id); cues.push({ type: 'NPC_ARRIVE', actor: ch.id, location: s.location });
+      if (from !== s.location) { try { const SR = require('./showrunner.js'); const arb = SR.arbitrate(state, 'story', 'a story beat pulled ' + ch.name + ' off the daily routine', (s.reason ? s.reason + ': ' : '') + from + ' -> ' + s.location); if (arb) { const ae = appendEvent(state, arb); events.push(ae.id); } } catch { /* ignore */ } }
     }
   }
   for (const id of state.roster) { const c = state.characters[id]; if (Array.isArray(c.conditions) && c.conditions.includes('defending')) c.conditions = c.conditions.filter(x => x !== 'defending'); }
@@ -275,6 +281,14 @@ async function finalizeTurnWithDirector(state, pending, client) {
       if (ev && ev.visualCue) pending.cues.push(ev.visualCue);
     }
     if (cpOut.ending && !state.pendingEnding) state.pendingEnding = cpOut.ending;
+    // Act II — The Blast: the powder keg keeps ticking after the verdict
+    const blastOut = Blast.tick(state, pending.turn);
+    for (const evt of (blastOut.events || [])) {
+      const ev = appendEvent(state, evt);
+      if (ev && ev.visualCue) pending.cues.push(ev.visualCue);
+    }
+    // story beats observation (logs arbitration when a planned beat is won or lost)
+    try { const ob = SR.observe(state, pending.turn); for (const evt of (ob.events || [])) { const ev = appendEvent(state, evt); if (ev && ev.visualCue) pending.cues.push(ev.visualCue); } } catch { /* ignore */ }
   }
   // Epic events are evaluated by the kernel after this turn's consequences are committed (before the report/Director/ending see them).
   const epicFx = E.evaluateEpics(state, { turn: pending.turn });
@@ -312,6 +326,7 @@ async function finalizeTurnWithDirector(state, pending, client) {
     const tEnd = Date.now();
     state.meta.phase = 'ending';
     endingRes = await runEndingAgent({ state, client });
+    addUsage(state, 'ending', endingRes && endingRes.entry || null, pending.usage);
     pending.timing.endingMs = Date.now() - tEnd;
     ending = endingRes.ending;
     pending.cues.push(...(endingRes.visualCues || []));
@@ -319,6 +334,7 @@ async function finalizeTurnWithDirector(state, pending, client) {
   } else if (pending.turn % state.meta.turnsPerChapter === 0) {
     const tChap = Date.now();
     chapterRes = await runChapterAgent({ state, client });
+    addUsage(state, 'chapter', chapterRes && chapterRes.entry || null, pending.usage);
     pending.timing.chapterMs = Date.now() - tChap;
     if (chapterRes) { chapter = chapterRes.chapter; pending.cues.push(...(chapterRes.visualCues || []), { type: 'CHAPTER_CARD', ...chapter }); }
   }
@@ -357,11 +373,8 @@ async function playTurn(state, { action = '', intents = null, client = null, tur
   const rollPacket = buildRollPacket(state.meta.seed, turn, ['player', ...state.roster]);
   state.rolls = rollPacket;
   timing.rollsMs = Date.now() - started;
-  // 1) weather expiry, day clock, routines, arrivals, queued beats
-  const startFx = processTurnStart(state, turn);
-  if (state.story) ST.onTurnStart(state, state.visual.timeOfDay || 'dusk');
-  const queued = applyQueuedBeats(state, turn);
-  const preCues = [...startFx.cues, ...queued.cues];
+  // 1) the player acts on the world as it was shown at the end of the previous turn; the world tick follows
+  let startFx = { cues: [], events: [] }, queued = { cues: [], events: [] }, preCues = [];
   // 2) player intent parsing
   const tIntent = Date.now();
   let parsed;
@@ -380,6 +393,11 @@ async function playTurn(state, { action = '', intents = null, client = null, tur
   }
   const playerOutcomes = playerResults.map(r => ({ tool: r.tool, ok: r.ok, result: r.result, rejected: r.rejected || null }));
   timing.playerMs = Date.now() - tPlayer;
+  // world tick: weather expiry, day clock, routines, scheduled arrivals, queued beats (after the player's action, so targets seen at the end of the previous turn are still where the player saw them)
+  startFx = processTurnStart(state, turn);
+  if (state.story) ST.onTurnStart(state, state.visual.timeOfDay || 'dusk');
+  queued = applyQueuedBeats(state, turn);
+  preCues = [...startFx.cues, ...queued.cues];
   // 4) deterministic beliefs + search/pursuit
   const beliefCues = R.updateBeliefsForTurn(state, turn);
 
@@ -401,6 +419,8 @@ async function playTurn(state, { action = '', intents = null, client = null, tur
   const contexts = actorsAlive(state).map(ch => buildCharacterContext(state, ch, rollPacket, turn, playerOutcomes));
   const batch = await runCharacterBatch({ state, client, contexts, turn });
   pending.failedCharacters = Object.fromEntries(batch.failures.map(f => [f.id, { observation: f.observation, error: f.error }]));
+  // active-scene dialogue is sequential: each speaker hears the player and the speakers before them
+  if (client) { try { await refineSceneDialogue({ state, client, successes: batch.successes, rollPacket, turn, playerOutcomes }); } catch { /* keep draft lines */ } }
   commitCharacterSuccesses(state, pending, batch.successes, rollPacket);
   for (const s of batch.successes) addUsage(state, 'character', s.entry || null, pending.usage);
   pending.timing.charsMs = Date.now() - tChars;

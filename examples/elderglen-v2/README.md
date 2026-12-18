@@ -230,3 +230,11 @@ Config: `{ godEntity, persona, difficulty, maxChars (6..8), seed, language, bloo
   animation content yet).
 - Old sessions saved before cast cap 8 keep their original roster for compatibility; new sessions
   are capped at 8.
+
+### V4 «Шоураннер» — живой сюжет, Лорд-убийца, Взрыв и арбитраж (см. `docs/V4_SHOWRUNNER.md`)
+- Дело генерируется: жертвы, убийца — любой из 6 core включая Лорда (равный шанс), мотивы/способы из пулов, политическая казнь Лорда; coherent-валидатор.
+- Лорд-режим: обвинение без теории и опоры уничтожает игрока (`crushed_by_lord`); с полной теорией — `LORD_FALLS` и Взрыв.
+- `engine/showrunner.js`: предыстория 10 дней, карточки с противоречиями/голосами, режиссёрская библия (бог/Кадзима → стиль + механическая наклонность), beat-plan и арбитраж `STORY_OVER_MECHANICS`/`MECHANICS_OVER_STORY`.
+- `agents/dialogue.js`: последовательная речь в сцене; главы планируют (`SET_CHAPTER_PLAN`, 15с×2, явный fallback), финал 30с×2 с фактами предыстории/Взрыва/хроники и канон-вердиктом.
+- `engine/blast.js`: Акт II — Взрыв после вердикта (3 шага, босс, `BLAST_ACT` fight/rally/bargain/ride/hide/help, исходы died/exiled/rode_out/ruled/pact/survived).
+- Реальный CLI-плейтест seed 21 (21 ход): Лорд-убийца и политказнь → три инсайта → `ACCUSE Lord Harmon` → `LORD_FALLS` → Взрыв → `blast_ruled` → LLM-эпилог; баги починены. 117/117 тестов, headless ok.

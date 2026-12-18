@@ -60,7 +60,8 @@ async function currentView() {
 
 function snapStory(view) {
   const s = (view && view.story) || {};
-  return { clues: (view && view.cluesFound || []).map(c => c.id).sort(), gates: Object.fromEntries(Object.entries(s.gates || {}).map(([k, g]) => [k, !!(g && g.open)])), witnesses: (s.witnessesBroken || []).slice().sort(), cleared: (s.cleared || []).slice().sort(), omen: !!(s.omen && s.omen.found), heat: s.heat || 0, coins: s.coins == null ? 0 : s.coins, standing: s.standing == null ? 0 : s.standing, truthTold: !!s.truthTold, confession: !!s.confession, verdict: s.verdict || null, reason: s.reason || null, time: s.time || '', turn: view && view.turn || 0, loc: view && view.player && view.player.location || '', phase: view && view.phase || '', chars: Object.fromEntries(((view && view.characters) || []).map(c => [c.id, c.status + '@' + c.location + (c.hidden ? '(hidden)' : '')])) };
+  const bl = (view && view.blast) || {}; const sr = (view && view.showrunner) || {}; const arb = (sr.arbitration && sr.arbitration.counts) || {};
+  return { act: sr.act || 'fuse', blast: bl.outcome ? 'outcome:' + bl.outcome : (bl.active ? 'active:' + (bl.step || 0) : ''), arb: { story: arb.story || 0, mechanics: arb.mechanics || 0, compromise: arb.compromise || 0 }, clues: (view && view.cluesFound || []).map(c => c.id).sort(), gates: Object.fromEntries(Object.entries(s.gates || {}).map(([k, g]) => [k, !!(g && g.open)])), witnesses: (s.witnessesBroken || []).slice().sort(), cleared: (s.cleared || []).slice().sort(), omen: !!(s.omen && s.omen.found), heat: s.heat || 0, coins: s.coins == null ? 0 : s.coins, standing: s.standing == null ? 0 : s.standing, truthTold: !!s.truthTold, confession: !!s.confession, verdict: s.verdict || null, reason: s.reason || null, time: s.time || '', turn: view && view.turn || 0, loc: view && view.player && view.player.location || '', phase: view && view.phase || '', chars: Object.fromEntries(((view && view.characters) || []).map(c => [c.id, c.status + '@' + c.location + (c.hidden ? '(hidden)' : '')])) };
 }
 function diffStory(prev, next) {
   const out = [];
@@ -82,12 +83,18 @@ function diffStory(prev, next) {
   if (prev.phase !== next.phase) out.push(`phase ${prev.phase} -> ${next.phase}`);
   for (const id of Object.keys(next.chars)) if (prev.chars[id] !== next.chars[id]) out.push(`${id}: ${prev.chars[id] || '?'} -> ${next.chars[id]}`);
   if (prev.verdict !== next.verdict) out.push(`VERDICT ${next.verdict} (${next.reason || ''})`);
+  if (prev.act !== next.act) out.push(`ACT ${prev.act} -> ${next.act}`);
+  if (prev.blast !== next.blast) out.push(`BLAST ${next.blast || 'off'}`);
+  if (prev.arb && next.arb) { for (const k of ['story', 'mechanics', 'compromise']) { const d = (next.arb[k] || 0) - (prev.arb[k] || 0); if (d) out.push(`+${k.toUpperCase()} ${d}`); } }
   return out;
 }
 
 function formatStory(view) {
   const st = view.story || {}; const found = view.cluesFound || [];
   const L = [];
+  const sr = view.showrunner || {}; const bl = view.blast || {};
+  if (sr.act || bl.active || bl.outcome) L.push(`Act: ${sr.act === 'blast' ? 'II — THE BLAST' : 'I — THE FUSE'}${bl.active ? ' | blast step ' + bl.step + ' — ' + (bl.title || '') + (bl.boss ? ' | boss: ' + bl.boss.name + ' @ ' + bl.boss.location + ' (resolve ' + bl.boss.resolve + ')' : '') : ''}${bl.outcome ? ' | blast outcome: ' + bl.outcome : ''}`);
+  if (sr.director) L.push(`Director persona: ${safe(sr.director.name, 40)} — ${safe(sr.director.style, 160)}`);
   L.push('--- THE INVESTIGATION ---');
   if (st.case) L.push(`Victim: ${safe(st.case.victim)} (${safe(st.case.occupation)}) found at ${safe(st.case.site)} | Magic: ${st.case.magic ? 'yes' : 'no'} | ${safe(st.case.witnessHint)}`);
   L.push(`Time: ${st.time || '?'} | Coins: ${st.coins == null ? 0 : st.coins} | Standing: ${st.standing == null ? 0 : st.standing} | Heat: ${st.heat == null ? 0 : st.heat} | Difficulty: ${st.difficulty || 'standard'} | Confession: ${st.confession ? 'yes' : 'no'}`);
@@ -174,7 +181,8 @@ function formatBrief(view) {
   const st = view.story || {}; const p = view.player || {}; const cw = view.casework || {};
   const ev = (view.cluesFound || []).map(c => c.id + (c.lost ? '(lost)' : c.verified ? '(ver)' : c.raw ? '(raw)' : '')).join(',') || 'none';
   const theory = (cw.insights || []).map(i => i.slot + ':' + i.suspectName).join(',') || 'none';
-  return `[turn ${view.turn}/${view.maxTurns} | ${view.phase}${view.pending ? ' PENDING:' + view.pending.stage : ''} | ${LOC_NAME[p.location] || p.location} | ${st.time || '?'} | HP ${p.hp}/${p.maxHp} | coins ${st.coins == null ? 0 : st.coins} | heat ${st.heat == null ? 0 : st.heat} | standing ${st.standing == null ? 0 : st.standing}] evidence: ${ev} | theory: ${theory} | witnesses: ${(st.witnessesBroken || []).join(',') || 'none'}${cw.witnesses && cw.witnesses.some(w => w.retracted) ? ' | WITNESS SILENCED' : ''}${cw.flightWarned ? ' | FLIGHT WARNING' : ''}${cw.credibility != null ? ' | credibility ' + cw.credibility : ''}`;
+  const bl = view.blast || {}; const sr = view.showrunner || {};
+  return `[turn ${view.turn}/${view.maxTurns} | ${view.phase}${view.pending ? ' PENDING:' + view.pending.stage : ''} | ${sr.act === 'blast' || bl.active || bl.outcome ? 'ACT II' + (bl.outcome ? ' ' + bl.outcome : ' step ' + (bl.step || 0)) : 'ACT I'}${sr.director ? ' via ' + sr.director.name : ''} | ${LOC_NAME[p.location] || p.location} | ${st.time || '?'} | HP ${p.hp}/${p.maxHp} | coins ${st.coins == null ? 0 : st.coins} | heat ${st.heat == null ? 0 : st.heat} | standing ${st.standing == null ? 0 : st.standing}] evidence: ${ev} | theory: ${theory} | witnesses: ${(st.witnessesBroken || []).join(',') || 'none'}${cw.witnesses && cw.witnesses.some(w => w.retracted) ? ' | WITNESS SILENCED' : ''}${cw.flightWarned ? ' | FLIGHT WARNING' : ''}${cw.credibility != null ? ' | credibility ' + cw.credibility : ''}`;
 }
 function formatTurn(res, prevView, nextView) {
   const L = [];
@@ -259,7 +267,7 @@ async function repl() {
     if (cmd === '/retry') { await cmdRetry(); continue; }
     if (cmd === '/state' || cmd === '/status') { const cur = await currentView(); console.log(cur.error || formatView(cur.view)); continue; }
     if (cmd === '/brief') { const cur = await currentView(); console.log(cur.error || formatBrief(cur.view)); continue; }
-    if (cmd === '/clues' || cmd === '/gates' || cmd === '/people' || cmd === '/scene' || cmd === '/ending' || cmd === '/events') { const cur = await currentView(); if (cur.error) { console.log(cur.error); continue; } console.log(formatSection(cur.view, cmd, argv)); continue; }
+    if (cmd === '/clues' || cmd === '/gates' || cmd === '/people' || cmd === '/scene' || cmd === '/ending' || cmd === '/events' || cmd === '/story' || cmd === '/arb' || cmd === '/plan') { const cur = await currentView(); if (cur.error) { console.log(cur.error); continue; } console.log(formatSection(cur.view, cmd, argv)); continue; }
     console.log('Unknown command ' + cmd + '. Try /help.');
   }
   rl.close();
@@ -270,6 +278,16 @@ function formatSection(view, cmd, argv) {
   if (cmd === '/people') return formatPeople(view, argv[0] === 'present').join('\n');
   if (cmd === '/scene') return `Location: ${LOC_NAME[(view.player || {}).location] || '?'} | venue: ${(view.scene && view.scene.venue) || '?'} | activeScene: ${JSON.stringify(view.scene && view.scene.activeScene)} | fire: ${JSON.stringify(view.scene && view.scene.fire)} | clocks: ${JSON.stringify(view.clocks)} | threads: ${(view.threads || []).map(t => t.text || t).join(' / ')} | live: ${JSON.stringify(view.live)}`;
   if (cmd === '/events') { const n = Number(argv[0]) || 12; return 'Recent journal:\n' + (view.journal || []).slice(-n).map(j => '  - ' + safe(j, 200)).join('\n') + '\nLast narrations:\n' + (view.log || []).slice(-Math.min(4, n)).map(r => `  [turn ${r.turn} @ ${r.loc}] ${safe(r.narration, 300)}`).join('\n'); }
+  if (cmd === '/story' || cmd === '/arb' || cmd === '/plan') {
+    const sr = view.showrunner || {}; const bl = view.blast || {}; const plan = sr.planBeats || []; const L = [];
+    L.push(`=== STORY LEDGER — act ${sr.act || 'fuse'} | chapter ${sr.chapter || 1} | prelude ${sr.preludeDays || 0} days${bl.active ? ' | BLAST step ' + (bl.step || 0) : ''}${bl.outcome ? ' | blast outcome: ' + bl.outcome : ''} ===`);
+    if (sr.director) L.push(`Director persona: ${sr.director.name} — ${sr.director.style}`);
+    if (plan.length) L.push('Beat sheet: ' + plan.map(b => `${b.done ? '[x]' : '[ ]'} ${b.title}`).join(' | '));
+    const arb = sr.arbitration || { counts: {}, recent: [] };
+    L.push(`Arbitrations: story ${arb.counts.story || 0} | mechanics ${arb.counts.mechanics || 0} | compromise ${arb.counts.compromise || 0}`);
+    for (const a of (arb.recent || [])) L.push(`  [turn ${a.turn}] ${String(a.winner).toUpperCase()} — ${safe(a.topic, 90)}: ${safe(a.detail, 150)}`);
+    return L.join('\n');
+  }
   if (cmd === '/ending') { if (!view.ending) return 'The case is not over yet (phase ' + view.phase + ').'; return `ENDING: ${safe(view.ending.title)} [${view.ending.verdict}]\n${safe(view.ending.epilogue, 2000)}\nTruth: killer=${view.ending.truth && view.ending.truth.killerName} frame=${view.ending.truth && view.ending.truth.frame} motive=${view.ending.truth && view.ending.truth.motive}\nFates:\n` + (view.ending.fates || []).map(f => '  ' + f.id + ': ' + safe(f.fate, 140)).join('\n'); }
   return '';
 }
@@ -282,6 +300,7 @@ const HELP = `Commands:
   /people [present]       full character sheets (or only those present)
   /scene                  venue, active scene, fire, clocks, threads, live summary
   /events [n]             recent journal entries and narrations
+  /story | /arb | /plan   story ledger: act, plan beats, Director persona, arbitration log (who won: story or mechanics)
   /ending                 ending summary when the case is over
   /retry                  retry a pending (partial) turn
   /help /quit
@@ -298,7 +317,7 @@ async function main() {
   const cur = await currentView(); if (cur.error) { console.log(cur.error); return; }
   if (cmd === '/state' || cmd === '/status') { console.log(formatView(cur.view)); return; }
   if (cmd === '/brief') { console.log(formatBrief(cur.view)); return; }
-  if (['/clues', '/gates', '/people', '/scene', '/ending', '/events'].includes(cmd)) { console.log(formatSection(cur.view, cmd, argv)); return; }
+  if (['/clues', '/gates', '/people', '/scene', '/ending', '/events', '/story', '/arb', '/plan'].includes(cmd)) { console.log(formatSection(cur.view, cmd, argv)); return; }
   console.log('Unknown command ' + cmd + '. Try /help.');
 }
 if (require.main === module) main().catch(e => { console.error('CLI ERROR:', e && e.message || e); process.exit(1); });

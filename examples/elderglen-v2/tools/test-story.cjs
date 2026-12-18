@@ -10,11 +10,11 @@ const test = (name, fn) => tests.push([name, fn]);
 
 test('skeleton draws match the kernel (killer, frame, victim, clue layout)', () => {
   const fx = {
-    1: { killer: 'elyra', frame: 'igan', victim: 'Corvin Ash', layout: 'tavern,herbalist_shack,village_square,lord_castle,forest,stables,tavern,herbalist_shack,village_square' },
-    7: { killer: 'mira', frame: 'lord_harmon', victim: 'Corvin Ash' },
-    99: { killer: 'mira', frame: 'lady_harmon', victim: 'Tobias Vane' },
-    4242: { killer: 'mira', frame: 'lord_harmon', victim: 'Willa Ash' },
-    12345: { killer: 'mira', frame: 'bram', victim: 'Willa Ash', layout: 'tavern,village_square,stables,herbalist_shack,forest,lord_castle,tavern,village_square,stables' }
+    1: { killer: 'elyra', frame: 'igan', victim: 'Cedric Tanner', layout: 'tavern,herbalist_shack,village_square,lord_castle,forest,stables,tavern,herbalist_shack,village_square' },
+    7: { killer: 'mira', frame: 'lord_harmon', victim: 'Perrin Sallow' },
+    99: { killer: 'mira', frame: 'lady_harmon', victim: 'Orvin Fenwick' },
+    4242: { killer: 'mira', frame: 'lord_harmon', victim: 'Ysolde Tanner' },
+    12345: { killer: 'mira', frame: 'bram', victim: 'Orvin Tanner', layout: 'tavern,village_square,stables,herbalist_shack,forest,lord_castle,tavern,village_square,stables' }
   };
   for (const seed of Object.keys(fx)) {
     const d = S.skeletonDraw(Number(seed));
@@ -63,14 +63,14 @@ test('variety: 300 seeds give many different constellations (not one play with n
   const cases = [];
   for (let i = 0; i < 300; i++) cases.push(S.generateCase(i * 7919 + 13));
   const rep = S.varietyReport(cases);
-  assert.strictEqual(Object.keys(rep.killers).length, 5, 'all five killers appear');
+  assert.strictEqual(Object.keys(rep.killers).length, 6, 'all six core characters — the Lord included — can be the killer');
   assert.strictEqual(Object.keys(rep.frames).length, 6, 'all six core characters can be framed');
-  // The kernel never makes Lord Harmon the killer, so the live method kinds are poison, blunt and fall
-  // (blade data exists for a future "lord as killer" variant / custom seeds).
-  assert.ok(Object.keys(rep.methods).length >= 3 && !rep.methods.blade, 'live method kinds: ' + JSON.stringify(rep.methods));
+  // v4: the Lord is a live killer with a political-execution method, so blade and decree kinds are live too
+  assert.ok(Object.keys(rep.methods).length >= 4 && rep.methods.blade > 0 && rep.methods.decree > 0, 'live method kinds: ' + JSON.stringify(rep.methods));
   assert.ok(Object.keys(rep.sources).length >= 9, 'sources varied: ' + Object.keys(rep.sources).length);
   assert.ok(Object.keys(rep.sites).length >= 10, 'sites varied: ' + Object.keys(rep.sites).length);
-  assert.ok(Object.keys(rep.witnesses).length >= 12, 'witnesses varied: ' + Object.keys(rep.witnesses).length);
+  // v4: the principal witness is always a core villager (so the minimal cast always contains the witness); extras remain optional second witnesses
+  assert.ok(Object.keys(rep.witnesses).length >= 5, 'principal witnesses varied across the core cast: ' + JSON.stringify(rep.witnesses));
   assert.ok(Object.keys(rep.layerSets).length >= 15, 'layer pairs varied: ' + Object.keys(rep.layerSets).length);
   assert.ok(Object.keys(rep.gateVariants).length >= 8, 'gate variants: ' + Object.keys(rep.gateVariants).length);
   assert.ok(Object.keys(rep.combos).length >= 280, 'distinct case combos: ' + Object.keys(rep.combos).length);
@@ -207,15 +207,15 @@ test('checkCase catches tampering', () => {
   assert.strictEqual(mut(c => { c.source.holder = 'ghost_x'; }).ok, false, 'unknown source holder');
 });
 
-test('example case seed 12345: Mira killed Willa Ash, Bram is framed — coherent chain', () => {
+test('example case seed 12345: Mira killed Orvin Tanner, Bram is framed — coherent chain', () => {
   const cs = S.generateCase(12345);
   assert.strictEqual(cs.truth.killer, 'mira'); assert.strictEqual(cs.truth.frame, 'bram');
-  assert.strictEqual(cs.truth.victim.alias, 'Willa Ash');
-  assert.strictEqual(cs.truth.method.kind, 'poison');
-  assert.ok(/nightshade/.test(cs.truth.method.label));
+  assert.strictEqual(cs.truth.victim.alias, 'Orvin Tanner');
+  assert.ok(['poison', 'blade', 'blunt', 'fall', 'decree'].includes(cs.truth.method.kind));
+  assert.ok(cs.truth.method.label.length > 20 && cs.truth.motive.includes('Orvin Tanner'), 'generated motive and means');
   assert.ok(cs.source && cs.source.holder !== 'mira' && cs.source.holder !== 'bram', 'source holder is a third party: ' + cs.source.holder);
   assert.strictEqual(cs.clues[3].text.fragment, S.FRAME_LEAD.bram.fragment, 'planted tavern chit points at Bram');
-  assert.ok(cs.cast.mira.secret.includes('I killed Willa Ash') && cs.cast.mira.alibi.truthful === false);
+  assert.ok(cs.cast.mira.secret.includes('I killed Orvin Tanner') && cs.cast.mira.alibi.truthful === false);
   assert.ok(cs.cast.mira.alibi.scapegoat === 'bram' && /near the square/.test(cs.cast.mira.alibi.claim));
   assert.ok(cs.layers.length >= 1 && cs.layers.length <= 2, '1-2 hidden layers');
   assert.ok(cs.layers.every(l => l.title && l.owners.length && l.summary), 'layers are described');

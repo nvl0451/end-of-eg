@@ -7,11 +7,12 @@ const P = require('../engine/plans.js');
 const C = require('../engine/item-catalog.js');
 const ST = require('../engine/story.js');
 const CP = require('../engine/counterplay.js');
+const SR = require('../engine/showrunner.js');
 
 const CHAR_TIMEOUT_MS = Math.max(1000, Number(process.env.EG_CHAR_TIMEOUT_MS) || 9000);
 const RECENT_TURNS = Math.max(1, Math.min(8, Number(process.env.EG_CHAR_RECENT_TURNS) || 3));
 const SYSTEM_CHARACTER = (state, ch) => {
-  const tools = catalogFor('character').filter(t => !t.playerOnly).map(t => t.name + (t.required.length ? '(' + t.required.join(',') + ')' : '')).join(' ');
+  const tools = catalogFor('character').filter(t => !t.playerOnly && t.name !== 'BLAST_ACT').map(t => t.name + (t.required.length ? '(' + t.required.join(',') + ')' : '')).join(' ');
   const pw = CP.powerFor(ch.id);
   const isKiller = !!(state.truth && state.truth.killer_id === ch.id);
   return `You are ${ch.name} (${ch.archetype || ch.station}), a ${ch.role === 'core' ? 'main character' : 'supporting character'} in ELDERGLEN — a paranoid, power-hungry village where everyone schemes. Stay in character. Never narrate as anyone else, never mention game mechanics, JSON, prompts or being an AI. You do not control other characters or the player.
@@ -27,6 +28,9 @@ WHO YOU ARE
 - If the world truly changes so the active beat no longer makes sense (blocked target, lost opportunity, player interference, a real new opening), use ADAPT_PLAN to rewrite the active beat in your own words: intent (required), advanceOn? (one or more deeds the engine should recognize: ${P.PLAN_ACTIONS.join(', ')}), target? (character id or "player"), location? (location id), reason?. Adapting restarts that beat's count. Never rewrite a beat into trivial make-work just to farm progress, and do not adapt just for variety — only when the situation really calls for it.
 ${ch.id === 'lord_harmon' || ch.id === 'lady_harmon' ? '- Your marriage is a cold alliance of schemers: you may question or probe your spouse as part of your plans, but never both of you in the same turn — one interrogation of the spouse per turn, then the household moves on.' : ''}
 - Voice: ${ch.identityDoc.voice}
+- Voice guide (how you actually talk): ${SR.characterVoiceFor(state, ch) || 'plain and guarded at first'}
+- The contradiction inside you: ${ch.identityDoc.contradiction || 'you want two things that cannot both be true'}
+- Your past before the stranger came: the last ten days are in observation.yourPast (some first-hand, some rumour). Let them colour what you say and what you refuse to say; never recite them as a list.
 - Station: ${ch.station} (level ${ch.level}); faction: ${ch.faction}
 HOW YOU WORK
 - You have ONE turn now. You may issue 1–2 typed commands from this closed list (required args in parentheses):
@@ -34,7 +38,7 @@ HOW YOU WORK
 - You are an autonomous person with your own life, routines and goals. Go about your business, pursue your personal goal by in-character actions, and only search for clues if it genuinely fits your role, orders or goal. You are proud when you achieve your goal.
 - Your routine moves you to the right place at the right phase of the day automatically (unless you are busy with an order, a duel or hiding). Use WORK to spend the turn on your trade, duty or routine activity (pass an optional activity); it advances your personal goal. Use MOVE to go somewhere your goal or orders call you. You may SAY, OFFER, SEDUCE, HELP, REPORT, STEAL, etc. as befits your character and goal.
 - You carry items, each with 10 typed uses listed in observation.itemsCarried. To use one, issue USE_ITEM {"itemId":"it_...","use":"uN","target":"id"} (target only for uses marked target; most uses are on yourself, a companion or the scene). The engine resolves the use and consumes potions/scrolls/food. Do not invent uses outside the list.
-- Your action IS your intent: choose concrete tool calls, never free-text actions. Speech is the SAY tool (<= 35 words; text is shown verbatim to the player — never write dialogue for anyone else).
+- Your action IS your intent: choose concrete tool calls, never free-text actions. Speech is the SAY tool (<= 35 words; text is shown verbatim to the player — never write dialogue for anyone else). In the active scene your line may be re-voiced to answer the lines spoken just before yours; make your draft answer what was actually said to you, not a speech thrown into the air. Do not repeat a metaphor or sentence shape you have used in earlier turns.
 - You remember your ENTIRE personal history: it is in the conversation below. There is no amnesia and no memory_write field. Older turns are kept as condensed archive entries (facts, deeds, results and key events are preserved verbatim enough to recall); recent turns are shown in full.
 - You only know what you have seen, heard, been told, or learned as a clue; your belief state and observation packet are below. You do not see hidden global state or other characters' private thoughts.
 - You may express feelings only as DELTAS in affect_deltas: {"trust":-0.1,"suspicion":0.1,"anger":0.1,"fear":0.0,"desire":0.0}. Omit unchanged axes; values are small (-0.3..0.35). Do not restate absolute values.
@@ -103,6 +107,7 @@ function buildObservation(state, ch, rollPacket, turn, ctx = {}) {
       newEvents, playerPublicOutcomes: ch.location === state.player.location ? (ctx.playerOutcomes || []) : []
     },
     story: ST.observationForNpc(state, ch),
+    yourPast: SR.preludeFor(state, ch.id).slice(-5),
     rolls: rollTableFor(state, ch.id, rollPacket),
     historyNote: 'Your complete personal history is included above/below; nothing has been forgotten. New events are in scene.newEvents.'
   };
@@ -211,4 +216,5 @@ async function runCharacterAgents({ state, rollPacket, turn, client, playerOutco
   return batch.successes;
 }
 
-module.exports = { runCharacterAgents, runCharacterBatch, buildCharacterContext, buildContextFromObservation, callCharacterContext, buildObservation, eventVisibleTo, sanitizeAffect, SYSTEM_CHARACTER, compactForHistory, historyTextFor, archiveSummary };
+const { chooseDialogueOrder, refineSceneDialogue } = require('./dialogue.js');
+module.exports = { runCharacterAgents, runCharacterBatch, buildCharacterContext, buildContextFromObservation, callCharacterContext, buildObservation, eventVisibleTo, sanitizeAffect, SYSTEM_CHARACTER, compactForHistory, historyTextFor, archiveSummary, chooseDialogueOrder, refineSceneDialogue };

@@ -14,6 +14,8 @@ const CP = require('./counterplay.js');
 const D = require('./deduction.js');
 const Social = require('./social.js');
 const LW = require('./lifeworld.js');
+const Blast = require('./blast.js');
+const SR = require('./showrunner.js');
 const { str, num, round2 } = R;
 
 const PRIORITY = { MOVE: 10, HIDE: 11, FLEE: 12, ADAPT_PLAN: 15, LOOK: 20, SEARCH: 21, INTERACT: 22, TAKE_ITEM: 23, USE_ITEM: 24, DROP_PROP: 25, WORK: 26, SAY: 30, SHARE_RUMOR: 31, LIE: 31, OFFER: 32, SEDUCE: 33, HELP: 34, THREATEN: 35, GIVE_CLUE: 36, REPORT: 40, DETAIN: 41, ATTACK: 50, DEFEND: 51, CHALLENGE_DUEL: 52, STEAL: 53, ACCUSE: 60, CONFESS: 61, FOLLOW: 62, WAIT: 99 };
@@ -459,6 +461,28 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
       const target = targetId ? getActor(state, targetId) : null;
       if (!target || targetId === actorId || target.location !== loc) return rejectResult(actorId, name, 'target not present');
       const terms = str(args.terms, 300);
+      // v4: the player's offers and promises are social gambles through the casino (tailored wants, patience, leverage, great/ok/snag/backfire), spoken aloud as a real line
+      if (actorId === 'player' && targetId !== 'player') {
+        const soc = Social.resolve(state, { targetId, tool: 'OFFER', text: terms, act: 'offer', turn });
+        pushEvent(state, res, { type: 'SAY', actor: 'player', targets: [targetId], location: loc, payload: { text: terms, target: targetId, volume: 'public', name: 'You' }, visualCue: { type: 'SPEECH', actor: 'player', name: 'You', text: terms, target: targetId, volume: 'public' } });
+        for (const evt of (soc.events || [])) pushEvent(state, res, evt);
+        if (soc.success) {
+          if (['bram', 'mira', 'lord_harmon'].includes(targetId) && /tavern|ram|deed|stake|debt|ledger|feast|license|keeper|lease|favour|favor/i.test(terms) && state.progress.tavernStep < 2) {
+            state.progress.tavernStep++; state.flags.tavernStep = state.progress.tavernStep;
+            pushEvent(state, res, { type: state.progress.tavernStep === 2 ? 'TAVERN_OWNED' : 'TAVERN', actor: 'player', targets: [targetId], location: loc, payload: { step: state.progress.tavernStep, terms }, visualCue: { type: 'DEAL', actor: 'player', target: targetId } });
+            state.journal.push(state.progress.tavernStep === 2 ? 'The Gilded Ram passes into your keeping.' : 'You win a stake in the Gilded Ram.');
+            R.updateProgress(state);
+          }
+          if (state.progress.villageUnlocked && targetId === 'lord_harmon' && /charter|council|freeholders|village|petition|rights|frankpledge/i.test(terms) && state.progress.villageStep < 2) {
+            state.progress.villageStep++; state.flags.villageStep = state.progress.villageStep;
+            pushEvent(state, res, { type: 'VILLAGE_STEP', actor: 'player', targets: [targetId], location: loc, payload: { step: state.progress.villageStep }, visualCue: { type: 'DEAL', actor: 'player', target: targetId } });
+            R.updateProgress(state);
+          }
+        }
+        pushEvent(state, res, { type: 'OFFER', actor: 'player', targets: [targetId], location: loc, payload: { terms, success: soc.success, outcome: soc.outcome, roll: soc.result && soc.result.roll, chance: soc.result && soc.result.chance }, visualCue: { type: 'DEAL', actor: 'player', target: targetId } });
+        res.result = { target: targetId, success: soc.success, outcome: soc.outcome, terms, social: soc.result || null };
+        break;
+      }
       const check = resolveCheck(state, rollPacket, actorId, 'charm', args.difficulty || 'standard');
       if (check.success && targetId !== 'player') {
         R.addAffect(state, targetId, { trust: 0.15, suspicion: -0.05 });
@@ -543,6 +567,24 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
       let assessment = null;
       if (actorId === 'player') {
         assessment = CP.assessAccusation(state, targetId, validEvidence);
+        // HARD MODE: accusing the Lord without a complete case and real backing destroys the accuser on the spot
+        if (targetId === 'lord_harmon') {
+          const complete = D.theoryComplete(state, targetId);
+          const securedWitness = Object.keys((state.story && state.story.witnessBroken) || {}).some(id => { const w = CP.witnessEntry(state, id); return w && (w.secured || w.spoken) && w.secured; });
+          const standing = Number(state.story && state.story.trust && state.story.trust.__standing__ || 0) / 10;
+          const allies = (state.roster || []).filter(id => state.characters[id] && id !== 'lord_harmon' && ((state.characters[id].affect && state.characters[id].affect.trust) || 0) >= 0.5).length;
+          const ownsRam = !!state.flags.tavernOwned || (state.progress && state.progress.tavernStep >= 2);
+          const backing = securedWitness || standing >= 0.45 || allies >= 2 || ownsRam;
+          if (!(assessment.ok && complete && backing)) {
+            pushEvent(state, res, { type: 'ACCUSE', actor: actorId, targets: [targetId], location: loc, payload: { evidence: validEvidence, text: str(args.reason || '', 160), failed: true }, visualCue: { type: 'POINT', actor: actorId, target: targetId } });
+            pushEvent(state, res, { type: 'LORD_CRUSHES', actor: 'system', targets: [targetId], location: loc, payload: { target: targetId, text: 'You name the Lord a murderer in the open without the shield of sworn proof and allies. His guards take you by the arms before the echo dies; the Lord smiles, calls you the killer, and the village believes him.' } });
+            const arb = SR.arbitrate(state, 'story', 'the Lord cannot be accused without backing', 'the hard-mode story rule overrides the normal accusation mechanics: an unprepared accuser is seized and named the murderer'); if (arb) pushEvent(state, res, arb);
+            state.pendingEnding = { reason: 'crushed_by_lord', text: 'You called the Lord a murderer before you had the proof and allies to survive saying it. His guards drag you to the cells, and the Lord tells the square he has caught the killer.' };
+            state.endingReason = state.pendingEnding;
+            res.ok = true; res.result = { target: targetId, arrested: false, failed: true, crushed: true, reasons: ['the Lord is only vulnerable with a complete case and real backing'] };
+            break;
+          }
+        }
         if (!assessment.ok) {
           const cw = CP.ensure(state); cw.failedAccusations = (cw.failedAccusations || 0) + 1;
           state.player.heat = clamp((state.player.heat || 0) + 1, 0, 5);
@@ -552,6 +594,7 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
           if (Array.isArray(state.journal)) state.journal.push('The accusation against ' + target.name + ' collapses under its own gaps (' + assessment.reasons.join('; ') + ').');
           const kid2 = state.truth.killer_id; const k2 = state.characters[kid2];
           if (k2 && k2.status === 'alive') CP.notify(state, kid2, 'accused', 'The stranger tried to accuse ' + target.name + ' in public' + (targetId === kid2 ? ' — the case collapsed, but they are hunting you.' : '.'), { target: targetId });
+          const arbFail = SR.arbitrate(state, 'mechanics', 'weak accusation collapses in court', 'the trial clash needs all three insights plus a standing witness; the story beat is pushed back to another turn'); if (arbFail) pushEvent(state, res, arbFail);
           CP.recomputePressure(state);
           res.ok = false; res.rejected = 'weak case — ' + assessment.reasons.join('; ');
           res.result = { target: targetId, arrested: false, failed: true, defense: defText, chain: assessment.chainPoints, chainNeed: assessment.chainNeed, reasons: assessment.reasons };
@@ -568,6 +611,7 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
           arrested = true;
           if (assessment) pushEvent(state, res, { type: 'TRIAL_DEFENSE', actor: 'system', targets: [targetId], location: loc, payload: { text: 'Trial clash — ' + CP.defenseText(state, targetId, assessment, false), chain: assessment.chainPoints, secured: assessment.secured.length, verified: assessment.verifiedDef }, visualCue: null });
           pushEvent(state, res, { type: 'ARREST', actor: 'system', targets: [targetId], location: loc, payload: { target: targetId, reason: 'accused with evidence' }, visualCue: { type: 'ARREST', target: targetId } });
+          if (targetId === 'lord_harmon' && targetId === state.truth.killer_id) pushEvent(state, res, { type: 'LORD_FALLS', actor: 'system', targets: [targetId], location: loc, payload: { target: targetId, text: 'Lord Harmon is dragged from the hall in his own chains, still shouting that he knows who really did it. Not one guard looks at him; the whole village hears the doors close.' } });
           state.journal.push(target.name + ' is arrested for the murder.');
           ST.markSolved(state);
           R.updateProgress(state);
@@ -631,6 +675,14 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
       const out = ST.attemptGate(state, args.space ? String(args.space) : null, args.method ? String(args.method) : null);
       res.result = { gate: out.space || null, method: out.method || null, opened: !!out.ok, already: !!out.already, why: out.why || null, text: out.text || '', notes: out.notes || [] };
       pushEvent(state, res, { type: 'GATE_ATTEMPT', actor: 'player', location: loc, payload: { gate: res.result.gate, method: res.result.method, opened: !!out.ok, why: res.result.why, text: res.result.text }, visualCue: { type: 'GATE', opened: !!out.ok, gate: res.result.gate } });
+      break;
+    }
+    case 'BLAST_ACT': {
+      if (actorId !== 'player') return rejectResult(actorId, name, 'blast actions are the player\'s');
+      const out = Blast.act(state, { action: args.action, actorId, turn });
+      if (!out.ok) return rejectResult(actorId, name, out.why || 'cannot act in the blast now');
+      for (const evt of (out.events || [])) pushEvent(state, res, evt);
+      res.result = out.result || { action: args.action };
       break;
     }
     case 'EPIC_ACT': {

@@ -12,7 +12,7 @@ const { executeTool } = require('../engine/commit.js');
 const { buildRollPacket } = require('../engine/rng.js');
 const { parseRules } = require('../agents/intent.js');
 
-function mk(seed = 41006, cfg = {}) {
+function mk(seed = 20005, cfg = {}) {
   const s = W.createSkeleton({ maxChars: 6, seed, persona: 'a detective', godEntity: 'Hermes', difficulty: 'standard', ...cfg });
   s.agentSessions = {}; for (const id of s.roster) s.agentSessions[id] = { history: [] };
   s.meta.sessionId = 'v3-' + seed; s.meta.turn = 3; s.visual.timeOfDay = 'morning'; s.story.time = 'day'; s.story.gatesOpen.forest = s.story.gatesOpen.forest || 'daylight';
@@ -25,7 +25,7 @@ function verify(s, id) { const c = s.clues.find(x => x.id === id); c.found = tru
 function killOf(s) { return s.truth.killer_id; }
 
 test('no shopping list: public view hides unfound clues, locations/categories, witness name, lead ledger and thresholds; only organic notes are shown', () => {
-  const s = mk(41006);
+  const s = mk(20005);
   const view = W.publicView(s);
   assert.ok(!('leads' in view.casework), 'no lead ledger');
   assert.ok(Array.isArray(view.casework.notebook) && view.casework.notebook.length >= 2, 'notebook carries what was publicly said');
@@ -37,11 +37,11 @@ test('no shopping list: public view hides unfound clues, locations/categories, w
 });
 
 test('search needs context from the notebook: blind search is noisy (1 clue, heat), focused search uses learned words (2 clues, clean)', () => {
-  const s = mk(41006); s.player.location = 'forest';
+  const s = mk(20005); s.player.location = 'forest';
   assert.equal(D.hasContext(s, 'the clearing near the trees'), false);
   const blind = act(s, 'SEARCH', { target: 'the trees', detail: 'search the trees' }, { observation: 1 });
   assert.equal(blind.result.lead, false); assert.equal(blind.result.found.length, 1); assert.ok(s.player.heat > 0);
-  const s2 = mk(41006); s2.player.location = 'forest'; const h0 = s2.player.heat;
+  const s2 = mk(20005); s2.player.location = 'forest'; const h0 = s2.player.heat;
   D.addNote(s2, 'A fishwife talked about the clearing and a cart track in the trees.', { keywords: ['clearing', 'cart', 'track', 'trees'] });
   const focused = act(s2, 'SEARCH', { target: 'the clearing and the cart track', detail: 'search the clearing for the cart track' }, { observation: 1 });
   assert.equal(focused.result.lead, true); assert.equal(focused.result.found.length, 2); assert.equal(s2.player.heat, h0);
@@ -49,16 +49,16 @@ test('search needs context from the notebook: blind search is noisy (1 clue, hea
 });
 
 test('social casino: generic help/chat has patience and cannot be ground; tailored initiative, leverage and deals drive great/ok/snag/backfire with real consequences', () => {
-  const s = mk(41006); const mira = s.characters.mira; s.player.location = mira.location;
+  const s = mk(20005); const mira = s.characters.mira; s.player.location = mira.location;
   // generic "help" works once at best; repeated generic approaches lose patience and sour
   let outcomes = [];
   for (let t = 3; t < 9; t++) { s.meta.turn = t; const soc = Social.resolve(s, { targetId: 'mira', tool: 'HELP', text: 'I help you with whatever.', turn: t }); outcomes.push(soc.outcome); }
   assert.ok(outcomes.includes('snag') || outcomes.includes('backfire'), 'generic grinding gets snags/backfires: ' + outcomes.join(','));
   assert.ok((s.social.patience.mira || 0) >= 2, 'patience accumulates on generic help');
   // tailored to her actual want (freedom/a way out) with initiative changes the odds
-  const s2 = mk(41006); const generic = Social.resolve(s2, { targetId: 'mira', tool: 'SAY', text: 'Nice weather today, is it not?', turn: 2 });
+  const s2 = mk(20005); const generic = Social.resolve(s2, { targetId: 'mira', tool: 'SAY', text: 'Nice weather today, is it not?', turn: 2 });
   assert.equal(generic.result.tailored, false);
-  const sT = mk(41006); const tailored = Social.resolve(sT, { targetId: 'mira', tool: 'SAY', text: 'I can get you a cart seat south and passage out of Elderglen — a real start away from this bar.', turn: 3 });
+  const sT = mk(20005); const tailored = Social.resolve(sT, { targetId: 'mira', tool: 'SAY', text: 'I can get you a cart seat south and passage out of Elderglen — a real start away from this bar.', turn: 3 });
   assert.equal(tailored.result.tailored, true);
   assert.ok(tailored.result.chance > generic.result.chance + 15, 'tailored chance much higher: ' + tailored.result.chance + ' vs ' + generic.result.chance);
   // a great outcome can make the witness talk or hand over a clue; backfire raises suspicion/heat/rumour/ban
@@ -82,14 +82,14 @@ test('social casino: generic help/chat has patience and cannot be ground; tailor
 });
 
 test('witness must be earned through initiative: generic chat does not break them, a tailored/great opening does', () => {
-  const s = mk(41006); const mira = s.characters.mira; s.player.location = mira.location;
+  const s = mk(20005); const mira = s.characters.mira; s.player.location = mira.location;
   // generic help/socialize several turns: Mira does not just hand over her testimony
   for (let t = 3; t < 9; t++) { s.meta.turn = t; try { act(s, 'STORY_SOCIAL', { target: 'mira', act: 'socialize', text: 'I help with the trays and say I mean to earn your trust.' }); } catch { /* ignore */ } }
   const brokeByGrind = !!(s.story.witnessBroken && s.story.witnessBroken.mira);
   // tailored freedom offer can break her
   let brokeTailored = false;
   for (let t = 20; t < 34 && !brokeTailored; t++) {
-    const st = mk(41006); st.meta.turn = t; const m = st.characters.mira; st.player.location = m.location; Social.ensure(st).counters = t * 3;
+    const st = mk(20005); st.meta.turn = t; const m = st.characters.mira; st.player.location = m.location; Social.ensure(st).counters = t * 3;
     const soc = Social.resolve(st, { targetId: 'mira', tool: 'SAY', text: 'I can buy you a cart seat south — a real start and freedom away from the Ram. Tell me what you saw.', turn: t });
     if (soc.witnessSpoke || (st.story.witnessBroken && st.story.witnessBroken.mira)) brokeTailored = true;
   }
@@ -98,7 +98,7 @@ test('witness must be earned through initiative: generic chat does not break the
 });
 
 test('deduction: no theory without verified support; presence/method/motive need interpreting the right evidence; wrong leaps cost credibility and heat', () => {
-  const s = mk(41006); const killer = killOf(s);
+  const s = mk(20005); const killer = killOf(s);
   // too early: nothing verified
   const tooEarly = D.deduce(s, { suspectId: killer, slot: 'presence', claim: 'they were there' });
   assert.equal(tooEarly.ok, false); assert.match(tooEarly.why, /lack verified traces|verified/);

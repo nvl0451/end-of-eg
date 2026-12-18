@@ -1,5 +1,5 @@
 {
-  "startedAt": "2026-12-17T22:35:39.186Z",
+  "startedAt": "2026-12-18T09:09:06.860Z",
   "node": "v26.15.0",
   "platform": "win32",
   "suites": [
@@ -7,26 +7,26 @@
       "name": "node:test suites",
       "ok": true,
       "status": 0,
-      "ms": 1461,
+      "ms": 1651,
       "metrics": {
-        "tests": 109,
-        "pass": 109,
+        "tests": 117,
+        "pass": 117,
         "fail": 0
       },
       "tail": [
-        "ℹ pass 109",
+        "ℹ pass 117",
         "ℹ fail 0",
         "ℹ cancelled 0",
         "ℹ skipped 0",
         "ℹ todo 0",
-        "ℹ duration_ms 1415.729"
+        "ℹ duration_ms 1608.7878"
       ]
     },
     {
       "name": "story-core tests",
       "ok": true,
       "status": 0,
-      "ms": 191,
+      "ms": 197,
       "metrics": {
         "line": "10/10 story-core tests passed"
       },
@@ -35,7 +35,7 @@
         "ok  cast sheets: killer lies, frame is truthful but framed, source holder & witness know something",
         "ok  magic layer: active cases carry an omen clue that only lore-aware actors can read",
         "ok  checkCase catches tampering",
-        "ok  example case seed 12345: Mira killed Willa Ash, Bram is framed — coherent chain",
+        "ok  example case seed 12345: Mira killed Orvin Tanner, Bram is framed — coherent chain",
         "10/10 story-core tests passed"
       ]
     },
@@ -43,7 +43,7 @@
       "name": "story gameplay tests",
       "ok": true,
       "status": 0,
-      "ms": 126,
+      "ms": 123,
       "metrics": null,
       "tail": [
         "ok  full playthroughs through the UI action API: 20 seeds all solvable, ending reveals truth",
@@ -58,7 +58,7 @@
       "name": "body mind tests",
       "ok": true,
       "status": 0,
-      "ms": 286,
+      "ms": 267,
       "metrics": {
         "line": "17/17 mind/body tests passed"
       },
@@ -75,7 +75,7 @@
       "name": "living offline tests",
       "ok": true,
       "status": 0,
-      "ms": 204,
+      "ms": 211,
       "metrics": {
         "line": "8/8 living tests passed"
       },
@@ -92,7 +92,7 @@
       "name": "story playtest matrix",
       "ok": true,
       "status": 0,
-      "ms": 116,
+      "ms": 121,
       "metrics": {
         "line": "8/8 story playtests passed",
         "sample": [
@@ -206,5 +206,5 @@
     }
   },
   "ok": true,
-  "finishedAt": "2026-12-17T22:35:41.574Z"
+  "finishedAt": "2026-12-18T09:09:09.433Z"
 }

@@ -61,6 +61,7 @@ def('SHAKE_CAMERA', ['director'], ['intensity'], 'Только визуальн�
 def('FOCUS_CAMERA', ['director'], ['target'], 'Только визуальный эффект.', 'Плавный наезд/перевод камеры.');
 def('PLAY_SOUND_CUE', ['director'], ['cue'], 'Только аудио (если не задано шаблоном события).', 'Звуковой эффект/эмбиент.');
 def('EPIC_ACT', ['character'], ['approach'], 'Boss confrontation action for an active epic (serpent under the keep, mere spirit, drowned church): args { approach: fight|bind|parley|ring|plunder|flee, epicId? }. Uses the skill of the chosen approach.', 'Epic boss duel bar, impact FX, resolve pips.', { playerOnly: true });
+def('BLAST_ACT', ['character'], ['action'], 'Act II — The Blast: act during the explosion (fight | rally | bargain | ride | hide | help). args { action }. Fight the waking power, rally the village, bargain with it, ride out, shelter in place or pull people out.', 'A decisive beat in the blast: raised blade, barricade, a horse on the road, a hand pulling someone clear.', { maxPerTurn: 1 });
 def('DEDUCE', ['character'], [], 'Piece the evidence together into a theory slot against a suspect: args { suspect, slot?: presence|method|motive, claim, evidenceIds? }. Needs verified support; wrong suspects cost credibility and heat. All three insights are required for a court-grade accusation.', 'Deduction card in the casebook; ink-stamp on the theory board.', { playerOnly: true, maxPerTurn: 1, maxArgsBytes: 600 });
 def('VERIFY_CLUE', ['character'], [], 'Authenticate a raw clue into secured evidence (observation check; optional expert witness present): args { clueId?, with? }. Verified evidence cannot be tampered with; planted/false leads are exposed.', 'Clue badge flips from RAW to VERIFIED; seal stamp in the journal.', { playerOnly: true, maxPerTurn: 1, maxArgsBytes: 400 });
 def('SECURE_WITNESS', ['character'], [], 'Put a witness who has spoken under protection / take a sworn statement (charm check; the keep is safest): args { target }. Secured testimony cannot be frightened away by the killer.', 'Witness card gains a shield; sworn-statement banner.', { playerOnly: true, maxPerTurn: 1, maxArgsBytes: 300 });
@@ -78,6 +79,7 @@ def('SET_OPENING', ['start'], ['text'], 'Вступительный текст �
 def('SET_START_ATMOSPHERE', ['start'], ['weather'], 'Начальный VisualState + логические модификаторы видимости.', 'Стартовая сцена/погода/свет.');
 // ---------- Chapter tools ----------
 def('WRITE_CHAPTER', ['chapter'], ['title', 'summary'], 'Запись главы в хронику; проверка длины/спойлеров.', 'Карточка главы, плавный переход.');
+def('SET_CHAPTER_PLAN', ['chapter'], ['beats'], 'Планирует следующие сцены-биты следующей главы: beats = [{title, goal}...] (3–5). План читают Director и Showrunner; это намерения, не чек-лист.', 'Скрытая разметка плана в chronicle.');
 def('QUEUE_NEXT_BEAT', ['chapter'], ['command'], 'Ставит 1 валидированную Director-команду в очередь на следующий ход/главу.', 'Предвестник/атмосферный маркер.');
 def('SET_CHAPTER_ATMOSPHERE', ['chapter'], [], 'Меняет VisualState на границе главы.', 'Смена погоды/света/тона.');
 // ---------- Ending tools ----------

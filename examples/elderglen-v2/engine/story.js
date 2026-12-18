@@ -330,6 +330,8 @@ function readOmen(state) {
 function accuse(state, targetId) {
   const run = syncRunFromState(state);
   const before = snap(state);
+  // a complete interpreted theory (all three insights + standing witness) replaces the old raw-clue count gate
+  try { const D = require('./deduction.js'); if (D.theoryComplete(state, targetId) && (run.rules.accuseThreshold || 4) > 3) run.rules.accuseThreshold = 3; } catch { /* ignore */ }
   const res = RT.accuse(run, targetId);
   return { res, before };
 }
@@ -337,6 +339,7 @@ function markSolved(state) {
   const cs = caseOf(state), killer = cs.truth.killer, ch = state.characters[killer];
   if (ch) { ch.status = 'arrested'; ch.mode = 'calm'; ch.hidden = false; }
   state.flags.murderSolved = true;
+  if (state.progress) state.progress.murderSolved = true;
 }
 function onNpcConfess(state, actorId) {
   if (actorId !== caseOf(state).truth.killer) return;
@@ -352,9 +355,18 @@ function afterTurn(state, turn) {
   const cs = caseOf(state);
   // Direct evidence manipulated by tests/Director (found flags) still clears the frame / breaks evidence witnesses.
   RT.checkBreaking(run, null);
-  if (run.verdict && !state.pendingEnding) state.pendingEnding = { reason: run.verdict === 'solved' ? 'solved' : (run.reason || run.verdict), text: endingText(state) };
-  if (state.progress.murderSolved && !state.pendingEnding && state.meta.phase === 'playing') {
-    state.pendingEnding = { reason: 'solved', text: `${narratorName(cs, cs.truth.killer)} is unmasked and arrested — the case is solved.` };
+  // Act I verdict does NOT end the story: solving the murder lights the fuse of Act II — The Blast.
+  if (run.verdict === 'unsolved' && !state.pendingEnding) state.pendingEnding = { reason: run.reason || 'unsolved', text: endingText(state) };
+  const solvedNow = run.verdict === 'solved' || state.progress.murderSolved;
+  const blast = state.blast || null;
+  if (solvedNow && (!blast || (!blast.active && !blast.outcome)) && !state.pendingEnding) {
+    try {
+      const Blast = require('./blast.js');
+      const out = Blast.ignite(state, 'solved');
+      const W = require('./world.js');
+      for (const evt of (out.events || [])) W.appendEvent(state, evt);
+      if (out.events && out.events.length) { state.pendingBlastCues = (out.events || []).map(e => e.visualCue).filter(Boolean); }
+    } catch (e) { state.bootWarnings = (state.bootWarnings || []).concat('blast ignite failed: ' + String(e && e.message || e).slice(0, 120)); }
   }
   if (turn >= run.maxTurns && !state.pendingEnding && state.meta.phase === 'playing') state.pendingEnding = { reason: 'time', text: endingText(state) };
   // keep engine truth in sync with Start Agent SET_MYSTERY edits

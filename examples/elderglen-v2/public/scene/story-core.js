@@ -78,6 +78,101 @@
     lord_harmon: ['A chip of black keep-stone, sharp as a tooth, with mortar dust on it.', 'Stone from the keep itself: whoever left it came down from the castle walls.']
   };
 
+  // ---------------------------------------------------------------- v4 showrunner pools: generated victims, varied motives & methods
+  const VICTIM_FIRST = ['Willa','Corvin','Tobias','Maude','Ansel','Bettina','Cedric','Dahlia','Edric','Fenna','Garrick','Hesper','Isolde','Jorun','Kestrel','Linnea','Merek','Nessa','Orvin','Perrin','Quilla','Rowan','Sabine','Tamsin','Ulric','Vesper','Wren','Ysolde'];
+  const VICTIM_LAST = ['Ash','Vane','Marrow','Thorne','Quill','Fenwick','Blackwater','Holloway','Crane','Dunmore','Grey','Larkspur','Moss','Nettles','Pike','Rook','Sallow','Tanner','Wick','Yarrow'];
+  const VICTIM_ROLES = [
+    { occupation: 'village scribe', tie: 'kept the parish ledger and every family\'s debts in a neat, unforgiving hand', secret: 'knew which of the village\'s great houses had been quietly selling its own.' },
+    { occupation: 'tax assessor', tie: 'counted every roof and every hidden field in Elderglen', secret: 'carried a second, private tally of who had bribed whom.' },
+    { occupation: 'wandering midwife', tie: 'had delivered half the village and been paid in secrets by the other half', secret: 'knew which noble child was not born where the cradle said.' },
+    { occupation: 'chapel priest', tie: 'heard every confession in Elderglen and forgave none of the interesting ones', secret: 'kept a book of sins meant to be opened after a death.' },
+    { occupation: 'horse-trader', tie: 'bought and sold half the stables\' stock on credit and gossip', secret: 'could prove the keep\'s horses had been sold twice to pay one debt.' },
+    { occupation: 'cloth merchant', tie: 'dressed the keep and knew what every fine thread cost', secret: 'had a warehouse of smuggled silk that half the court owed for.' },
+    { occupation: 'master stonemason', tie: 'built the keep\'s new wall and knew what the old one was hiding', secret: 'had been paid in gold to keep one cellar sealed forever.' },
+    { occupation: 'night watchman', tie: 'walked the lanes at night and looked the other way for a price', secret: 'saw more of the village\'s night business than any lord\'s ledger.' },
+    { occupation: 'goldsmith', tie: 'melted down the village\'s silver and remembered every coin that crossed the bench', secret: 'recognised a noble seal on a batch of forged coin.' },
+    { occupation: 'apothecary\'s apprentice', tie: 'ground herbs for every cough and kept the poisonous stock counted', secret: 'knew which good family had bought enough nightshade to bury someone.' },
+    { occupation: 'cartographer', tie: 'mapped the keep\'s lands and the forest paths that avoided the ward stones', secret: 'had drawn a second map of tunnels under the keep.' },
+    { occupation: 'wandering notary', tie: 'drafted wills for half the village and knew who had changed their mind', secret: 'carried an unsigned will that would have beggared a great house.' },
+    { occupation: 'bounty broker', tie: 'matched the Lord\'s warrants to the right desperate men', secret: 'had a list of who the Lord wanted dead before any judge heard a case.' },
+    { occupation: 'singing master', tie: 'taught the Lady\'s household to sing and listened at every door on the way out', secret: 'had been paid to forget a song overheard through the solar door.' },
+    { occupation: 'ferryman of the black mere', tie: 'ferried travellers across the black mere and knew who paid in coin and who in blood', secret: 'had rowed a nobleman across at midnight with a bundle that moved.' },
+    { occupation: 'village schoolmaster', tie: 'taught the children their letters and remembered the lies their parents sent for', secret: 'kept letters proving a great man\'s son was born somewhere else.' }
+  ];
+  const VICTIM_FATES = [
+    { visible_cause: 'A thin cut beneath the ribs', hidden_detail: 'A waxy trace on the lips — drugged before the blow.' },
+    { visible_cause: 'A crushed temple and a broken cart wheel', hidden_detail: 'The ledger is missing and the hands smell of lamp oil.' },
+    { visible_cause: 'Lips stained blue and eyes wide open', hidden_detail: 'A needle puncture behind one ear.' },
+    { visible_cause: 'A swallowed tongue and a spilled ink pot', hidden_detail: 'A torn page hidden in the boot cuff.' },
+    { visible_cause: 'A dark bruise at the throat and wet sleeves', hidden_detail: 'A fine grey powder under the fingernails.' },
+    { visible_cause: 'A broken neck at the foot of the keep stair', hidden_detail: 'A wax seal pressed into the palm.' },
+    { visible_cause: 'A small wound under the arm and no blood on the floor', hidden_detail: 'A thread of silk wound round the signet ring.' },
+    { visible_cause: 'A cracked skull beside an overturned ale cup', hidden_detail: 'A bitter smell of almonds in the dregs.' }
+  ];
+  function generateVictim(seed) {
+    const rv = rngFor(seed, 'victim', 'v4');
+    const first = VICTIM_FIRST[Math.floor(rv() * VICTIM_FIRST.length)];
+    const last = VICTIM_LAST[Math.floor(rv() * VICTIM_LAST.length)];
+    const role = VICTIM_ROLES[Math.floor(rv() * VICTIM_ROLES.length)];
+    const fate = VICTIM_FATES[Math.floor(rv() * VICTIM_FATES.length)];
+    const age = 23 + Math.floor(rv() * 36);
+    return { alias: first + ' ' + last, occupation: role.occupation, age, race: 'Human', visible_cause: fate.visible_cause, hidden_detail: fate.hidden_detail, found_at: 'village_square', tie: role.tie, secret: role.secret };
+  }
+  const CASE_MOTIVES = {
+    lord_harmon: [
+      '{alias} held the old charter that could have broken the Lord\'s claim to the village.',
+      '{alias} was carrying the Lady\'s letters to the Lord\'s enemies — and the Lord knew it.',
+      '{alias} had learned what was buried under the keep and meant to sell the secret.',
+      '{alias} was about to publish a tally of the Lord\'s taxes that would have set the village alight.'
+    ],
+    lady_harmon: [
+      '{alias} was carrying the Lady\'s letters to the Lord — one word of them would have ruined her.',
+      '{alias} knew which cordial had left the stillroom and who had been meant to drink it.',
+      '{alias} had begun to talk about a child born on the wrong side of the keep wall.',
+      '{alias} threatened to tell the Lord where the Lady\'s true power came from.'
+    ],
+    elyra: [
+      '{alias} was buying her remedies to poison someone she loved — and would have named her.',
+      '{alias} had begun burning her herbs at the village edge and calling it witchery.',
+      '{alias} knew who held the old pact and meant to sell the knowledge to the keep.',
+      '{alias} was driving the village to a witch-hunt that would have ended at her door.'
+    ],
+    igan: [
+      '{alias} held the debt ledger and laughed about it in the Ram.',
+      '{alias} had promised to tell Mira what Igan had done to keep the stables afloat.',
+      '{alias} was selling the stables\' debt to the Lord behind Igan\'s back.',
+      '{alias} made certain Mira would never look at the stablemaster twice.'
+    ],
+    bram: [
+      '{alias} was going to take the Ram for the Lord by forfeit and turn Mira out with the barrels.',
+      '{alias} had found what Bram kept under the cellar hatch and meant to sell it.',
+      '{alias} was teaching Mira to read the ledger and count her own way out.',
+      '{alias} wanted the Ram\'s debts called in so the tavern would fall to him instead.'
+    ],
+    mira: [
+      '{alias} was going to take her out of Elderglen and back to the father she was fleeing.',
+      '{alias} had found the passage south she had paid for and meant to tell Bram.',
+      '{alias} knew what Mira had put in the cellar and was going to tell the Lord.',
+      '{alias} was about to name her in a scheme that would have hung her at the keep gate.'
+    ]
+  };
+  const METHOD_STYLES = {
+    poison: ['It was done quietly, over days, with no mark.', 'One cup was enough; the poison was meant to look like a fever.', 'The bitter dregs were hidden under spice.'],
+    blade: ['A single stroke, neat and quick.', 'The blade was wiped by someone who knew where to stand.', 'The blow came from behind and was not repeated.'],
+    blunt: ['One blow from the side, heavy enough to end a frail life.', 'The weight was swung by a hand used to heavy work.', 'The blow was struck in a narrow place where no one could swing freely.'],
+    fall: ['The fall was prepared beforehand, not done in a temper.', 'Someone who knew the place set the trap and waited.', 'The fall was meant to look like an accident.'],
+    decree: ['The scaffold did the killing, and the court was made to sign it.', 'A forged confession and a sealed writ put an innocent head on the block.']
+  };
+  const POLITICAL_SCAPEGOATS = ['a wandering tinker named Hollis', 'a stablehand called Tobin', 'a fishwife\'s son named Merric', 'an itinerant peddler called Sabin', 'a shepherd named Corwin', 'a dockside porter called Ferris'];
+  const CASE_METHOD_KINDS = {
+    lord_harmon: ['decree', 'decree', 'blade', 'poison', 'blunt'],
+    lady_harmon: ['poison', 'poison', 'fall'],
+    elyra: ['poison', 'poison', 'fall'],
+    igan: ['blunt', 'blunt', 'blade'],
+    bram: ['fall', 'poison', 'blunt'],
+    mira: ['poison', 'poison', 'blade']
+  };
+
   // Deterministic clue placement — exact copy of examples/elderglen/lib/data.js clueLayout(seed).
   function clueLayout(seed) {
     const order = LOCATION_IDS.slice();
@@ -100,11 +195,11 @@
   // Same draw order as createSkeleton(): killer (never Lord Harmon), frame, victim.
   function skeletonDraw(seed) {
     const r = rngFor(seed, 'skeleton', 'world');
-    const killerId = CORE_IDS[1 + Math.floor(r() * (CORE_IDS.length - 1))];
+    // v4: no one is above suspicion — the Lord has exactly the same chance as any other core character
+    const killerId = CORE_IDS[Math.floor(r() * CORE_IDS.length)];
     const frameChoices = CORE_IDS.filter(id => id !== killerId);
     const frame = frameChoices[Math.floor(r() * frameChoices.length)] || null;
-    const victim = clone(VICTIMS[Math.floor(r() * VICTIMS.length)]);
-    victim.found_at = 'village_square';
+    const victim = generateVictim(seed);
     return { killerId, frame, victim, layout: clueLayout(seed) };
   }
 
@@ -177,11 +272,16 @@
       { id: 'square_scaffold', label: 'the market scaffold in the square', holder: 'local_comedian', place: 'square_market', item: 'it_rope', what: 'the scaffold rope was cut and knotted back', fragment: 'A creaking plank from the square\'s market scaffold, its rope cut and re-tied.', detail: 'The market scaffold in the square: the rope was cut and knotted back so it would give under a heavy step.' }
     ]
   };
+  SOURCES.decree = [
+    { id: 'seal_writ', label: 'a sealed writ of execution from the keep', holder: 'lord_harmon', place: 'castle_hall', item: 'it_writ', what: 'a writ of execution bears the Lord\'s own seal and a clerk\'s traced-over signature', fragment: 'A crumpled execution writ, the wax seal still sharp — the clerk\'s signature is traced over an erasure.', detail: 'A writ from the keep\'s own table: the order that put an innocent on the scaffold for this murder.' },
+    { id: 'turnkey_purse', label: 'the head turnkey\'s purse', holder: 'lord_harmon', place: 'castle_yard', item: 'it_purse', what: 'the head turnkey has been paid in keep silver to swear he saw the condemned at the scene', fragment: 'A purse of keep-stamped silver, heavy as guilt, hidden behind a loose stone in the gatehouse.', detail: 'Coin from the Lord\'s own chest, paid to the turnkey whose testimony hanged an innocent.' }
+  ];
   const SITE_POOL = {
     poison: ['tavern_cellar', 'castle_solar', 'hut_kitchen', 'forest_bank', 'square_alley'],
     blade: ['square_alley', 'tavern_backroom', 'forest_path', 'castle_hall', 'stable_stall'],
     blunt: ['stable_stall', 'square_well', 'tavern_backroom', 'stable_yard', 'square_alley'],
-    fall: ['stable_loft', 'castle_stairs', 'tavern_cellar', 'square_market']
+    fall: ['stable_loft', 'castle_stairs', 'tavern_cellar', 'square_market'],
+    decree: ['castle_hall', 'castle_stairs', 'square_market', 'square_alley']
   };
 
   // ---------------------------------------------------------------- witnesses (partial, with a reason to stay silent)
@@ -393,19 +493,35 @@
     const killerName = CORE_NAMES[killerId];
     const frame = sk.frame;
     const victim = sk.victim;
-    const kind = METHOD_KIND[killerId];
-    const method = { kind, label: METHODS[killerId] };
-    const motive = MOTIVES[killerId];
-
-    // --- source of the means (prefer someone other than the killer)
+    // v4: the method and motive are drawn per case from pools (not one fixed pair per killer)
+    const kindPool = CASE_METHOD_KINDS[killerId] || ['blade'];
+    const kind = kindPool[Math.floor(rc() * kindPool.length)];
+    const motivePool = CASE_MOTIVES[killerId] || ['{alias} knew something that could not be allowed to be said aloud.'];
+    const motive = String(motivePool[Math.floor(rc() * motivePool.length)]).replace(/\{alias\}/g, victim.alias);
+    const styles = METHOD_STYLES[kind] || ['It was done with purpose.'];
+    const style = styles[Math.floor(rc() * styles.length)];
+    // source of the means (prefer someone other than the killer)
     const srcPool = SOURCES[kind];
     const nonKillerSources = srcPool.filter(s => s.holder !== killerId);
-    const useOwnSource = !nonKillerSources.length || rc() < 0.25;   // sometimes the killer's own supply is the source
+    const useOwnSource = !nonKillerSources.length || rc() < 0.25;   // sometimes the killer\'s own supply is the source
     const source = clone(pick(rc, useOwnSource ? srcPool : nonKillerSources));
-
-    // --- murder site: a concrete place, never at the source's own place unless nothing else fits
+    // murder site: a concrete place, never at the source\'s own place unless nothing else fits
     const sitePool = SITE_POOL[kind].filter(pid => pid !== source.place);
     const site = PLACES[pick(rc, sitePool.length ? sitePool : SITE_POOL[kind])];
+    // method label is derived from the chosen source + site, so the means, the weapon clue and the cavity agree
+    let methodLabel;
+    if (kind === 'poison') methodLabel = 'A slow poison from ' + source.label + ' — ' + source.what + '. ' + style;
+    else if (kind === 'blade') methodLabel = 'A blade from ' + source.label + ' — ' + source.what + '. ' + style;
+    else if (kind === 'blunt') methodLabel = 'A heavy blow with ' + source.label + ' — ' + source.what + '. ' + style;
+    else if (kind === 'fall') methodLabel = 'A prepared fall at ' + site.label + ' — ' + source.what + '. ' + style;
+    else methodLabel = 'A sealed writ of execution — ' + source.what + '. ' + style;
+    // political execution: the Lord has already had an innocent condemned for the murder by decree
+    let political = null;
+    if (kind === 'decree') {
+      const condemned = POLITICAL_SCAPEGOATS[Math.floor(rc() * POLITICAL_SCAPEGOATS.length)];
+      political = { condemned, claim: 'By the Lord\'s warrant, ' + condemned + ' was condemned for the murder of ' + victim.alias + ' and the village was told the case was closed.' };
+    }
+    const method = { kind, label: methodLabel, political: !!political };
 
     // --- hidden layers: 1-2 per case (a rare one only sometimes)
     const layerIds = Object.keys(LAYERS).filter(id => !(LAYERS[id].rare && rc() > 0.45));
@@ -420,10 +536,11 @@
     // --- partial witness (+ optional second witness who only heard something). Spirits only testify when the old power is awake.
     const spiritOk = id => id !== 'spirit_influence' || magicActive;
     const wPool = witnessPoolFor(site.location, killerId).filter(spiritOk);
-    const w1 = wPool[0] || 'guard_adder';
-    const w1Pool = wPool.filter(id => id !== frame).slice(0, 3);
-    const coreW = wPool.filter(id => CORE_IDS.includes(id) && id !== frame).slice(0, 2);
-    const witnessWho = (coreW.length && rc() < 0.7) ? pick(rc, coreW) : pick(rc, w1Pool.length ? w1Pool : [w1]);
+    // v4: the principal witness is always a core villager (so the cast always contains the witness); extras remain second witnesses
+    const coreAtSite = wPool.filter(id => CORE_IDS.includes(id) && id !== killerId && id !== frame && WITNESS_ROLES[id]);
+    const coreAll = CORE_IDS.filter(id => id !== killerId && id !== frame && WITNESS_ROLES[id]);
+    const poolCore = coreAtSite.length ? coreAtSite : coreAll;
+    const witnessWho = poolCore[Math.floor(rc() * poolCore.length)] || coreAll[0];
     const wrole = WITNESS_ROLES[witnessWho];
     const witness = {
       who: witnessWho, saw: wrole.saw.replace('{site}', site.label), silent: wrole.silent, whySilent: wrole.why,
@@ -547,7 +664,8 @@
 
     const cs = {
       v: 1, seed,
-      truth: { killer: killerId, killerName, frame, frameName: CORE_NAMES[frame] || String(frame), victim, method, motive },
+      truth: { killer: killerId, killerName, frame, frameName: CORE_NAMES[frame] || String(frame), victim, method, motive, political: !!political },
+      political, publicCaseNote: political ? political.claim : null,
       murder: { site: site.id, placeLabel: site.label, space: site.space, location: site.location, zone: site.zone, time: 'night' },
       source,
       witness, witness2,
@@ -570,7 +688,9 @@
     const err = m => issues.push(m);
     if (!cs || cs.v !== 1) return { ok: false, issues: ['bad case object'] };
     const t = cs.truth || {};
-    if (!CORE_IDS.slice(1).includes(t.killer)) err('killer must be one of the five non-Lord core characters');
+    if (!CORE_IDS.includes(t.killer)) err('killer must be one of the core characters');
+    if (!t.motive) err('motive missing');
+    if (cs.political && t.killer !== 'lord_harmon') err('only the Lord can use a political execution');
     if (!CORE_IDS.includes(t.frame)) err('frame must be a core character');
     if (t.frame === t.killer) err('frame equals killer');
     if (!t.victim || !t.victim.alias) err('victim missing');
@@ -675,7 +795,7 @@
     return L.join('\n');
   }
 
-  const api = { SPACES, SPACES_BY_LOCATION, PLACES, PLACES_BY_LOCATION, LOCATION_IDS, CORE_IDS, EXTRA_IDS, CORE_NAMES, VICTIMS, METHODS, MOTIVES, METHOD_KIND, KILLER_TRACE, SOURCES, SITE_POOL, WITNESS_ROLES, LOCATION_WITNESSES, LAYERS, TOWN_HOOKS, FRAME_LEAD, GENERIC_FALSE, CAST_BASE, EXTRA_PROFILES, ROSTER_EXTRAS, rngFor, hash32, clueLayout, skeletonDraw, buildGates, generateCase, checkCase, varietyReport, caseSummary };
+  const api = { SPACES, SPACES_BY_LOCATION, PLACES, PLACES_BY_LOCATION, LOCATION_IDS, CORE_IDS, EXTRA_IDS, CORE_NAMES, VICTIMS, METHODS, MOTIVES, METHOD_KIND, KILLER_TRACE, SOURCES, SITE_POOL, WITNESS_ROLES, LOCATION_WITNESSES, LAYERS, TOWN_HOOKS, FRAME_LEAD, GENERIC_FALSE, CAST_BASE, EXTRA_PROFILES, ROSTER_EXTRAS, CASE_MOTIVES, CASE_METHOD_KINDS, METHOD_STYLES, VICTIM_ROLES, VICTIM_FATES, generateVictim, rngFor, hash32, clueLayout, skeletonDraw, buildGates, generateCase, checkCase, varietyReport, caseSummary };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.EGStoryCore = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

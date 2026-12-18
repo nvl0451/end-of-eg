@@ -98,3 +98,5 @@ Rules/UI: new player tools in `engine/registry.js` and parser rules (`VERIFY_CLU
 - `node --test test/*.test.js`: 77/77 (includes new `test/polish.test.js`: memory compaction, live observation, usage, Start extras, Director hints, adapter reactions).
 - Headless suite: `node tools/playtest-all.cjs` green.
 - Real LLM re-check after the latency/cost changes: `tools/playtest-llm.cjs` / `tools/llm-smoke.cjs` (latency, usage/cost totals, memory archive growth) and browser `tools/browser/llm-ui-playtest.mjs` + `m1_probe.mjs`.
+
+- **V4 showrunner (`docs/V4_SHOWRUNNER.md`)**: generated victims/motives/methods, uniform Lord-killer + political execution + hard-mode accusation (crushed_by_lord / LORD_FALLS), 10-day prelude + character cards + Director persona bible, story-vs-mechanics arbitration ledger, sequential scene dialogue, chapter planning (SET_CHAPTER_PLAN, 15s×2, explicit fallback), ending (30s×2, prelude/blast/chronicle facts, canon verdict), Act II — The Blast (boss, BLAST_ACT, outcomes). Real CLI playtest seed 21 (21 turns, Lord arrested, blast ruled, LLM epilogue) + bugs fixed. 117 tests, headless green.

@@ -123,10 +123,13 @@ test('search is deterministic via pre-rolled observation; location gates clues; 
 test('tavern progress is deterministic through social/business OFFER checks; village unlock requires solved murder + owned tavern', () => {
   const s = mk({ seed: 303 });
   const rp = packet(s, { player: { charm: 1 } });
-  let r = executeTool(s, 'player', 'OFFER', { target: 'bram', terms: 'Give me a stake in the tavern and I will clear its debt.' }, { rollPacket: rp, used: {} });
+  // v4: offers are social-casino gambles; a tailored offer succeeds within a few attempts on a fixed seed
+  const offerOk = (target, terms) => { let last = null; for (let t = 1; t <= 8; t++) { s.meta.turn = t; last = executeTool(s, 'player', 'OFFER', { target, terms }, { rollPacket: rp, used: {} }); if (last.ok && last.result && last.result.success) return last; } return last; };
+  let r = offerOk('bram', 'Give me a stake in the tavern and I will clear its debt.');
   assert.equal(r.ok, true); assert.equal(r.result.success, true);
   assert.equal(s.progress.tavernStep, 1);
-  r = executeTool(s, 'player', 'OFFER', { target: 'mira', terms: 'Sign the deed over and I will clear the Ram debt and run the feast.' }, { rollPacket: rp, used: {} });
+  r = offerOk('mira', 'Sign the deed over and I will clear the Ram debt, run the feast, and see you a new start away from here.');
+  assert.equal(r.result.success, true);
   assert.equal(s.progress.tavernStep, 2);
   assert.equal(s.progress.villageUnlocked, false, 'murder still unsolved');
   const killer = stateKiller(s);

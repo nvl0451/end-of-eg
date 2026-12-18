@@ -130,7 +130,7 @@ test('breaking points: witnesses talk only by their own trigger; the killer conf
   run.cluesFound = ['c1', 'c2']; RT.present(run, cs.truth.killer, ['c1', 'c2']); assert.strictEqual(run.confession, false, 'two traces are not enough');
   run.cluesFound.push('c3'); RT.present(run, cs.truth.killer, ['c1', 'c2', 'c3']);
   assert.strictEqual(run.confession, true); assert.strictEqual(run.truthTold, true);
-  a = RT.ask(run, cs.truth.killer); assert.ok(a.knows.includes('killer_truth') && /I killed Willa Ash/.test(a.text));
+  a = RT.ask(run, cs.truth.killer); assert.ok(a.knows.includes('killer_truth') && a.text.includes('I killed ' + cs.truth.victim.alias));
   // frame gets cleared once the planted lead and a real trace are in hand (presented to the frame)
   run.cluesFound.push('c4'); RT.present(run, cs.truth.frame, ['c4', 'c1']);
   assert.strictEqual(run.cleared[cs.truth.frame], true);
