@@ -204,7 +204,7 @@
         if (r?.ok) {
           const s = U.S.snapshot();
           root.EGTavernStage?.world()?.setDomainState?.(s.sitePhase,false,s.wardBroken);
-          root.EGTavernStage?.labFocus('wide');
+          root.EGTavernStage?.labFocus(s.space === 'forest' ? (s.sitePhase === 1 ? 'bell' : 'witness') : 'wide');
           if (s.space === 'forest' && s.sitePhase === 1) toll();
           else sfx('door');
         }

@@ -75,3 +75,20 @@ test('The seal is inside the keep. Access and end-of-game checks apply', () => {
   assert.equal(s.intervene('restore').ok,false);
   assert.deepEqual(s.snapshot().siteActions,[]);
 });
+
+test('The votive hollow gives up a name only after the parish register is read', () => {
+  const s = game.start(6);
+  s.errand('wait');
+  assert.ok(s.travel('forest').ok);
+  s.errand('rowan_twig');
+  const hollow = session => session.snapshot().details.find(([id]) => id === 'witness')[2];
+  const before = hollow(s);
+  assert.ok(s.intervene('force').ok);
+  assert.equal(hollow(s), before);
+  assert.ok(s.intervene('restore').ok);
+  assert.notEqual(hollow(s), before);
+  const loaded = game.restore(game.serialize(s.G));
+  assert.equal(loaded.snapshot().sitePhase, 2);
+  assert.equal(hollow(loaded), hollow(s));
+  assert.equal(loaded.intervene('force').ok, false);
+});

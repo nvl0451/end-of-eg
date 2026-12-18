@@ -339,6 +339,14 @@ function focusTargetFor(name) {
   if (n === 'wide' || n === 'player' || n === 'all' || n === 'room' || n === 'none') return base;
   if (S.world?.setDomainState) {
     const p = S.world.getHotspots().find(p => p.id === n);
+    if (p && S.world.spaceId === 'forest') {
+      if (n === 'bell') return {target:[3.7,2.81,-8.8],dist:12,yaw:.04,pitch:.05};
+      if (n === 'mere') return {target:[2.8,2.5,-5.64],dist:7.5,yaw:0,pitch:.09};
+      if (n === 'reflection') return {target:[4.82,.33,-10],dist:7.63,yaw:.02,pitch:.43};
+      if (n === 'procession') return {target:[-2.5,2,-4],dist:7,yaw:0,pitch:.09};
+      if (n === 'vane') return {target:[p.x,p.y,p.z],dist:3.3,yaw:.09,pitch:.32};
+      if (n === 'witness') return {target:[p.x,p.y,p.z],dist:4,yaw:0,pitch:.05};
+    }
     if (p && S.world.spaceId === 'stables_in') {
       if (n === 'trough') return { target: [p.x,p.y,p.z], dist: 4.2, yaw: -.13, pitch: .44 };
       if (n === 'coach') return { target: [p.x,p.y,p.z], dist: 5.6, yaw: -.31, pitch: .09 };

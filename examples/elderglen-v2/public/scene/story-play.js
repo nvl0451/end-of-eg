@@ -306,7 +306,7 @@
     hut_in:[['ward','Rowan window','The knots can be undone from this side.'],['hearth','Green still','The vapour falls towards the coals.'],['shelves','Drying press','Each poison has its antidote on the shelf below.'],['table','Herbarium','A pressed leaf has left the outline of a tiny hand.'],['pilings','Under the floor','The fingers under the boards are spread just like the leaf in the book.']],
     stables_in:[['middle_stall','Yard door','Raking light would pick out a trail through the straw.'],['horse','Black mare','A coin is stitched inside her bridle. The date is tomorrow.'],['coach','Black coach','The seal of the keep. Fresh straw is caught in the spokes.'],['ledger','Stable ledger','Two buyers. Two sums paid in full. The same mare, down to the white blaze.'],['trough','Trough','The water trembles before the mare moves.']],
     castle_in:[['throne','Royal seal','A fine seam circles the clasp.'],['banner_w','Standard','The serpent points towards the stairs.'],['solar','Solar','The steps are worn along one edge only.'],['table','Treaty table','One place has been set for someone left-handed.']],
-    forest:[['bell','Bell','An old parish rhyme says to carry rowan when the old magic stirs.'],['rune_stone','Parish stone','The sign is a bell rope seen through its reflection.'],['mere','Boat','The boatman holds the rope as though listening to a pulse.']]
+    forest:[['reflection','Under the mere','A rose window glimmers beneath the ripples. Count the lights, then look up.'],['procession','Funeral road','The path forks at every grave. Only one branch has wax on the roots.'],['witness','Votive hollow','A name has been cut into the wood. The bark has closed over every letter.'],['vane','Weathercock','Barnacles cover the brass. It is still warm.'],['bell','Bell','An old parish rhyme says to carry rowan when the old magic stirs.'],['rune_stone','Parish stone','The sign is a bell rope seen through its reflection.'],['mere','Boat','The boatman holds the rope as though listening to a pulse.']]
   };
 
 
@@ -620,7 +620,9 @@
       omen: { active: !!cs.magic.active && !!omenClue, here: omenHere(G), found: run.omenFound, loreOk, placeLabel: omenClue ? omenClue.placeLabel : null },
       wardBroken: G.space==='hut_in' && run.sites?.hut_in===1 &&
         run.log.some(e=>e.type==='site' && e.space==='hut_in' && e.id==='force'),
-      details: DETAILS[G.space] || [], siteActions: siteOptions(G), sitePhase: run.sites?.[G.space] || 0,
+      details: G.space==='forest' && run.sites?.forest===2
+        ? DETAILS.forest.map(d=>d[0]==='witness'?[d[0],d[1],'The name beneath the bark matches the last wet line in the register.']:d)
+        : DETAILS[G.space] || [], siteActions: siteOptions(G), sitePhase: run.sites?.[G.space] || 0,
       canSearch: !run.verdict && !noCluesLeftHere(G),
       searchHint: noCluesLeftHere(G) ? 'Nothing more to find here.' : '',
       searched: G.searches[G.loc + '|' + G.space] || 0,

@@ -15,7 +15,7 @@
     mint=glow(31,32,7), flame=glow(25,27,28);
   function place(id,spaceId,kernelLoc,name,seed,dist,height,spots,points){
     return {id,spaceId,kernelLoc,name,seed,interior:id!=='forest',radius:36,spots,playerSpot:[0,4],
-      cam:{target:[0,height,-1],yaw:0,pitch:id==='castle_in'?-.065:id==='hut_in'?.064:id==='stables'?.084:.135,dist,fov:.89},sun:[-.6,.78,.28],sunK:.24,amb:.15,sky:.06,aoK:.45,
+      cam:{target:[0,height,-1],yaw:0,pitch:id==='castle_in'?-.065:id==='hut_in'?.064:id==='stables'?.084:id==='forest'?.068:.135,dist,fov:.89},sun:[-.6,.78,.28],sunK:.24,amb:.15,sky:.06,aoK:.45,
       hotspots:points.map(([id,label,x,y,z])=>({id,label,x,y,z}))};
   }
   const META={
@@ -28,9 +28,9 @@
     stables:place('stables','stables_in','stables','The Night Yard',21,11.1,2.56,
       [[-1,0,20],[1,1,-10],[-2.4,2,40],[2.38,2,-40],[0,3,0],[.12,-2.31,-12]],
       [['horse','The black mare',-3.49,2.42,.6],['middle_stall','Yard door',.54,2.16,-7.16],['trough','Water trough',3.56,.93,.26],['coach','Black coach',4.7,2.64,-3.44],['ledger','Stable ledger',4.4,1.32,-2],['go_square','Yard gate',0,1,4]]),
-    forest:place('forest','forest','forest','The Drowned Parish',33,11,2,
-      [[-1,1,-20],[-2,1,40],[3,2,-32],[-3,2,45],[0,3,0],[-4,0,20]],
-      [['mere','Black mere',2,.4,-6],['rune_stone','Parish stone',-3,1,-1],['bell','Cracked vespers bell',-2,3,-4],['go_square','Village path',0,1,4]])
+    forest:place('forest','forest','forest','The Drowned Parish',33,11,2.46,
+      [[-1,1,-20],[-2,1,40],[3,2,-32],[-3,2,45],[0,3,0],[1.46,-1.23,-21]],
+      [['reflection','Under the mere',4.92,0,-10],['procession','Funeral road',-2.5,2,-4],['witness','Votive hollow',-4.58,2.19,-2.16],['vane','Weathercock',1.67,.31,-3.14],['mere','Black mere',3.3,1,-5.68],['rune_stone','Parish stone',-3.12,1,-.92],['bell','Cracked vespers bell',2.12,3.49,-5.73],['go_square','Village path',0,1,4]])
   };
 
   function tools(h){
@@ -1966,89 +1966,437 @@
       };
     },
     forest(h){
-      const {face,pane,haze,limb,box,tube,ball,L,hs}=h;
-      // The bank is playable. The lake extends beyond it to a second treeline.
-      box(0,-.44,2.4,23,.46,9,mat(0,1,29,30),.57);
-      face([-20,0,-1.9],[40,0,0],[0,0,-19],768,384,(i,j)=>{
-        const x=i-410+sin(j)*8,f=hs(floor(i/9),j),v=hs(i,j);
-        if(abs(x)<65*f&&f>.74)return v>.5?0x8d7042:0x5f553b;
-        return [0x030d17,0x071920,0x092328,0x103034,0x204342][floor(f*2.4+v+sin(i*.1+j)*.5+.54)];
-      });
-      pane(0,-1,-21,56,22,650,256,(i,j)=>{
-        const d=hypot(i-361,j-161),n=hs(i,j);
-        if(d<48)return d+n*4<47?0xe6a348:0xa36238;
-        return [0x100f20,0x22182c,0x392239,0x543039][floor(j*.0105+n)];
-      });
-      for(let i=0;i<39;i++){
-        const x=-19+i*.98,z=-15-hs(i,3)*4,y=2+hs(i,5)*6;
-        limb([[x,0,z],[x+.34,y,z]],.39,.02,black);
-        for(let j=0;j<4;j++)tube([x,.32*y+j*y*.14,z],[x+.28,.7*y+j*y*.14,z],.97-j*.152,.02,black,.55);
+      const {hs,atlas,pane,face,L,haze}=h;
+      const {max,min,exp,round,sqrt}=Math;
+      const clamp=x=>max(0,min(1,x)),g=x=>exp(-x*x);
+      const blend=(a,b,k)=>{
+        const t=clamp(k),s=1-t;
+        return round((a>>16)*s+(b>>16)*t)<<16|round((a>>8&255)*s+(b>>8&255)*t)<<8|round((a&255)*s+(b&255)*t);
+      };
+      const ink=(r,k)=>r[max(0,min(r.length-1,floor(k)))];
+      const pine=[0x03070b,0x080e10,0x101d20,0x192f2c,0x2a483b,0x456549,0x78905b,0xb6b979];
+      const rock=[0x040810,0x10141e,0x192231,0x283644,0x45535b,0x72817e,0xa9b8a7,0xe3e0bb];
+      const gold=[0x0d0b10,0x25191b,0x4c3021,0x865126,0xbc8040,0xffc460,0xffe6a0,0xfffcd3];
+      let seed=2305,serial=0;
+      const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+      // Raster brushes for pine needles, chipped stone and winter branches.
+      function canvas(w,d){
+        const data=new Int32Array(w*d).fill(-1);
+        function dot(x,y,c){x=round(x);y=round(y);if(x>=0&&y>=0&&x<w&&y<d)data[x+y*w]=c;}
+        function stroke(x,y,X,Y,r,R,c){
+          const n=max(1,Math.ceil(max(abs(X-x),abs(Y-y))));
+          for(let i=0;i<=n;i++){
+            const t=i/n,b=r+(R-r)*t;
+            for(let a=-floor(b);a<=floor(b);a++)for(let j=-floor(b);j<=floor(b);j++)
+              if(a*a+j*j<=b*b)dot(x+(X-x)*t+a,y+(Y-y)*t+j,c);
+          }
+        }
+        return {dot,stroke,paint:(x,y)=>data[x+y*w]<0?null:data[x+y*w],data};
       }
-      for(const s of sides)for(const z of [-8,-3,1,4.7]){
-        const x=s*(6+hs(s,z)*1.5);
-        limb([[x,0,z],[x-s*.7,2.2,z],[x+s*.19,5,z],[x-s*2,10,z]],.88,.37,black);
-        for(let i=0;i<7;i++){
-          limb([[x,1.68,z],[x-s*.93,.32,z+sin(i)*1.1],[x-s*(1+hs(i,z)*2),.06,z+sin(i)*2]],.24,.035,bark);
-          limb([[x,3+i*.69,z],[x-s*2,5+i*.51,z-.81],[x-s*4,5+i*.63,z-1.6]],.21,.025,black);
+      function fir(p,x,y,H,c,lit){
+        const w=H*(.07+.088*rand()),bend=(rand()-.5)*w;
+        p.stroke(x,y,x+bend,y-H,H*.009,.3,c);
+        for(let j=0;j<52;j++){
+          const t=rand()*.93,s=rand()<.5?-1:1,a=x+bend*(1-t),b=y-H*(1-t);
+          const l=s*w*(.14+.93*t)*(.44+.68*rand()),h=abs(l)*(.23+.82*rand());
+          p.stroke(a,b,a+l,b+h,H*.006,0,c);
+          for(let k=0;k<15;k++){
+            const q=rand(),u=a+l*q,v=b+h*q;
+            p.stroke(u,v,u+l*.32,v+h*.29+H*rand()*.052,H*.005,0,k%8?c:lit);
+          }
         }
       }
-      limb([[-7,1,-3],[-5,4.7,-3.3],[-3,5.63,-3.7],[.25,5.8,-4],[2.25,5.38,-4]],.53,.1,bark);
-      for(let j=0;j<80;j++){
-        const x=-5+hs(j,7)*7;
-        limb([[x,5.62,-3.8],[x-.22,5.2,-3.72],[x+.15,5.07-hs(j,8)*2,-3.7]],.052,.008,leaf);
+      const sky=canvas(1024,432);
+      for(let y=0;y<432;y++)for(let x=0;x<1024;x++){
+        const f=.42*sin(x*.034+y*.021)+.24*sin(x*.053-y*.051)+.12*sin(y*.16+x*.037);
+        const v=clamp(.19+.76*g((y-304)/128)+.09*f+.033*rand());
+        sky.dot(x,y,blend(0x160f26,0x71948e,v*(.66+.32*g((x-611)/132))));
       }
-      limb([[-2,5.57,-3.78],[-2,4.53,-3.78]],.076,.071,gold);
-      // Bronze bell, verdigris lip, crack and clapper
-      const rings=[[2.48,1.39],[2.6,1.41],[2.83,1.09],[3.3,.86],[4.05,.73],[4.3,.54],[4.41,.2]];
-      for(let j=1;j<rings.length;j++)for(let k=0;k<24;k++){
-        const point=(idx,t)=>[-2+rings[idx][1]*sin(t*PI/12),rings[idx][0],-3.78+rings[idx][1]*cos(t*PI/12)];
-        const points=[point(j-1,k),point(j-1,k+1),point(j,k+1),point(j,k)];
-        h.atlas?.mesh({points:points.flat(),uvs:[0,1,1,1,1,0,0,0],triangles:[0,1,2,0,2,3]},16,24,(i,v)=>{
-          const u=k*16+i;
-          if((k===0||k===23)&&abs((k===23?i-16:i)-4-5*sin(v*.27-j*6.48))<1.6&&j<5)return 0x080c10;
-          const border=j===1||j===5||j===3&&abs(v-11-8*sin(i*.4))<2;
-          const shade=.5+.5*cos((u-42)*PI/192);
-          const level=floor(shade*2.7+hs(u,v)*1.5+(border?1.6:0));
-          return [0x0b141a,0x152522,0x29332a,0x64502d,0x967039,0xd19340][level];
-        },{id:'bronze-'+k+'-'+j});
+      // Distant ochre light is occluded by both ridgelines.
+      for(let y=0;y<432;y++)for(let x=0;x<1024;x++){
+        const d=hypot(x-585,y-304),n=hs(x,y);
+        const e=sky.data[x+1024*y],glow=g(d/83);
+        sky.dot(x,y,d<47?blend(0x885429,0xd1a657,.32+.44*n+.17*cos(y*.24+x*.08)):blend(blend(e,0x21172c,.59),0xa46133,glow*.74));
       }
-      // The rope, striker and boatman's arm share endpoints with the swinging skirt.
-      function strap(a,b,r,color,id){
-        face([a[0]-r/2,a[1],a[2]],[r,0,0],b.map((v,i)=>v-a[i]),2,4,()=>color,id);
+      for(let k=0;k<3;k++)for(let i=0;i<78;i++){
+        const x=rand()*1024,H=47+rand()*123+k*13;
+        fir(sky,x,410+15*rand()-abs(x-614)*.144+16*sin(x*.024),H,[0x3c545f,0x243b49,0x142530][k],[0x435c68,0x2d4550,0x1b2c33][k]);
       }
-      strap([-2,2.29,-3.78],[-2,2.65,-3.78],.23,0xa37032,'striker');
-      strap([-2,2.39,-3.76],[1.18,.97,-5.56],.061,0xc38d4c,'rope');
-      strap([1.18,.97,-5.56],[1.51,1.1,-5.53],.16,0x523323,'sleeve');
-      ball(1.64,.18,-5.72,1.77,.25,.49,bark,.16);
-      for(const s of sides)limb([[1.65,.3,-5.72],[1.65+s*1.38,.36,-5.72],[1.65+s*1.94,.62,-5.72]],.13,.035,bark);
-      ball(1.5,.81,-5.7,.26,.48,.21,black,.09);
-      ball(1.41,1.31,-5.7,.21,.24,.21,iron,.09);
-      for(let j=0;j<126;j++){
-        const x=(hs(j,6)-.5)*15,z=hs(j,5)*7-1.94;
-        if(abs(x)<2)continue;
-        limb([[x,0,z],[x+.18*sin(j),.13+hs(j,1)*.52,z]],.042,.011,leaf);
-        if(j%4===0)ball(x,.42,z,.042,.06,.041,mint,.07);
+      pane(0,-2,-34,79,33,1024,432,sky.paint);
+      for(let k=0;k<2;k++){
+        const p=canvas(896,384);
+        for(let i=0;i<36;i++){
+          const x=rand()*896;
+          if(x>452&&x<633)continue;
+          fir(p,x,389,166+rand()*278,k?0x0c1a21:0x1d313e,k?0x192c30:0x263e48);
+        }
+        pane(0,-.7,-26+k*6,59-k*10,24-k*3,896,384,p.paint);
       }
-      box(-3,0,-.87,.76,1.62,.65,iron,.19);
-      for(const s of sides)limb([[-3,.47,-.51],[-3,1.4,-.51],[-3+s*.21,1,-.51]],.033,.018,mint);
-      L([0,2,1],6,.6);L([-3,1.4,0],4,.89);L([-2,4,-2],5,.85);L([1,3,2],7,.58);
-      haze([1,1,-8],5,.033,'#267869');
-      for(let j=0;j<7;j++){
-        face([-1,.065,-6.8-j*.41],[8,0,0],[0,0,-.27],128,4,(i,v)=>hs(i,j)>.23&&v<2?0x84b9a2:null,'wake');
+      const savedSeed=seed,bank=canvas(704,132);
+      for(let x=0;x<704;x++){
+        const y=95+9*sin(x*.047)+4*sin(.141*x);
+        bank.stroke(x,y,x,132,1,1,0x0b191f);
+        if(x%4===0)fir(bank,x,y+11,16+rand()*67,0x0e1e25,0x182b31);
       }
-      // Layered nave, twin aisles and a steeple. Water occludes submerged vertices.
-      for(const [x,z,w,y] of [[3,-12,6,5],[.55,-10.8,1.45,6.6],[5.45,-10.8,1.45,6.6],[3,-10.3,2.9,8.6]]){
-        const masonry=(i,j)=>{
-          const a=abs(i-38),r=hypot(a,j-102);
-          if(j<12+a*1.26)return null;
-          if(abs(j-12-a*1.26)<3||j%43<2||a>34)return 0x375050;
-          if(r<17&&r>3&&abs(sin(Math.atan2(j-102,i-38)*5))>.27)return 0xffc054;
-          if(j>133+abs(a-12)*2&&j<176&&abs(a-12)<7)return a%5===0?0x385944:0xe69738;
-          return j%6===0||(i+floor(j/6)*6)%12===0?0x0b161f:hs(i,j)>.6?0x173034:0x112327;
-        };
-        pane(x,-.25,z,w,y,77,200,masonry,'church');
-        for(const s of sides)face([x+s*w/2,-.25,z],[0,0,-1.4],[0,y*.69,0],24,96,(i,j)=>j%7?0x091d24:0x172b32,'church');
+      pane(4,-.92,-19.94,36,6.6,704,132,bank.paint);
+      seed=savedSeed;
+      const edge=x=>-3.23-12/(1+exp((x+.4)*2.1))+.41*sin(2*x)+.13*sin(5*x);
+      const path=z=>-1.42+.32*z+1.25*sin(z*.53+.33);
+      face([-20,.018,10],[40,0,0],[0,0,-36],1024,896,(u,v)=>{
+        const x=u/25.6-20,z=-26+v*36/896,n=hs(u,v),b=z-edge(x);
+        if(b<-.12*n)return null;
+        const w=x-path(z),a=abs(w+.08*sin(v*.14)+.13*sin(u*.12+v*.046)),l=hs(floor(u/4),floor(v/3));
+        const pool=g((w-.18)/1.52)*(.63+.38*sin(z*1.35))+.27*g((x+3)/2);
+        if(a<1.24+.38*l+.26*sin(v*.06)){
+          const crack=abs(sin(v*.22+sin(u*.064)+.2*l));
+          const gleam=sin(x*14+z*2)+sin(z*15+x*.64)+.4*l;
+          if(gleam>1.3&&crack>.43)return ink(rock,2.1+pool*2.7+n);
+          return ink(rock,.85+l*.64+pool*2.31+n*.54-(crack<.23?.93:0));
+        }
+        if(b<.32)return ink(rock,n+1.4+l);
+        return ink(pine,.5+pool+1.24*l+n+.38*sin(u*.21+v*.13)+(n>.961?1.31:0));
+      });
+      // Swept bark surfaces follow a local cross-section along each root.
+      const skins=[];
+      for(let i=0;i<6;i++)skins.push(atlas.reserve(128,256,(u,v)=>{
+        const a=u*.0491,r=u+2.6*sin(v*.049+i+u*.14)+.94*sin(v*.117+u*.41);
+        const k=sin(r*.87)+.68*sin(r*1.93+v*.023)+.36*sin(3*r);
+        const m=sin(r*.25+v*.076)+.62*cos(r*.51-v*.115)+hs(u,v);
+        const f=.48+1.52*max(0,cos(a-2.14))+.51*k+.37*hs(u,v);
+        const light=f+(i===2?.79:0);
+        return m>1.4?ink(pine,f+.97):blend(ink(rock,light),ink(pine,light),.57);
+      }));
+      function sweep(rows,tex,N=10,tag='wood'){
+        const points=[],uvs=[],triangles=[];
+        rows.forEach(([x,y,z,r],i)=>{
+          const a=rows[max(0,i-1)],b=rows[min(rows.length-1,i+1)];
+          let X=b[0]-a[0],Y=b[1]-a[1],Z=b[2]-a[2];
+          const D=hypot(X,Y,Z)||1,H=hypot(X,Y)||1;
+          for(let j=0;j<=N;j++){
+            const t=j/N*PI*2,k=points.length/3,s=r*sin(t),c=r*cos(t);
+            points.push(x+s*Y/H+c*X*Z/(H*D),y-s*X/H+c*Y*Z/(H*D),z-c*H/D);
+            uvs.push(j/N,i/(rows.length-1));
+            if(i&&j)triangles.push(k-N-2,k-N-1,k,k-N-2,k,k-1);
+          }
+        });
+        atlas.meshRegion({points,uvs,triangles},tex,{id:tag+'-'+serial++});
       }
+      const twig=atlas.reserve(8,28,(u,v)=>u<4?0x070b10:0x121c1d);
+      function trunk(x,z,r,d,lean,key){
+        const skin=skins[key%6],rows=[];
+        for(let i=0;i<=10;i++){
+          const t=i/10;
+          rows.push([x+t*lean+r*.33*sin(8*t+key),t*d-.18,z+.19*sin(key+t*7),r*(1.07-.67*t+(i===0?.73:0))]);
+        }
+        sweep(rows,skin,14);
+        for(let i=0;i<7;i++){
+          const a=rand()*6.28,dx=cos(a)*r,dz=sin(a)*r;
+          if(x>-.3&&z<-2&&(z+dz*4<edge(x+dx*4)||z+dz*2<edge(x+dx*2)))continue;
+          sweep([[x,1.76*r,z,r*.55],[x+dx,.65*r,z+dz,r*.48],[x+dx*2,.24*r,z+2*dz,r*.29],[x+dx*3.1,.19*r,z+dz*2.8,r*.16],[x+dx*4,0,z+dz*4,.014]],skin,7);
+        }
+        for(let i=0;i<9;i++){
+          const [a,b,c]=rows[3+i%7],s=i%2?1:-1,l=s*(1.1+rand()*3.4),h=.41+rand()*1.7;
+          sweep([[a,b,c,.36*r],[a+l*.38,b+h*.78,c-.13,.22*r],[a+l*.72,b+h*.81,c,.124*r],[a+l,b+h,c+.24,.018]],skin,7);
+          for(let j=0;j<3;j++){
+            const X=a+l*(.44+j*.14),Y=b+h*.81;
+            sweep([[X,Y,c,.065],[X+l*.076,Y+.54,c,.032],[X+l*.23,Y+.84+rand(),c,.005]],twig,4);
+          }
+        }
+      }
+      for(let i=0;i<23;i++){
+        const x=-19+rand()*18,z=-10-rand()*12;
+        if(abs(x-path(z))>1.5)trunk(x,z,.17+rand()*.42,13+rand()*10,rand()*3-1.5,i);
+      }
+      for(const row of [[-8,-4,1,16,2,1],[-6.3,1.5,.87,13,.4,4],[-4.74,-3.3,1.03,13,1.05,2],[.16,-5.27,.91,14,-1.69,3],[7.38,-2.61,1.16,15,-2,4],[5.83,2.09,.73,15,.47,1],[-3.2,-9.6,.59,15,2,2],[10,-9,1,19,-1,0]])trunk(...row);
+      // A living vault over the old funeral road.
+      for(let k=0;k<5;k++)for(const s of sides){
+        const z=-3.9-k*.19,dx=rand()*.52;
+        sweep([[-2.44+s*(2.08+dx),.12,z,.36],[-2.44+s*2.38,2.6,z,.41],[-2.44+s*1.88,4.24+dx,z,.311],[-2.44+s*.89,5.02+dx,z,.24],[-2.44-s*.22,5.81+dx,z,.113],[-2.44-s*.69,7,z,.029]],skins[(k+3)%6],10);
+      }
+      // Shielded beeswax lights. The iron housing is also visible from the path.
+      const wick=atlas.reserve(44,76,(i,j)=>{
+        const x=abs(i-22),n=hs(i,j);
+        if(j<13){if(x>2)return null;return 0x54432a;}
+        if(j<29){if(x>(j-11)*1.17)return null;return ink(gold,1.43+n+1.6*g((x-8)/2));}
+        if(x>17||j>71)return null;
+        if(j<33||j>62||x>14||abs(x-10)<1.5)return ink(gold,1.6+n+1.12*g((j-62)/2));
+        const l=g(x/6)*g((j-49)/13);
+        return ink(gold,3.8+l*4.2+n-.067*x);
+      });
+      function vigil(x,y,z,r){
+        atlas.faceRegion([x-r*.29,y,z],[r*.58,0,0],[0,r,0],wick,{id:'vigil-'+serial++});
+        if(r>.5)haze([x,y+.39*r,z+.13],r*.73,.084,'#d88740');
+        L([x,y+.42*r,z+.14],1.7,.73);
+      }
+      // Hollow trunks carry the same tally as the parish register. Amber
+      // votives burn below the wax seals; the names appear on reading it.
+      for(const [x,y,z,w] of [[-4.58,1.08,-2.16,1.22],[-.04,1.54,-4.23,.84],[-6.06,.87,2.38,1.25]]){
+        pane(x,y,z,w,2*w,96,192,(u,v)=>{
+          const a=(u-48)/41,b=(v-90)/85,n=hs(u,v);
+          const f=abs(a+.088*sin(b*6)+.02*sin(v*.41)),r=f+.78*abs(b)**1.39;
+          if(r>.94+.055*n||v>175)return null;
+          if(r>.52){
+            const ridge=sin(48*r+4.6*sin(b*5)+n*2)+.46*cos(98*r);
+            return ink(pine,1.4+ridge+.7*n+.97*g((r-.61)/.046));
+          }
+          if(v<79&&v>46&&abs(f-.18)<.11&&abs(b+.27-.16*f)<.013)return 0x423626;
+          return ink(gold,.17+3.45*g(f/.42)*g((b-.29)/.28)+n*.7);
+        });
+        vigil(x,y+w*.39,z+.067,w*.64);
+        pane(x,y+w*.95,z+.035,w*.44,w*.255,54,30,(u,v)=>{
+          if(v<2||v>27||u<2||u>51)return null;
+          if(v%6===0&&u>6&&u<46&&hs(u,v)>.18)return 0xf3d694;
+          return ink(gold,1.64+hs(u,v));
+        },'mended');
+      }
+      // Black fir boughs, ragged hanging lichen, and a second line of
+      // processional lights to lead the eye through the arch.
+      const sprays=[];
+      for(let k=0;k<6;k++){
+        const p=canvas(180,120);
+        for(let i=0;i<26;i++){
+          const x=rand()*174,y=rand()*39,d=18+rand()*65;
+          const c=ink(pine,.5+rand()*2.2);
+          p.stroke(x,y,x-21,y+d,2,0,c);
+          for(let j=0;j<21;j++){
+            const t=rand(),u=x-t*21,v=y+d*t;
+            p.stroke(u,v,u-12+rand()*19,v+rand()*20,1,0,j%8?c:0x233d30);
+          }
+          if(i%3===0)p.stroke(x,y,x-5,y+rand()*113,.7,0,0x263628);
+        }
+        sprays.push(atlas.reserve(180,120,p.paint));
+      }
+      for(let i=0;i<68;i++){
+        const x=rand()*23-11,z=rand()*10-8,w=1+rand()*3.8;
+        const y=4.47+rand()*2.7+(x>1&&x<5?1.27:0);
+        atlas.faceRegion([x-w/2,y,z],[w,.41*sin(i),.3],[0,w*.71,0],sprays[i%6],{id:'needles-'+i});
+      }
+      for(let i=0;i<13;i++){
+        const z=-3.1-i*.71,x=path(z)+1.44*(i%2?1:-1),y=.61+rand()*.45;
+        sweep([[x,0,z,.092],[x+.07,y,z,.046]],skins[1],6);
+        vigil(x+.07,y-.06,z,.37);
+      }
+      const plants=[];
+      for(let k=0;k<8;k++){
+        const p=canvas(96,80);
+        for(let i=0;i<11;i++){
+          const a=(rand()-.5)*2.8,H=32+43*rand(),x=47+rand()*11-5;
+          let X=x,Y=79;
+          for(let j=1;j<=16;j++){
+            const t=j/16,u=x+sin(a)*H*t,v=79-H*t*(1-.59*abs(a)*t);
+            p.stroke(X,Y,u,v,1-t,0,0x354637);
+            for(const s of sides){
+              const r=sin(t*3)*(.63+rand()*.45)*9;
+              p.stroke(u,v,u+s*r*cos(a)+r*.5*sin(a),v+s*r*sin(a)-r*.76,1,0,ink(pine,1.46+rand()*2.2+1.53*t));
+            }
+            X=u;Y=v;
+          }
+          if(k<3&&i<6){
+            for(let j=0;j<6;j++)p.stroke(X,Y,X+4*sin(j),Y+4*cos(j),1,0,j<3?0x8784ac:0xcac0d4);
+            p.dot(X,Y,0xffd57a);
+          }
+        }
+        plants.push(atlas.reserve(96,80,p.paint));
+      }
+      for(let j=0;j<390;j++){
+        const x=rand()*22-11,z=rand()*20-14;
+        if(z<edge(x)||abs(x-path(z))<1.37||z>-.5&&abs(x)<3.15)continue;
+        const w=.41+rand()*1.08;
+        atlas.faceRegion([x-w*.5,.014,z],[w,0,.33*sin(j)],[0,w*.81,0],plants[j%8],{id:'frond-'+j});
+      }
+      for(let i=0;i<46;i++){
+        const s=i%2?1:-1,z=1.6+rand()*4.1,x=s*(2.25+rand()*3.84),w=.55+rand()*1.31;
+        atlas.faceRegion([x-w*.5,.014,z],[w,0,.34*sin(i)],[0,w*.71,0],plants[i%8],{id:'fringe-'+i});
+      }
+      // Rowan: crimson fruit and old strips of votive linen.
+      const crimson=atlas.reserve(12,40,(i,j)=>ink([0x280f19,0x581622,0x942930,0xc45c38],1.3+sin(i*.28+j*.15)+hs(i,j)));
+      for(let k=0;k<17;k++){
+        const x=-4.61+rand()*4.1,z=-3.37-rand()*.43,y=4.46+1.1*cos((x+2.56)*.91)+rand()*.44;
+        const l=.21+rand()*.92;
+        sweep([[x,y+.26,z,.026],[x-.03,y-.12,z,.051],[x+.07,y-l*.69,z,.038],[x-.038,y-l,z,.008]],crimson,5);
+      }
+      for(let k=0;k<9;k++){
+        const p=canvas(132,100);
+        for(let i=0;i<26;i++){
+          const x=rand()*123,y=rand()*67;
+          p.stroke(x,y,x+13,y+6,1,0,ink(pine,2+rand()*4));
+          if(i%4===0)for(let j=0;j<14;j++){
+            const a=x+rand()*16,b=y+rand()*11;
+            p.stroke(a,b,a,b+2,2,1,0x7d1b27);p.dot(a,b,0xed7441);
+          }
+        }
+        pane(-5.3+rand()*2.3,2.91+rand()*1.62,-2.06-rand(),1.82,1.41,132,100,p.paint);
+      }
+      // Rain-worn markers along the path and the half-buried parish seal.
+      for(let j=0;j<19;j++){
+        const z=j===0?-.92:-2.1-rand()*12,x=j===0?-3.12:path(z)+(j%2?1:-1)*(1.57+rand()*.94),H=j===0?1.69:.38+rand()*.96;
+        if(z<edge(x))continue;
+        const w=H*.55;
+        sweep([[x,0,z,w*.64],[x,H*.72,z,w*.49],[x+.04,H*.89,z,w*.41],[x,H,z,w*.08]],skins[2],8);
+        pane(x,.04,z+w*.48,w,H,70,128,(i,v)=>{
+          const a=abs(i-35),n=hs(i,v);
+          if(v<4+a*.79+n*3||a>29+v*.046)return null;
+          const glyph=(abs(a-9-5*sin((v-54)*.054))<1.25&&v>49&&v<83||abs(hypot(a,v-68)-22)<1.07||abs(v-83)<1&&a<17);
+          if(glyph||a<2&&v>25&&v<104)return j?0x0b161a:0x849f88;
+          return ink(rock,1.85+1.76*n+.65*cos(i*.26+v*.14)+(a>26?.98:0));
+        });
+      }
+      // Rushes, slate and the warm weathercock left by the flood.
+      for(let i=0;i<80;i++){
+        const x=1.14+hs(i,92)*6.45,z=edge(x),r=.064+hs(i,4)*.24;
+        h.ball(x,.006,z,r,r*.49,r*.72,mat(0,1,2,3),.084);
+        if(abs(x-3.1)<1.07)continue;
+        for(let j=0;j<4;j++){
+          const a=x+.18*hs(i,j),b=z-.15*hs(j,i),y=.21+.59*hs(j,i,9);
+          sweep([[a,0,b,.014],[a-.063,y*.63,b,.012],[a-.096,y,b+.09,.003]],skins[1],4);
+        }
+      }
+      const vane=canvas(88,72);
+      vane.stroke(45,28,40,70,2,1,0xb28b46);
+      vane.stroke(8,39,81,46,2,1,0xb28b46);
+      vane.stroke(7,39,19,32,1,2,0xd7b16a);vane.stroke(7,39,19,47,1,2,0xd7b16a);
+      vane.stroke(56,34,41,23,9,10,0x846532);vane.stroke(40,22,35,10,7,5,0xa58641);
+      vane.stroke(35,10,23,13,3,0,0xe3bd6e);
+      for(let j=0;j<5;j++)vane.stroke(55,33,67+j*3,11+j*5,4,0,0xb89958);
+      pane(1.67,.04,-3.14,.66,.54,88,72,vane.paint);
+      // Suspended bronze and a boatman's punt just off the bank.
+      for(let i=0;i<38;i++){
+        const x=hs(i,28)*3.49,y=4.26+min(1,x*.73)*.51,z=-5.89;
+        if(x>1.18&&x<2.77)continue;
+        const d=.29+1.91*hs(i,77);
+        sweep([[x,y,z,.043],[x-.059,y-d*.5,z-.08,.028],[x+.017,y-d,z,.003]],skins[1],5);
+      }
+      const bronze=atlas.reserve(144,112,(i,j)=>{
+        const u=i/144,c=cos(u*2*PI-2.24),n=hs(i,j);
+        const line=abs(j-31)<2||abs(j-86)<2||abs(j-99)<2||abs(j-52-12*cos(i*.53))<1.6;
+        if(j>100)return ink(pine,1.3+c+n);
+        if(abs(i-59+sin(j*.32)*1.4+(j-74)*.21)<1.07&&j>45)return 0x040608;
+        if(abs(i-62-4*sin(j*.26))<1.7&&j>64)return 0x0a1013;
+        return ink(sin(i*.23+j*.06)+n>1.48?pine:gold,1.16+1.47*c+n+(line?1.09:0));
+      });
+      sweep([[0,3.8,-5.24,.49],[.94,4.35,-5.69,.36],[1.84,4.67,-5.75,.26],[2.88,4.72,-5.76,.165],[3.58,5.15,-5.84,.016]],skins[4]);
+      sweep([[2.12,4.68,-5.73,.062],[2.12,4.36,-5.73,.073],[2.12,4.27,-5.73,.29],[2.12,4.14,-5.73,.374],[2.12,3.73,-5.73,.44],[2.12,3.48,-5.73,.58],[2.12,3.42,-5.73,.65],[2.12,3.36,-5.73,.64]].map(([x,y,z,r])=>[x,y>4.4?y:4.45+(y-4.45)*1.58,z,r*1.72]),bronze,32,'bronze');
+      sweep([[2.12,2.95,-5.73,.051],[2.12,2.64,-5.73,.097],[2.12,2.56,-5.73,.063]],bronze,9,'striker');
+      sweep([[2.12,2.59,-5.73,.021],[2.26,2,-5.7,.023],[2.78,1.04,-5.63,.023]],bronze,6,'rope');
+      for(const s of sides){
+        const o=[];
+        for(let i=0;i<=12;i++){
+          const f=i/6-1;
+          o.push([3.29+1.71*f,.27+.21*f*f,-5.73+s*.49*(1-f*f),.082]);
+        }
+        sweep(o,skins[3],8);
+      }
+      pane(3.29,-.06,-5.36,3.44,.63,192,42,(i,j)=>{
+        const u=abs(i/96-1);
+        if(j<17-12*u*u||j>44-u**8*36)return null;
+        return ink(gold,j%7===0?2.45:.73+.65*sin(i*.09+j)+hs(i,j));
+      });
+      const hood=atlas.reserve(56,74,(i,j)=>ink(rock,.92+1.43*sin(i*.113)+.61*sin(i*.57+j*.053)+hs(i,j)*.56));
+      sweep([[3.46,.17,-5.58,.46],[3.37,.67,-5.66,.31],[3.24,1.04,-5.69,.269],[3.19,1.18,-5.64,.15],[3.16,1.33,-5.61,.189],[3.17,1.49,-5.62,.136],[3.28,1.57,-5.73,.012]],hood,14);
+      sweep([[3.23,1.08,-5.57,.14],[3.04,.81,-5.43,.107],[2.78,1.04,-5.63,.071]],hood,8,'sleeve');
+      pane(3.01,1.16,-5.51,.18,.27,20,30,(i,j)=>hypot(i-10,j*.68-9)<9?0x040608:null);
+      // Flooded transept, vaulted windows and a slender, asymmetrical bell tower.
+      function spire(x,z,w,H,n){
+        const dark=atlas.reserve(96,168,(u,v)=>{
+          const a=abs(u%24-12),b=v%52;
+          if(b>9+a*1.6&&b<40&&a<6)return a<1||b%11<2||a>4?0x193236:n?0x829e86:0xdbad67;
+          return ink(rock,1.32+hs(u,v)+.61*sin(u*.26)-(v%5===0?.58:0));
+        });
+        sweep([[x,-.4,z,w],[x,H*.51,z,w],[x,H*.53,z,1.06*w],[x,H*.56,z,.91*w],[x,H*.67,z,.9*w]],dark,8,'church');
+        sweep([[x,H*.66,z,w*1.18],[x,H*.76,z,w*.63],[x,H*.92,z,w*.16],[x,H,z,.011]],skins[0],8,'church');
+        for(const s of sides)sweep([[x+s*w*.79,H*.54,z,w*.17],[x+s*w*.79,H*.71,z,w*.14],[x+s*w*.79,H*.81,z,.006]],skins[4],6,'church');
+      }
+      for(const row of [[4.39,-16.3,1.39,8.36,0],[2.44,-15.27,.66,5.67,1],[7.38,-15.3,.67,6.14,1],[6.02,-18.54,1.05,7.26,1]])spire(...row);
+      pane(5,-.35,-14.62,5.6,5.48,290,276,(u,v)=>{
+        const a=abs(u-145),r=hypot(a,v-130),phi=Math.atan2(v-130,u-145);
+        if(v<14+a*.96)return null;
+        if(abs(v-14-a*.96)<6||a>126&&a%11<4)return ink(rock,2.6+hs(u,v));
+        if(r<42)return r>37||abs(sin(phi*8))<.27||abs(r-19)<2?0x162831:ink(gold,3.86+hs(u,v)*2);
+        if(v>157+a*1.34&&a<47){
+          if(a>37||v<172+a*1.34)return ink(rock,1.81+1.4*cos(a)+hs(u,v));
+          return a<1.6?0x94bba1:abs(v-234)<2||abs(v-252)<2?0x192a29:0x060e13;
+        }
+        if(a>68&&abs(a-93)<16&&v>155+abs(a-93)*1.76&&v<229)
+          return a%9<3||v%23<3?0x0d1521:ink(gold,2.5+hs(u,v)*2);
+        if(abs(a-59)<7||v%64<3)return ink(rock,1.69+hs(u,v)+sin(a*.74));
+        return ink(rock,1.3+hs(u,v)+.46*sin(u*.21)-(v%6===0?.61:0));
+      },'church');
+      for(const s of sides){
+        for(let i=0;i<4;i++){
+          const x=5+s*(.93+i*.54),z=-14.27-.18*i,H=4.4-.54*i;
+          sweep([[x,-.4,z,.17],[x,H*.61,z,.122],[x,H,z,.049],[x,H+.65,z,.008]],skins[1],6,'church');
+        }
+      }
+      for(let i=0;i<31;i++){
+        const x=2.43+rand()*5.13,y=4.91-abs(x-5)*1.03;
+        sweep([[x,y,-14.53,.036],[x+.043,y-.32,-14.49,.034],[x-.03,y-.41-rand()*.72,-14.48,.006]],skins[4],5,'church');
+      }
+      // Ripples sample a vertical reflection rather than a fixed checker texture.
+      const W=736,H=188,pixels=new Uint8Array(W*H*4);
+      const lake=atlas.reserve(W,H,undefined,{rgba:pixels});
+      atlas.faceRegion([-7,-.019,-2],[24,0,0],[0,0,-18],lake,{id:'lake'});
+      face([-28,-.04,-1],[56,0,0],[0,0,-32],24,24,()=>0x09161c);
+      const still=new Uint32Array(W*H),distort=new Float32Array(W*H);
+      for(let j=0;j<H;j++)for(let i=0;i<W;i++){
+        const k=j*W+i,n=hs(floor(i/6),j),x=i-352;
+        const light=g(x/87)*(.27+.6*g((j-45)/70))*(.48+.38*hs(14,j)+.15*n);
+        still[k]=blend(0x040d15,0x34615b,light+.071*n);
+        distort[k]=sin(i*.086+3*j)+.47*sin(i*.27+j*7.81)+.62*hs(i,j);
+      }
+      const waterRows=new Uint8Array(H);
+      for(let j=0;j<H;j++)waterRows[j]=hs(j,17)*21;
+      for(let i=0;i<52;i++){
+        const x=rand()*14-7,z=-rand()*9,y=.48+rand()*4;
+        pane(x,y,z,.013+rand()*.022,.022,2,2,()=>i%4?0x789165:0xffcb62,'mote');
+      }
+      const wet={x:lake.x+256,y:lake.y,width:224,height:H},ripples=new Uint8Array(224*H*4);
+      const ghost=new Int32Array(W*H);
+      for(let j=0;j<H;j++)for(let i=0;i<W;i++){
+        const x=abs(i-369),b=j-69,r=hypot(x,b-21),k=j*W+i;
+        const arch=x<36&&b>0&&b<58-x*.98;
+        const spire=b>0&&(x<14*(1-b/86)||abs(x-39)<8*(1-b/48));
+        if(arch||spire){
+          let c=x%9<2?0x286453:0x0b382d;
+          if(r<10&&r>2&&abs(sin(6*Math.atan2(x,b-21)))>.31||abs(x-24)<3&&b<21)c=0xc89942;
+          ghost[k]=c;
+        }
+        const col=still[k];
+        pixels[k*4]=col>>16;pixels[k*4+1]=col>>8;pixels[k*4+2]=col;pixels[k*4+3]=255;
+      }
+      let motes;
+      h.shimmer=(sheet,ss,t,state,rise=0)=>{
+        if(!motes)ss.update(sheet,lake,{w:W,h:H,rgba:pixels});
+        for(let j=0;j<H;j++){
+          const shift=sin(j*3+t*PI/2)*6+sin(j*7-t*PI)*3+waterRows[j]-11;
+          const flick=cos(j*.73+t*PI);
+          for(let i=256;i<480;i++){
+            const k=j*W+i,x=i-365+shift+distort[k]*4;
+            const omen=ghost[k+round(shift*.23+distort[k]*1.6)];
+            let col=omen?blend(still[k],omen,(1-rise)*(.62+.19*flick)):still[k];
+            if(abs(x)<rise*69&&j>56){
+              col=blend(col,0x050a11,.63);
+              if(abs(x)<10+4*flick&&waterRows[j]>11&&j<134)
+                col=blend(0x17342f,0xddae61,.34+.21*flick);
+            }
+            if(abs(x)<49&&distort[k]+flick>2.42)col=0x5c887b;
+            if(rise>.08&&rise<.98&&abs(hypot(x*.28,j-59)-rise*75)<1.2&&distort[k]>.04)col=0x739692;
+            const n=(j*224+i-256)*4;
+            ripples[n]=col>>16;ripples[n+1]=col>>8;ripples[n+2]=col;ripples[n+3]=255;
+          }
+        }
+        ss.update(sheet,wet,{w:224,h:H,rgba:ripples});
+        if(!motes)motes=sheet.surfaceCharts.filter(c=>c.id.startsWith('mote-')).map(c=>({c,v:sheet.vertices.slice(c.first*5,c.end*5)}));
+        motes.forEach(({c,v},i)=>{
+          for(let k=c.first;k<c.end;k++){
+            const q=5*(k-c.first);
+            sheet.vertices[k*5]=v[q]+.23*sin(i+t*PI/4);
+            sheet.vertices[k*5+1]=v[q+1]+.17*sin(i*7+t*PI/2);
+          }
+        });
+        ss.markGeometryDirty(sheet,{first:motes[0].c.first,count:motes.at(-1).c.end-motes[0].c.first});
+      };
+      L([-2,3,1],7,1.33);L([4,3,1],6,.81);
+      for(let i=0;i<4;i++)haze([-3.8+i*1.52,-2.62,-6-i%3],3.71,.045,'#678e87');
     }
   };
 
@@ -2098,12 +2446,12 @@
           verts[j*5+1]=rest[n][k+1]+dy;
           const x=rest[n][k], y=rest[n][k+1];
           if(/^(bronze|striker)/.test(c.id)){
-            verts[j*5]=-2+(x+2)*cos(swing)-(y-4.45)*sin(swing);
-            verts[j*5+1]=4.45+(x+2)*sin(swing)+(y-4.45)*cos(swing);
+            verts[j*5]=2.12+(x-2.12)*cos(swing)-(y-4.45)*sin(swing);
+            verts[j*5+1]=4.45+(x-2.12)*sin(swing)+(y-4.45)*cos(swing);
           }else if(c.id.startsWith('rope')){
-            verts[j*5]=x+(x<0?2.06*sin(swing):pull);
-            verts[j*5+1]=y+(x<0?2.06*(1-cos(swing)):-pull*.44);
-          }else if(c.id.startsWith('sleeve')&&y<1){
+            verts[j*5]=x+((2.59-y)/1.55*pull+(y-1.04)/1.55*1.86*sin(swing));
+            verts[j*5+1]=y+((y-1.04)*1.2*(1-cos(swing))-(2.59-y)*pull*.284);
+          }else if(c.id.startsWith('sleeve')&&x<2.91){
             verts[j*5]=x+pull;
             verts[j*5+1]=y-pull*.44;
           }else if(c.id.startsWith('wake')){
@@ -2135,6 +2483,10 @@
       elapsed+=Math.max(0,dt||0);
       if(!Number.isFinite(t)||floor(t*24)===last)return;
       last=floor(t*24);
+      if(W.spaceId==='forest'&&shimmer){
+        if(state&&rise<1){rise=Math.min(1,rise+elapsed/5.6);move(t);}
+        shimmer(sheet,SS,t,state,rise);elapsed=0;return;
+      }
       if(shimmer){
         drift?.(t);shimmer(sheet,SS,t,state);elapsed=0;
         if(W.spaceId!=='hut_in')return;
