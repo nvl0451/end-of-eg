@@ -80,11 +80,11 @@
     hut_in(h){
       const {atlas,hs,face,pane,haze,L,box,tube,limb,stone}=h;
       const pale=[0x05080d,0x0b141c,0x18272e,0x315059,0x658383,0xb7cab0,0xfff2c4];
-      const yew=[0x04070a,0x0e0e14,0x21181b,0x42281e,0x744126,0xb27538,0xffca6e];
-      const fern=[0x030907,0x061812,0x112f20,0x255038,0x537a42,0x9ca857,0xe7d889];
+      const yew=[0x04070a,0x0d0e13,0x21191c,0x392824,0x63442b,0xa5733f,0xf5c580];
+      const fern=[0x030907,0x071410,0x0e271f,0x1c4931,0x467742,0x95ab62,0xe2e4a0];
       const mire=[0x02070a,0x041416,0x0d2928,0x105047,0x1e986d,0x69edac,0xe2ffce];
       const dusk=[0x06060e,0x100e1e,0x231b34,0x433359,0x845789,0xd193bc,0xffddd8];
-      const ember=[0x07080b,0x1e0f12,0x57201a,0xa43f20,0xde812d,0xffc15b,0xfff5bc];
+      const ember=[0x07080b,0x1e0f12,0x41201b,0x803c21,0xc17b35,0xf4bc63,0xffedd2];
       const {max,min,sqrt,exp,round}=Math;
       const blend=(a,b,f)=>{
         const t=max(0,min(1,f)),q=1-t;
@@ -125,12 +125,13 @@
             const t=i/(length*1.6),f=sin(PI*t),a=x+dx*t+nx*bend*f,b=y+dy*t+ny*bend*f;
             const r=width*f**.78*(1.16-.5*t)*(.93+.07*cos(t*45));
             for(const s of sides){
-              const k=light+.59*s+.54*t+(i%11<2?.37:0);
+              const vein=sin(i*.46+t*1.7);
+              const k=light+.43*s+.71*t+.19*vein+.21*cos(f*3.4);
               line(a,b,a+s*nx*r,b+s*ny*r,.62,ink(colour,k));
               if(s===1)dab(a+nx*r,b+ny*r,.51,ink(colour,k+.83));
             }
           }
-          line(x,y,x+dx*.5+nx*bend,y+dy*.5+ny*bend,.86,ink(colour,light+1.23),.51);
+          line(x,y,x+dx*.5+nx*bend,y+dy*.5+ny*bend,.86,ink(colour,light+.82),.51);
         }
         for(let stem=0;stem<(kind===0?8:5);stem++){
           const root=110+rand()*22-11,side=(stem%2?1:-1),span=side*(40+rand()*56);
@@ -205,7 +206,13 @@
         const art=specimen(kind,kind+5+k*17);
         stock.push(atlas.reserve(224,288,(u,v)=>{
           const c=art(u,v);
-          return c?blend(c,0x040a0b,.12+k*.17):null;
+          if(!c)return null;
+          const dew=v<201&&!art(u,v-1)&&hs(u,v,k)>.956;
+          const backlight=.12+.48*v/288+.12*k+.12*sin(v*.067+u*.026);
+          const dark=blend(c,0x020709,backlight);
+          if(dew)return 0x85bb89;
+          if(!art(u-1,v)&&!art(u,v-1))return blend(dark,0x5ca78b,.32);
+          return dark;
         }));
       }
       function plant(x,y,z,height,kind,k,hang=false){
@@ -224,10 +231,10 @@
       }
       const plankEnd=n=>2.61+.28*hs(n,52)+.38*max(0,27-n);
       // Mortised planks blackened by water, bathed in three distinct pools of light.
-      face([-8,.012,8],[16,0,0],[0,0,-16],800,800,(u,v)=>{
+      function paving(u,v){
         const x=u/50-8,z=v/50-8,i=floor(u/19),b=(v+floor(123*hs(i,33)))%126;
         if(i>=23&&i<36&&z>plankEnd(i))return null;
-        const reflection=fall((x-2.27+.18*sin(v*.12))/(1.02+.14*cos(v*.36)),(z+3.45)/5.45);
+        const reflection=fall((x-1.69+.14*z+.08*sin(v*.13))/(1.13+.08*cos(v*.36)),(z+3.45)/5.93);
         const fire=fall((x-3.8)/1.64,(z+.74)/1.9),lamp=fall((x+2.6)/1.48,(z-.16)/1.6);
         const contact=fall((x+2.11)/1.79,(z+.75)/.8)+fall((x-3.8)/1.44,(z+.51)/.84);
         const edge=u%19,split=edge===0||b===0;
@@ -235,8 +242,9 @@
         const t=.6+grain(u,v)*.78+hs(i,floor(v/126))*.51+(edge===1||b===1?.51:0)-contact;
         const cold=ink(pale,t+.38+.25*cos(u*.08));
         const water=ink(mire,t+.46+reflection*(1.67+.34*sin(v*.72)));
-        return blend(blend(cold,water,reflection*2.9),ink(yew,t+2*lamp+2.45*fire),fire+lamp);
-      });
+        return blend(blend(cold,water,reflection*2.9),ink(yew,t+2.38*lamp+2.53*fire),fire+lamp);
+      }
+      face([-8,.012,8],[16,0,0],[0,0,-16],800,800,paving);
       // Curved walls with narrow views of the drowned forest through the split staves.
       for(let i=0;i<19;i++){
         const a=-2.225+i*.245,b=a+.245;
@@ -249,9 +257,12 @@
             return ink(dusk,mist-(sin(u*.22+i*3+sin(v*.054)*.42)>.41?1.67:0));
           }
           if(!i||i>15)return ink(yew,.63+grain(u,v));
-          const g=.74+grain(u,v)*.62+hs(i,floor(u/13))*.46+(u%13===1?.4:u%13===0?-.75:0);
+          const g=.69+grain(u,v)*.43+hs(i,floor(u/13))*.46+(u%13===1?.4:u%13===0?-.75:0);
           const halo=fall((x-1.6)/2.92,(y-7.83)/2.3);
-          return ink(yew,g+2.01*halo+1.45*fall((x+3)/1.62,(y-2)/2));
+          const twilight=fall((y-4.1)/3,(abs(x)-4.5)/1.9);
+          const shade=.48*max(0,sin(u*.11+y*.48+i))+.29*cos(y*1.43+x*.51);
+          return blend(ink(yew,g+2.4*halo+1.89*fall((x+3)/1.62,(y-2)/2)-shade),
+            ink(dusk,g+.34+shade),.67*twilight);
         });
       }
       // Cutaway ends, splayed away from the playable apron.
@@ -263,10 +274,15 @@
       for(let k=0;k<7;k++){
         const tex=atlas.reserve(120,248,(u,v)=>{
           const p=u+2.2*cos(v*.041+k)+1.31*sin(v*.083+u*.32)+.41*sin(v*.29);
-          const light=1.05+(.91*cos(u*.0524-2.37+k*.54))+.57*sin(p*.82)+grain(p,v);
+          const fissure=abs(sin(.34*p+.42*cos(.048*v+p*.28)));
+          const cross=.34*sin(.19*v+.6*p)+.14*sin(v*.54-p*.46);
+          const light=1.13+.83*cos(u*.0524-2.37+k*.54)+.41*sin(p*.82)+grain(p,v)*.66
+            +cross+(fissure<.17?-.86:fissure<.32?.34:0);
           const grit=hs(u,v,k),growth=sin(p*.19+v*.035)+.73*cos(v*.085)+.83*grit;
-          const ridge=(p+120)%9<1?.61:0;
-          return k<4&&growth>1.12?ink(fern,light+.64+grit*.73):
+          const ridge=(p+120)%9<1?.34:0;
+          const sheen=fall((u-24-2*cos(v*.06))/6,0)*(.36+.24*cos(v*.083));
+          if(k<4&&growth<1.12)return blend(ink(yew,light+ridge),ink(mire,2.44+cross+grit*.72),sheen);
+          return k<4&&growth>1.12?ink(fern,light+.36+grit*.52):
             ink(k===6?pale:yew,light+ridge+.14*grit);
         });
         woods.push(tex);
@@ -339,7 +355,9 @@
         const glass=branch.get(u,v);
         if(glass)return glass;
         const m=fall((a+19)/115,(b-22)/119);
-        return ink(ember,2.34+3.32*m+.24*hs(u,v)+.28*sin(a*.074+cos(b*.053))+.21*sin(v*.13+u*.054));
+        const cloud=.26*sin(a*.074+cos(b*.053))+.21*sin(v*.13+u*.054)+.16*cos(b*.19+a*.23);
+        const pits=.28*hs(floor(u/3),floor(v/3))+.16*hs(u,v);
+        return ink(ember,1.61+3.71*m+cloud+pits-.34*abs(sin(.17*a+sin(b*.24))));
       });
       for(let layer=0;layer<3;layer++){
         const path=[];
@@ -462,12 +480,12 @@
         });
         const w=scale>.71?124:32,d=scale>.71?88:36;
         atlas.mesh({points,uvs,triangles},w,d,(i,j)=>{
-          const u=i/w,v=j/d,light=.8+.42*cos(u*12.566)+.29*hs(i,j)+
+          const u=i/w,v=j/d,light=.71+.58*cos(u*12.566)+.24*hs(i,j)+
             2.11*fall((u-.35)/.044,0)+1.16*fall((u-.68)/.023,0);
           if(scale>.71){
             const rim=v<.23||abs(v-.76)<.021;
             const fire=fall((u-.37)/.23,(v-1)/.13);
-            return blend(ink(ramp,light+(rim?1.31:0)+.18*cos(i*.61)),ink(ember,3.54+light*.61),fire);
+            return blend(ink(ramp,light+(rim?1.07:0)+.27*cos(i*.61)+.31*sin(i*.27+j*.11)),ink(ember,3.54+light*.61),fire);
           }
           if(v<.13)return ink(yew,light+.71);
           if(v<.24)return j%3?0x811c15:0xc93820;
@@ -563,16 +581,78 @@
           const d=abs(u-5-2.6*sin(i+v*.29));
           if(d>v*.19)return null;
           return ink(ember,1.18+v*.131+.53*hs(u,v)+.46*sin(v*.19+i));
-        });
+        },'coal-flame');
       }
       lathe(X,.51,Z,[[0,.44],[.12,.66],[.39,.81],[.77,.79],[.87,.69],[.94,.76],[1,.77],[1.035,.681]],pale);
       const W=88,H=88,rgba=new Uint8Array(W*H*4),water=atlas.reserve(W,H,undefined,{rgba});
       atlas.faceRegion([X-.68,1.537,Z+.68],[1.36,0,0],[0,0,-1.36],water,{id:'tincture'});
+      // In the reflected light the rowan's branches reach farther into the house.
+      const rw=184,rh=310,wet=new Uint8Array(rw*rh*4);
+      const echo=atlas.reserve(rw,rh,undefined,{rgba:wet}),rays=[];
+      atlas.faceRegion([-.34,.016,2.4],[3.68,0,0],[0,0,-6.2],echo,{id:'mere-reflection'});
+      for(let j=0;j<rh;j++){
+        const row=[],z=j/rh;
+        for(let i=0;i<rw;i++){
+          const u=383+i,v=210+j,bg=paving(u,v);
+          if(!bg||u%19===0||bg===0x04070a)continue;
+          const dx=i-128+z*61;
+          const f=fall(dx/(23+44*z),z*.87)*min(1,j/16,(rh-j)/68,i/18,(rw-i)/21);
+          if(f<.024)continue;
+          row.push({i,bg,dx,f:f*(.76+hs(floor(i/7),floor(j/2))*.24)});
+        }
+        rays.push(row);
+      }
+      function reflection(t){
+        const a=t*PI/6,surge=(.5-.5*cos(a))**3;
+        const length=84+221*surge;
+        for(let j=0;j<rh;j++){
+          const v=round(306-j*291/length),shift=sin(j*.37+a*3)*2.1+sin(j*.083-a*2)*4;
+          const band=.5+.5*cos(j*.32+1.38*sin(j*.086+2*a)+4*a);
+          const light=(.032+.23*surge)*(.52+.48*band);
+          for(const {i,bg,dx,f} of rays[j]){
+            const k=(j*rw+i)*4,u=round(158+dx*2.08+shift);
+            const twig=v>0&&u>=0&&u<316&&branch.get(u,v);
+            const c=twig?blend(bg,0x01050a,f*.84*min(1,v/31)):blend(bg,0x31a77d,light*f);
+            wet[k]=c>>16;wet[k+1]=c>>8;wet[k+2]=c;wet[k+3]=255;
+          }
+        }
+      }
+      let moving;
+      function draught(sheet,ss,t){
+        if(!moving){
+          moving=[];
+          const verts=sheet.vertices;
+          for(const c of sheet.surfaceCharts){
+            const fire=c.id.startsWith('coal-flame-');
+            const leaf=c.id.startsWith('herb-'),mote=c.id.startsWith('pollen-');
+            if(!fire&&!leaf&&!mote&&!c.id.startsWith('beard-'))continue;
+            const y=verts[5*(leaf||fire?c.end-1:c.first)+1];
+            for(let i=c.first;i<c.end;i++){
+              const k=5*i;
+              moving.push({i,k,x:verts[k],y:verts[k+1],arm:verts[k+1]-y,mote,fire,phase:c.first*.38});
+            }
+          }
+        }
+        const verts=sheet.vertices,a=t*PI/6;
+        for(const m of moving){
+          const q=a+m.phase;
+          const sway=.013*sin(q*2)+.022*sin(q*3+m.x)*(.5-.5*cos(a))**3;
+          verts[m.k]=m.x+(m.mote?.24*sin(q)+.051*cos(3*q):m.arm*sway);
+          if(m.fire){
+            verts[m.k]+=m.arm*.12*cos(13*q);
+            verts[m.k+1]=m.y+m.arm*(.18*sin(16*q)+.09*sin(23*q));
+          }
+          if(m.mote)verts[m.k+1]=m.y+.23*cos(2*q)+.044*sin(5*q);
+        }
+        if(moving.length)ss.markGeometryDirty(sheet,{first:moving[0].i,count:moving.at(-1).i-moving[0].i+1});
+      }
       h.shimmer=(sheet,ss,t)=>{
+        reflection(t);ss.update(sheet,echo,{w:rw,h:rh,rgba:wet});
+        draught(sheet,ss,t);
         for(let j=0;j<H;j++)for(let i=0;i<W;i++){
           const x=i-43.5,y=j-43.5,r=hypot(x,y);
           if(r>43)continue;
-          const wave=sin(r*.52-2*t+sin(y*.19+t))+.67*sin(x*.32+t+y*.14);
+          const wave=sin(r*.52-2*t*PI/3+sin(y*.19+t*PI/3))+.67*sin(x*.32+t*PI/3+y*.14);
           const colour=ink(mire,3.13+1.87*fall(x/29,y/32)+.49*wave+.44*hs(i,j)),n=(j*W+i)*4;
           rgba[n]=colour>>16;rgba[n+1]=colour>>8;rgba[n+2]=colour;rgba[n+3]=255;
         }
@@ -642,9 +722,9 @@
       }
       function mere(t){
         for(let j=0;j<lakeH;j++){
-          const shift=round(1.08*sin(j*.47+t*1.72)+.52*sin(j*.89+t));
+          const shift=round(1.08*sin(j*.47+t*PI/2)+.52*sin(j*.89+t*PI/3));
           for(let i=0;i<lakeW;i++){
-            const k=j*lakeW+i,r=hypot(i-59,(j-30)*1.41),wave=sin(r*.48-t*2.39);
+            const k=j*lakeW+i,r=hypot(i-59,(j-30)*1.41),wave=sin(r*.48-t*PI*5/6);
             const c=depths[j*lakeW+max(0,min(i+shift,lakeW-1))];
             const colour=wave>.91&&sin(i*.18+j*.21+t)>.21?blend(c,0x2d846d,.51*max(0,1-r/96)):c;
             waterInk[4*k]=colour>>16;waterInk[4*k+1]=colour>>8;waterInk[4*k+2]=colour;waterInk[4*k+3]=255;
@@ -665,7 +745,7 @@
           let A=x,B=0;
           for(let j=1;j<=l;j+=2){
             const u=x+2.35*sin(x+j*.076)+j*.06*sin(x*.71),g=hs(i,j,k);
-            const tone=.79+1.94*hs(i,k,3)+.61*g-.003*j;
+            const tone=.54+1.69*hs(i,k,3)+.53*g-.003*j;
             art.line(A,B,u,j,.68,ink(fern,tone));
             if(g>.47)art.line(u,j,u+g*6-4,j+4,1.2,ink(fern,tone+.87),.46);
             A=u;B=j;
@@ -742,24 +822,43 @@
         plant(-3.98+.51*sin(a),.04,1.96+i*.29,1.41+.34*cos(a),i===2?3:1,i);
       }
       // A low wash of light crosses the path from the open leaf, fading below the plants.
-      haze([1.37,-1.73,-1.12],2.42,.052,'#379270');
+      const breath=h.KIT.atmosphere.sphere({at:[1.28,-1.83,-1.12],radius:2.86,density:.072,color:'#397f69'});
+      h.fog.push(breath);
+      const moonwash=h.KIT.atmosphere.sphere({at:[1.63,7.89,-4.26],radius:2.52,density:.028,color:'#9e652c'});
+      h.fog.push(moonwash);
       haze([-3.61,1.53,-1.06],1.22,.037,'#b85c26');
       for(let k=0;k<9;k++){
         const a=k*.77;
         plant(3.75+.46*cos(a),.04,1.28+.61*sin(a),.64+.62*hs(k,84),k%3===0?3:0,k);
       }
       // Waterlight in the gap between the door and the step.
-      haze([2.24,1.46,-3.74],1.61,.062,'#36c880');
+      const leak=h.KIT.atmosphere.sphere({at:[2.24,1.16,-3.74],radius:1.88,density:.062,color:'#32c28f'});
+      h.fog.push(leak);
+      h.drift=t=>{
+        const a=t*PI/6,surge=(.5-.5*cos(a))**3;
+        breath.at[0]=1.05+.71*cos(a+.8);
+        breath.at[1]=-2.28+.28*surge;
+        breath.at[2]=-1.92+1.91*surge;
+        breath.density=.058+.035*surge;
+        moonwash.density=.031-.022*surge;
+        leak.density=.031+.022*surge+.006*sin(3*a);
+      };
       for(let i=0;i<122;i++){
         const x=-4.13+8.76*hs(i,4),y=.3+6.94*hs(i,3),z=-3.48+4.32*hs(i,96);
-        const r=.009+.023*hs(i,1);
-        pane(x,y,z,r,r,1,1,()=>ink(fern,1.85+hs(i,7)*3.1));
+        const r=.014+.033*hs(i,1);
+        pane(x,y,z,r,r,1,1,()=>ink(fern,2.24+hs(i,7)*3.31),'pollen');
       }
 
+      // Flecks of foxfire hang low among the fern crowns.
+      for(let j=0;j<35;j++){
+        const s=j%3===0?1:-1,r=.014+.021*hs(j,14);
+        pane(s*(3.28+hs(j,25)*.99),.28+hs(j,51)*1.13,s>0?1.84:3.18,r,r,1,1,
+          ()=>ink(mire,3.54+hs(j,72)*1.67),'pollen');
+      }
       // Cold vapour tumbles towards the coals.
       for(let i=0;i<14;i++){
         const side=i%2?1:-1;
-        pane(X+side*(.35+.34*hs(i,4)),1.28+.17*hs(i,18),Z+.76,.16,.37,11,29,(u,v)=>{
+        pane(X+side*(.35+.34*hs(i,4)),1.28+.17*hs(i,18),Z+.76,.16,.39,11,29,(u,v)=>{
           const a=abs(u-5-2.5*sin(v*.29+i));
           return a<1.38*sin(PI*v/29)?ink(mire,2.38+sin(i+v*.12)):null;
         },'steam');
@@ -1600,7 +1699,7 @@
       charts.forEach((c,n)=>{
         const steam=c.id.startsWith('steam'),church=c.id.startsWith('church');
         const phase=c.id.startsWith('mended')?2:c.id.startsWith('broken')?1:0;
-        const dy=steam ? -.91*((t*.36+n*.618)%1)
+        const dy=steam ? -.91*((t/3+n*.618)%1)
           : church ? (sin(PI*.5*Math.max(0,(rise-.12)/.88))-1)*9
           : state===phase ? 0 : -18;
         for(let j=c.first;j<c.end;j++){
@@ -1622,7 +1721,7 @@
             verts[j*5+2]=rest[n][k+2]+f*3;
           }
           if(steam){
-            verts[j*5]=x+.055*sin(t*1.8+n+y*6);
+            verts[j*5]=x+.055*sin(t*PI/2+n+y*6);
             if(dy>-.06||dy<-.86)verts[j*5+1]=-2;
           }
         }
