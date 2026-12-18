@@ -11,7 +11,7 @@ const Magic = require('../engine/magic.js');
 const Watch = require('../engine/watch.js');
 const Jail = require('../engine/jail.js');
 const Gates = require('../engine/gates.js');
-const { playTurn } = require('../engine/turn.js');
+const { playTurn, processTurnStart } = require('../engine/turn.js');
 const { resolveCheck, buildRollPacket, chanceFor } = require('../engine/rng.js');
 
 const CFG = { maxChars: 8, castMode: 'full', difficulty: 'standard', budgetUSD: 1, godEntity: 'Hermes', persona: 'a grinning gutter rat', language: 'English', bloodsport: false, seed: 41022 };
@@ -344,4 +344,93 @@ test('the Lord does not run out of watchmen: when the whole watch is dead, two f
   assert.ok(fx3.events.some(e => e.type === 'WATCH_MUSTER'), JSON.stringify(fx3.events.map(e => e.type)));
   assert.equal(Watch.activeHunters(s, 3).length, 2, 'two fresh watchmen on the road');
   assert.ok(fx3.events.some(e => e.type === 'WATCH_MOVES' && e.location === 'tavern'), 'fresh watchmen march on the last report');
+});
+
+test('manhunt lockdown holds: only real guards get search orders; the keep interior never marches out; a stray shelterer is pulled back; routine cannot drag the sheltered out', () => {
+  const s = mk(41022, 1); s.player.location = 'tavern';
+  R.addCrime(s, 'player', 'assault', 'tavern', ['lord_harmon', 'lady_harmon', 'guard_adder', 'bram'], { severity: 'capital' });
+  assert.notEqual(s.characters.lord_harmon.orders.duty, 'search', 'the Lord is never given a search order');
+  assert.notEqual(s.characters.lady_harmon.orders.duty, 'search', 'the Lady is never given a search order');
+  assert.equal(s.characters.guard_adder.orders.duty, 'search', 'a real guard gets the search order');
+  CON.tick(s, 1);
+  assert.equal(s.characters.lord_harmon.location, 'lord_castle'); assert.equal(s.characters.lady_harmon.location, 'lord_castle');
+  assert.equal(s.characters.elyra.inKeep, true); assert.equal(s.characters.elyra.location, 'lord_castle');
+  // even with forced search orders and a fresh sighting, neither the Lord nor sheltered Igan marches out
+  s.characters.lord_harmon.orders = { duty: 'search', assignedBy: 'director', target: 'player', reason: 'test', priority: 2 };
+  s.characters.lord_harmon.beliefs.playerLastKnown = { location: 'tavern', turn: 1, source: 'sighting', confidence: 1 };
+  s.characters.igan.orders = { duty: 'search', assignedBy: 'director', target: 'player', reason: 'test', priority: 2 };
+  s.characters.igan.beliefs.playerLastKnown = { location: 'tavern', turn: 1, source: 'sighting', confidence: 1 };
+  s.player.location = 'forest'; s.meta.turn = 2;
+  R.updateBeliefsForTurn(s, 2);
+  assert.equal(s.characters.lord_harmon.location, 'lord_castle', 'the Lord rules from the keep');
+  assert.equal(s.characters.igan.location, 'lord_castle', 'sheltered Igan stays behind the gate');
+  // a sheltered villager who leaked out is pulled straight back on the alert tick
+  s.characters.igan.location = 'village_square';
+  s.characters.guard_adder.location = 'stables';
+  const fx2 = CON.tick(s, 2);
+  assert.equal(s.player.jailed, undefined, 'setup: no guard at the forest');
+  assert.ok(fx2.events.some(e => e.type === 'VILLAGERS_TAKE_COVER'), 'stray shelterer pulled back: ' + JSON.stringify(fx2.events.map(e => e.type)));
+  assert.equal(s.characters.igan.location, 'lord_castle', 'Igan pulled back inside the keep');
+  // routine does not drag the sheltered out of the keep while the gate is shut (even if their orders are cleared)
+  s.meta.turn = 3; s.characters.igan.orders = { duty: 'none', assignedBy: null, target: null, reason: '', priority: 0 };
+  for (const k of Object.keys(s.characters.igan.routine || {})) s.characters.igan.routine[k] = { location: 'stables', activity: 'mucking stalls' };
+  processTurnStart(s, 3);
+  assert.equal(s.characters.igan.location, 'lord_castle', 'routine does not drag a sheltered villager out');
+  assert.equal(s.characters.lord_harmon.location, 'lord_castle');
+});
+
+test('manhunt fixes: the wanted cannot talk the keep gate open; a jail escape comes up hidden, the watch does not chase from the cells, the square camper cannot grab you and is pulled back; jail cancels duels and blocks attacks', () => {
+  const s = mk(41022, 3); s.player.location = 'lord_castle';
+  R.addCrime(s, 'player', 'slander', 'village_square', [], { againstLord: true, warrant: true, reason: 'slander' });
+  const gate = executeTool(s, 'player', 'GATE', { space: 'castle_in', method: 'service' }, ctx(s, 3));
+  assert.equal(gate.result.opened, false, 'service does not open the shut keep to a wanted stranger: ' + JSON.stringify(gate.result));
+  assert.equal(gate.result.why, 'barred');
+  assert.equal(!!(s.story.gatesOpen && s.story.gatesOpen.castle_in), false, 'gate stays shut');
+  assert.equal(Gates.insideKeep(s, s.characters.lord_harmon), true);
+  // jail escape: hidden in the square; Igan the camper cannot detain a hidden escapee; the alert tick pulls him back
+  const s2 = mk(41022, 5);
+  s2.characters.igan.location = 'village_square'; s2.characters.igan.inKeep = true;
+  s2.characters.igan.orders = { duty: 'search', assignedBy: 'director', target: 'player', reason: 'test', priority: 2 };
+  Jail.jailPlayer(s2, { by: 'igan', byId: 'igan', reason: 'assault', turn: 5, nights: 3 });
+  s2.meta.turn = 6; s2.meta.playerStart = { turn: 6, location: 'lord_castle', hidden: false, jailed: true };
+  const esc = Jail.attemptEscape(s2, { approach: 'stealth', rollPacket: rp(s2, 6, { player: 1 }), turn: 6 });
+  assert.equal(esc.escaped, true); assert.equal(s2.player.hidden, true, 'escapee comes up in the shadows');
+  const det = executeTool(s2, 'igan', 'DETAIN', { target: 'player' }, ctx(s2, 6));
+  assert.equal(det.ok, false, 'hidden escapee is not in plain reach: ' + JSON.stringify(det.result));
+  assert.equal(!!s2.player.jailed, false, 'still free');
+  // two watchmen waiting at the keep; the jail break is reported there and was NOT seen as a flight from the yard
+  const w = Watch.ensure(s2); w.bounty = 0; w.outlaw = false; w.lastKnown = { location: 'lord_castle', turn: 6, reason: 'escaping the cells under the keep' };
+  Watch.spawnWatchmen(s2, 6, 2);
+  for (const h of w.hunters) { h.status = 'alive'; h.location = 'lord_castle'; h.arrivedTurn = null; h.incapacitatedUntil = 0; }
+  const fx = CON.tick(s2, 6);
+  assert.equal(fx.events.some(e => e.type === 'WATCH_MOVES' && e.payload && e.payload.pursuing === true), false, 'no false "saw you break" chase out of the cells');
+  assert.equal(w.hunters.every(h => h.location === 'lord_castle'), true, 'watch keeps to the keep cells report, not the square');
+  assert.equal(s2.player.hidden, true, 'still hidden at the square');
+  assert.equal(s2.characters.igan.location, 'lord_castle', 'the camper is pulled back into the keep by the alert');
+  assert.equal(!!s2.player.jailed, false, 'not re-arrested by a camper');
+  // however, walking visibly onto waiting watchmen while wanted is still seized on entry
+  s2.player.hidden = false; s2.meta.turn = 7;
+  const walkIn = executeTool(s2, 'player', 'MOVE', { to: 'lord_castle' }, ctx(s2, 7));
+  assert.equal(walkIn.result.jailed, true, 'seized walking into the watch: ' + JSON.stringify(walkIn.result));
+  assert.ok(s2.player.jailed);
+  // jailed players cannot be attacked; jail cancels an active deathmatch
+  const s4 = mk(41022, 7); s4.characters.igan.location = 'village_square'; s4.player.location = 'village_square';
+  const d0 = executeTool(s4, 'igan', 'ATTACK', { target: 'player' }, ctx(s4, 7));
+  assert.equal(d0.ok, true); assert.equal(s4.duel && s4.duel.active, true);
+  Jail.jailPlayer(s4, { by: 'the watch', byId: 'watch_1', reason: 'assault', turn: 7, nights: 3 });
+  assert.equal(s4.duel.active, false, 'jail cancels the deathmatch');
+  s4.meta.turn = 8;
+  const atkJail = executeTool(s4, 'igan', 'ATTACK', { target: 'player' }, ctx(s4, 8));
+  assert.equal(atkJail.ok, false, 'cannot attack a jailed player: ' + JSON.stringify(atkJail.result));
+});
+
+test('a dead tavern-keeper cannot throw anyone out: no EJECTED teleport when Bram is dead', () => {
+  const s = mk(41022, 1); s.player.location = 'tavern'; s.player.heat = 5;
+  s.characters.bram.status = 'dead'; s.characters.bram.location = 'tavern';
+  const fx = CON.tick(s, 1);
+  assert.equal(fx.events.some(e => e.type === 'EJECTED' || e.type === 'WARNING'), false);
+  assert.equal(s.player.location, 'tavern');
+  const s2 = mk(41022, 1); s2.player.location = 'tavern'; s2.player.heat = 5;
+  const fx2 = CON.tick(s2, 1);
+  assert.ok(fx2.events.some(e => e.type === 'WARNING' || e.type === 'EJECTED'), 'living Bram still reacts');
 });

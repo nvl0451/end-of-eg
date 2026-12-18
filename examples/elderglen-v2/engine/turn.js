@@ -214,8 +214,8 @@ function processTurnStart(state, turn) {
     ch.currentActivity = entry ? entry.activity : 'about their business';
     if (ch.hidden) continue;
     const busyOrder = ch.orders && ['search', 'arrest', 'follow', 'hunt', 'duel', 'shelter'].includes(ch.orders.duty);
-    // sheltered villagers (and the downed) stay behind the shut keep gate; routine does not drag them back out
-    if (busyOrder || ch.inKeep || ch.hidden || ch.mode === 'fighting' || (state.duel && state.duel.active && state.duel.opponent === ch.id)) continue;
+    // sheltered villagers (and the downed), and anyone inside the shut keep, stay behind the gate; routine does not drag them out
+    if (busyOrder || ch.inKeep || ch.hidden || Gates.insideKeep(state, ch) || ch.mode === 'fighting' || (state.duel && state.duel.active && state.duel.opponent === ch.id)) continue;
     if (ch.plan && P.isAtPlanOpportunity(state, ch)) continue; // where their storyline needs them — routine does not drag them away
     if (entry && entry.location && entry.location !== ch.location) {
       const from = ch.location; ch.location = entry.location;
@@ -228,7 +228,7 @@ function processTurnStart(state, turn) {
   state.scheduled = (state.scheduled || []).filter(s => s.dueTurn > turn);
   for (const s of due) {
     const ch = state.characters[s.npc];
-    if (ch && ch.status === 'alive' && !ch.inKeep) {
+    if (ch && ch.status === 'alive' && !ch.inKeep && !Gates.insideKeep(state, ch)) {
       const from = ch.location; ch.location = s.location; ch.hidden = false;
       const e = appendEvent(state, { type: 'ARRIVE', actor: ch.id, location: s.location, payload: { from, to: s.location, reason: s.reason || '' }, visualCue: { type: 'NPC_ARRIVE', actor: ch.id, location: s.location } });
       events.push(e.id); cues.push({ type: 'NPC_ARRIVE', actor: ch.id, location: s.location });
@@ -431,7 +431,7 @@ async function playTurn(state, { action = '', intents = null, client = null, tur
   state.meta.phase = 'playing';
   const turn = state.meta.turn;
   // what the watch (and the room) could see at the start of the turn: hidden culprits can slip out unseen
-  state.meta.playerStart = { turn, location: state.player.location, hidden: !!state.player.hidden };
+  state.meta.playerStart = { turn, location: state.player.location, hidden: !!state.player.hidden, jailed: !!state.player.jailed };
   const timing = { turn };
   // persistent per-turn run log (raw action + narration + results) for post-run dissection
   state.runLog = Array.isArray(state.runLog) ? state.runLog : [];

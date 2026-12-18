@@ -78,9 +78,10 @@ function addCrime(state, actorId, type, location, witnesses = [], opts = {}) {
       try { require('./watch.js').reportCrime(state, { location, reason: (opts.reason || (type + ' at ' + location)), severity: crime.severity, againstLord: !!opts.againstLord, turn: state.meta.turn }); } catch { /* ignore */ }
     }
     // guards who witness a crime get a search order with the player's current last-known location
+    // (the Lord and Lady are NOT guards: they stay in the keep and rule through the watch; spies/others don't chase)
     for (const w of crime.witnesses) {
       const g = state.characters[w];
-      if (g && (g.faction === 'harmon' || /guard/i.test(g.archetype || ''))) {
+      if (g && isPatrolGuard(g)) {
         g.orders = { duty: 'search', assignedBy: 'law', target: 'player', reason: type + ' at ' + location, priority: 2 };
         g.beliefs.playerLastKnown = { location: state.player.location, turn: state.meta.turn, source: 'sighting', confidence: 0.9 };
         g.searchState.lastKnownPlayer = g.beliefs.playerLastKnown;
@@ -90,7 +91,7 @@ function addCrime(state, actorId, type, location, witnesses = [], opts = {}) {
   } else {
     for (const w of crime.witnesses) {
       const g = state.characters[w];
-      if (g && (g.faction === 'harmon' || /guard/i.test(g.archetype || ''))) {
+      if (g && isPatrolGuard(g)) {
         g.orders = { duty: 'search', assignedBy: 'law', target: actorId, reason: type + ' at ' + location, priority: 2 };
         g.beliefs.playerLastKnown = { location: state.characters[actorId] ? state.characters[actorId].location : location, turn: state.meta.turn, source: 'sighting', confidence: 0.9 };
       }
@@ -159,7 +160,9 @@ function updateBeliefsForTurn(state, turn) {
   for (const c of actorsAlive(state)) {
     c.searchState = c.searchState || { lastKnownPlayer: null, searched: [], next: null };
     c.beliefs = c.beliefs || { rumorsHeard: [], cluesKnown: [], crimesWitnessed: [] };
-    const seesPlayer = c.location === playerLoc && !state.player.hidden;
+    const insideKeepNow = Gates.insideKeep(state, c);
+    // someone inside the shut keep cannot see or hear the player standing on the gate step
+    const seesPlayer = c.location === playerLoc && !state.player.hidden && !(insideKeepNow && Gates.atClosedCastleGate(state));
     if (seesPlayer) {
       // Keep the previous stale belief + search history so the agent can react to an unexpected encounter
       // (e.g. "I searched the tavern for you and here you are in the square!").
@@ -184,7 +187,9 @@ function updateBeliefsForTurn(state, turn) {
     // search target or last known player location when they cannot see the player. Their arrival is visible in
     // the same turn's observation (where a stale belief + current player sighting lets them react in character).
     const duty = c.orders && c.orders.duty;
-    if (['search', 'arrest', 'follow', 'patrol', 'hunt'].includes(duty)) {
+    // The shelter holds: nobody inside the shut keep, nobody who took cover in it (inKeep), and never the Lord
+    // marches out on a pursuit order. The gate is barred and the watch (or real guards) does the hunting.
+    if (!insideKeepNow && !c.inKeep && c.id !== 'lord_harmon' && ['search', 'arrest', 'follow', 'patrol', 'hunt'].includes(duty)) {
       const target = c.searchState.next || (lk && lk.location !== c.location && !c.searchState.searched.includes(lk.location) ? lk.location : null);
       if (target && target !== c.location) {
         const from = c.location; c.location = target; c.searchState.next = null;
@@ -287,6 +292,14 @@ function isFighterChar(ch) {
   const tag = [ch.id, ch.archetype, ch.station].filter(Boolean).join(' ');
   return FIGHTER_TAG.test(tag);
 }
+// Armed men who actually chase suspects: guards/watchmen/captains. The Lord and Lady rule from the keep and never
+// take search orders; spies and ordinary villagers are not beat constables.
+function isPatrolGuard(ch) {
+  if (!ch || ch.id === 'lord_harmon' || ch.id === 'lady_harmon') return false;
+  const tag = [ch.id, ch.archetype, ch.station].filter(Boolean).join(' ');
+  if (/\bspy\b/i.test(tag)) return false;
+  return /guard|watch(?:man)?|captain|sergeant|soldier/i.test(tag);
+}
 function isWatchAuthority(state, ch) {
   if (!ch || ch.status !== 'alive') return false;
   if (ch.id === 'lord_harmon') return true;
@@ -340,4 +353,4 @@ function describeScene(state, loc) {
   return out;
 }
 
-module.exports = { addAffect, addStrike, addCrime, severityOfCrime, witnessedBy, discoverClueFor, updateProgress, updateBeliefsForTurn, relationFor, addRumor, tellCharacter, tellTheWatch, isWatchAuthority, isFighterChar, describeScene, str, num, round2, advanceGoal, rewardGoal, canNpcFindClue, GOAL_REWARDS };
+module.exports = { addAffect, addStrike, addCrime, severityOfCrime, witnessedBy, discoverClueFor, updateProgress, updateBeliefsForTurn, relationFor, addRumor, tellCharacter, tellTheWatch, isWatchAuthority, isPatrolGuard, isFighterChar, describeScene, str, num, round2, advanceGoal, rewardGoal, canNpcFindClue, GOAL_REWARDS };

@@ -232,6 +232,16 @@ function attemptGate(state, space, method) {
   if (gate.location !== state.player.location) return { ok: false, why: 'wrong_place', text: 'You are not there.' };
   if (run.gatesOpen[space]) return { ok: true, already: true, space, method: run.gatesOpen[space] };
   if (run.verdict) return { ok: false, why: 'ended', text: 'The case is over.' };
+  // A wanted stranger does not talk his way past the keep gate on a manhunt: the guard holds the barred gate.
+  if (space === 'castle_in') {
+    try {
+      const W = require('./watch.js');
+      const wanted = ((state.legal && state.legal.warrants) || []).some(w => w.status === 'open');
+      if (wanted && W.isAlert(state, state.meta && state.meta.turn)) {
+        return { ok: false, why: 'barred', space, text: 'The gate guard will not open the Black Keep to a wanted stranger — the gate stays barred while the watch is hunting you.' };
+      }
+    } catch { /* ignore */ }
+  }
   const tryMethod = (mid) => {
     const m = gate.methods.find(x => x.id === mid); if (!m) return null;
     const notes = prepGate(state, space, m);

@@ -122,8 +122,9 @@ function tick(state, turn = null) {
     if (h.status !== 'alive') continue;
     if (Number(h.incapacitatedUntil) > t) continue;
     // A visible culprit breaking from a scene where the watch stands is chased to where they went:
-    // simply running off and hiding does not lose men who watched you leave.
-    const sawFlight = !!(start && !start.hidden && start.location === h.location && ploc !== h.location && !Jail.isJailed(state));
+    // simply running off and hiding does not lose men who watched you leave. A prisoner slipping out of the cells
+    // below the keep was NOT seen leaving by the men standing in the yard (the jail break is quiet until reported).
+    const sawFlight = !!(start && !start.hidden && !start.jailed && start.location === h.location && ploc !== h.location && !Jail.isJailed(state));
     const dest = sawFlight ? ploc : lk;
     if (dest && h.location !== dest) {
       const from = h.location; h.location = dest; h.arrivedTurn = null;
@@ -193,6 +194,14 @@ function shelter(state, turn = null) {
       out.events.push({ type: 'GATE_CLOSED', actor: 'system', targets: [], location: 'lord_castle', payload: { gate: 'castle_in', label: 'the keep gate', text: 'The keep gate slams shut and the bar drops behind the guard.' }, visualCue: null });
     }
     const moved = [];
+    // anyone under shelter who somehow slipped out of the keep is pulled straight back behind the gate
+    for (const id of (state.roster || [])) {
+      const ch = state.characters[id];
+      if (!ch || ch.status !== 'alive' || !ch.inKeep || ch.location === 'lord_castle') continue;
+      ch.location = 'lord_castle'; ch.hidden = false;
+      ch.orders = { duty: 'shelter', assignedBy: 'lord_harmon', target: null, reason: 'manhunt in the village', priority: 3 };
+      moved.push(ch.name || id);
+    }
     for (const id of (state.roster || [])) {
       const ch = state.characters[id];
       if (!takesCover(ch)) continue;

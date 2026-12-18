@@ -33,6 +33,13 @@ function jailPlayer(state, { by = 'the watch', byId = null, reason = 'your crime
     : ('You are taken by ' + by + ' for ' + why + ' and locked in the cells under the keep. The cell door opens on turn ' + (t + n) + '; the sentence is ' + n + ' nights.'));
   appendEvent(state, { type: 'JAILED', actor: byId || 'system', targets: ['player'], location: state.player.location, payload: { text: msg, untilTurn: t + n, reason: state.player.jailed.reason, by: byId, byName: by, sentence: state.player.jailed.sentence, executionTurn: state.player.jailed.executionTurn }, visualCue: { type: 'ARREST', target: 'player' } });
   try { state.journal.push(msg); } catch { /* ignore */ }
+  // a deathmatch cannot continue once the watch has dragged the player down to the cells
+  try {
+    if (state.duel && state.duel.active) {
+      state.duel.active = false; state.duel.result = 'interrupted'; state.duel.resolvedTurn = t;
+      appendEvent(state, { type: 'DUEL_END', actor: 'system', targets: [], location: state.player.location, payload: { result: 'interrupted', text: 'The deathmatch breaks off as the watch takes the stranger down to the cells.' }, visualCue: null });
+    }
+  } catch { /* ignore */ }
   return { ok: true, jailed: true, untilTurn: t + n, sentence: state.player.jailed.sentence }; 
 }
 
@@ -46,8 +53,10 @@ function attemptEscape(state, { approach = 'stealth', rollPacket = null, turn = 
     const by = j.byName || j.by || 'the watch';
     state.player.jailed = null; state.player.arrested = false; state.flags.playerArrested = false;
     state.player.location = 'village_square';
-    const msg = 'You get out of the cells under the keep (' + skill + ') and slip into the square before ' + by + ' notices.';
-    const ev = appendEvent(state, { type: 'JAIL_ESCAPE', actor: 'player', targets: [], location: 'village_square', payload: { text: msg, approach: skill, by, from: 'lord_castle', roll: check.roll, chance: check.chance }, visualCue: { type: 'RUN', actor: 'player' } });
+    // you slip out into the shadows: no one standing in the square can grab you the same instant you come up
+    state.player.hidden = true;
+    const msg = 'You get out of the cells under the keep (' + skill + ') and slip into the shadows of the square before ' + by + ' notices.';
+    const ev = appendEvent(state, { type: 'JAIL_ESCAPE', actor: 'player', targets: [], location: 'village_square', payload: { text: msg, approach: skill, by, from: 'lord_castle', hidden: true, roll: check.roll, chance: check.chance }, visualCue: { type: 'RUN', actor: 'player' } });
     try { state.journal.push(msg); } catch { /* ignore */ }
     try { R.addCrime(state, 'player', 'jail_escape', 'lord_castle', [], { warrant: true, severity: 'capital', reason: 'escaping the cells under the keep' }); } catch { /* ignore */ }
     try { R.tellTheWatch(state, 'Watch report: the stranger escaped the cells under the keep (' + skill + ') and is in the square.', { source: 'watch', aboutPlayer: true, location: 'village_square' }); } catch { /* ignore */ }

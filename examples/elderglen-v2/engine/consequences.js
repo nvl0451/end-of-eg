@@ -104,7 +104,9 @@ function tick(state, turn) {
 
   // 1) Gilded Ram: first warning, then ejection and a bar ban when the player keeps disturbing the room.
   const tv = c.tavern;
-  if (loc === 'tavern') {
+  // a dead tavern-keeper cannot warn anyone, bar the door or have the player thrown out
+  const tavernKeeperAlive = !!(state.characters && state.characters.bram && state.characters.bram.status === 'alive');
+  if (loc === 'tavern' && tavernKeeperAlive) {
     const recentHostile = (state.social && Array.isArray(state.social.outbursts) ? state.social.outbursts : []).filter(o => o.hostile && o.location === 'tavern' && o.turn >= t - 3).length;
     const angryHosts = ['bram', 'mira'].some(id => state.characters[id] && state.characters[id].affect && Number(state.characters[id].affect.anger) >= 0.55);
     if (tv.bannedUntil > t) {

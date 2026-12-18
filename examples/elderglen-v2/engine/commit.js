@@ -430,6 +430,10 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
       const target = targetId === 'player' ? state.player : (state.characters[targetId] || hunter);
       if (!target || (target.status && target.status !== 'alive')) return rejectResult(actorId, name, 'target is not available');
       if (target.location !== loc) return rejectResult(actorId, name, 'target is not here');
+      if (targetId === 'player' && actorId !== 'player') {
+        if (Jail.isJailed(state)) return rejectResult(actorId, name, 'the stranger is locked in the cells under the keep — out of reach');
+        if (state.player.hidden) return rejectResult(actorId, name, 'the stranger is hidden — you cannot reach them');
+      }
       if (state.duel && state.duel.active) {
         if ((actorId === 'player' && state.duel.opponent === targetId) || (actorId === state.duel.opponent && targetId === 'player')) {
           { const dr = duelRound(state, actorId, targetId, ['strike', 'guard', 'feint', 'dodge'].includes(args.style) ? args.style : 'strike', rollPacket, res); if (dr && dr !== res) res.result = dr; }
