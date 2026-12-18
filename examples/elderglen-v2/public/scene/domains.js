@@ -2042,57 +2042,66 @@
       seed=savedSeed;
       const edge=x=>-3.23-12/(1+exp((x+.4)*2.1))+.41*sin(2*x)+.13*sin(5*x);
       const path=z=>-1.42+.32*z+1.25*sin(z*.53+.33);
+      // Interpolated fields keep the material continuous between texels.
+      const ease=t=>t*t*(3-2*t);
+      function field(x,y,seed){
+        const i=floor(x),j=floor(y),u=ease(x-i),v=ease(y-j);
+        return (1-v)*((1-u)*hs(i,j,seed)+u*hs(i+1,j,seed))
+          +v*((1-u)*hs(i,j+1,seed)+u*hs(i+1,j+1,seed));
+      }
       face([-20,.018,10],[40,0,0],[0,0,-36],1024,896,(u,v)=>{
-        const x=u/25.6-20,z=-26+v*36/896,n=hs(u,v),b=z-edge(x);
-        if(b<-.12*n)return null;
-        const w=x-path(z),a=abs(w+.08*sin(v*.14)+.13*sin(u*.12+v*.046)),l=hs(floor(u/4),floor(v/3));
-        const pool=g((w-.18)/1.52)*(.63+.38*sin(z*1.35))+.27*g((x+3)/2);
-        if(a<1.24+.38*l+.26*sin(v*.06)){
-          const crack=abs(sin(v*.22+sin(u*.064)+.2*l));
-          const gleam=sin(x*14+z*2)+sin(z*15+x*.64)+.4*l;
-          if(gleam>1.3&&crack>.43)return blend(0x151c24,0x658474,clamp(pool*.73+n*.21));
-          const moss=g((z+4.6)/2.8)*.62+g((z-2)/2)*.24;
-          const lit=blend(0x344055,0x499c7c,moss);
-          const base=blend(0x080a12,lit,clamp(.11+l*.16+pool*.42+n*.11-(crack<.23?.24:0)));
-          const wake=g((x+2.77+.16*sin(z*5))/.68)*g((z+3.46)/2.48);
-          return blend(base,0x56bda1,wake*(.48*l+.19*n));
-        }
-        if(b<.32)return ink(rock,n+1.4+l);
-        const light=.24+.57*g((x+3)/1.52)*g((z+.46)/2)+.32*g((x-2.6)/1.8);
-        const litter=sin(u*.064+v*.21)+sin(v*.056-u*.32);
-        if(n>.942&&litter>.41)return blend(0x20161a,0x936137,l*light);
-        const glow=g((x+2.79)/.78)*g((z+3.26)/2.6);
-        return blend(blend(0x04080d,0x33452f,light*clamp(.31*l+.39*n+.2*litter+.2)),0x4ca078,glow*(.21+.34*l));
+        const x=u/25.6-20,z=-26+v*36/896,b=z-edge(x);
+        if(b<-.12*hs(u,v))return null;
+        const w=x-path(z),n=field(x*2,z*1.1,4)-.5,fine=field(x*9,z*6,7)-.5;
+        const a=abs(w+.19*n+.043*fine),width=1.48+.38*(field(x*.65,z*.78,3)-.5);
+        const mud=ease(clamp((width-a)*2.9+.43+.37*fine));
+        const grain=field(w*6,z*1.03,1)-.5;
+        const rut=abs(a-.78-.09*n);
+        const verge=blend(0x050a0c,0x1b241e,.36+.34*n+.12*fine);
+        const clay=blend(0x101415,0x363531,.39+.13*grain+.038*fine+.083*n);
+        let base=blend(verge,clay,mud);
+        const shade=clamp(.69+.19*field(x*.52,z*.38,5));
+        const cool=g((x+1.35)/3.17)*g((z+2.35)/6.7);
+        const sheen=.1+.093*g((rut-.127)/.13)-.122*g(rut/.071);
+        const edgeLight=.11*g((a-width+.15)/.17);
+        base=blend(base,0x547b76,cool*(sheen*mud+edgeLight+.1));
+        const wet=g((w-.11)/1.48)*g((z+.54)/3.96);
+        base=blend(base,0x506273,wet*(.21+.066*grain+.037*fine));
+        base=blend(base,0x965428,.31*g((x+3.89)/1.23)*g((z+1.94)/1.22));
+        const bent=z+.58*x+.46*field(x*.33,z*.43,3);
+        const cast=.82*g((bent-1.6)/.54)+.45*g((bent-.67)/.16)
+          +.55*g((bent-2.21-.25*x)/.098)+.48*g((bent-4.05)/.35);
+        const shadeEdge=g((bent-1.98)/.83);
+        base=blend(base,0x4a6971,.22*g((w+.24)/1.14)*g((bent-2.81)/2.24));
+        base=blend(base,0x050b10,.26*shadeEdge);
+        return blend(0x03070b,base,(.51+.65*shade)*(1-.29*cast));
       });
-      // Swept bark surfaces follow a local cross-section along each root.
-      // The fissures split around old knots. Grazing light picks out one lip
-      // of the crack; the other side stays wet and almost black.
+      // One long fluted profile for each trunk. The crest faces the lake,
+      // and the underside of each fold stays in shadow.
       const skins=[];
       function rind(key,w,H,side,warm){
-        const knots=Array.from({length:13},(_,j)=>[hs(j,key)*w,hs(key,j)*H,4+hs(j,key,4)*10]);
         return atlas.reserve(w,H,(u,v)=>{
-          const a=u/w*2*PI,n=hs(u,v,key),y=v/H;
-          let b=u+3.1*sin(v*.036+key+u*.068)+1.2*sin(v*.077+u*.14)+.46*sin(v*.41+u*.32);
-          let knot=0;
-          for(const [x,z,r] of knots){
-            if(abs(v-z)>r*3.4||abs(x-u)>r*2)continue;
-            const d=hypot(u-x,(v-z)*.53)/r;
-            b+=.8*(u-x)*g(d*.81);
-            knot+=g(d)*(.87*cos(d*19)-1.22*g(d*4));
-          }
-          const split=sin(b*.63+sin(b*.17+v*.025)+.16*n);
-          const cut=.55*sin(b*1.35+v*.011)+.34*sin(b*2.7)+.42*n;
-          const ridge=.71*split+cut*.71+knot;
-          const moon=max(0,cos(a-(side>0?4.7:1.75)))**3;
-          const shaft=.16+.72*g((y-.24+.08*sin(a*2+key))/.14)+.46*g((y-.073)/.055);
-          const moss=sin(b*.17+v*.055)+.62*cos(b*.26-v*.081)+.37*sin(v*.33+u*.14)+n;
-          const base=clamp(.19+.17*ridge+.53*moon*shaft-.19*g((split+.88)/.14));
-          let col=blend(0x03050a,0x293339,base);
-          if(moss>1.16+.4*y)col=blend(col,0x456433,clamp((moss-.88)*.54)*(.31+base));
-          if(moss>2.16&&n>.76)col=blend(col,0x94a569,.21+.36*moon);
-          const wash=warm*g((y-.128)/.043)*g((a-3.1)/.96);
-          col=blend(col,0xcb762e,wash*max(0,.24+.19*ridge));
-          return blend(col,0x61ae90,moon*shaft*max(0,.094+.186*ridge));
+          const a=u/w*2*PI,y=v/H;
+          const sway=4.2*sin(12*y+key)+3.7*sin(22*y+u*.039)+1.4*sin(29*y-u*.085);
+          const bend=field(u/31,v/136,key)-.5;
+          const t=u+sway+7.6*bend+1.23*(field(u/12,v/47,key+4)-.5);
+          const fold=field(t/8,v/148,key+9),fibres=field(t/2.63,v/63,key+2);
+          const dark=g((fold-.18)/.12);
+          const moon=max(0,cos(a-(side>0?4.65:1.75)))**3;
+          const crown=.36+.64*g((y-.24+.038*sin(a+key))/.21);
+          const plane=.26+.5*fold+.24*fibres;
+          const edge=moon*crown*(.32+.54*plane);
+          const furrow=field(t/3.5,v/101,key+11);
+          const cut=g((furrow-.24)/.126);
+          const ridge=g((furrow-.45)/.134);
+          let col=blend(0x03070b,0x20292b,(.09+.68*plane-.22*dark-.31*cut)*(.59+.44*crown));
+          col=blend(col,0x405a55,edge*(.37+.39*fold+.14*fibres+.32*ridge-.38*cut));
+          const moss=clamp((field(t/17,v/47,key+8)-.46)*1.84)*g(y/.144);
+          col=blend(col,0x39452a,moss*(.27+.41*moon));
+          const rim=g((a-(side>0?4.38:1.9)+.062*sway)/.14);
+          col=blend(col,0x53756b,rim*(.15+.28*plane)*crown);
+          const amber=warm*g((y-.13)/.047)*g((a-3.1)/.92);
+          return blend(col,0x99572b,amber*plane*(.39+.22*ridge-.21*cut));
         });
       }
       for(let i=0;i<6;i++)skins.push(rind(i,128,288,i%2?1:-1,0));
@@ -2150,6 +2159,15 @@
         const z=-3.9-k*.19,dx=rand()*.52;
         sweep([[-2.44+s*(2.08+dx),.12,z,.36],[-2.44+s*2.38,2.6,z,.41],[-2.44+s*1.88,4.24+dx,z,.311],[-2.44+s*.89,5.02+dx,z,.24],[-2.44-s*.22,5.81+dx,z,.113],[-2.44-s*.69,7,z,.029]],skins[(k+3)%6],10);
       }
+      // Recessed roots break the bank silhouette in front of the old road.
+      for(const [x,z,d] of [[-5.67,1.66,1],[5.6,2.38,-1],[-4.67,-2.36,1]]){
+        for(let i=0;i<4;i++){
+          const l=d*(1.71+hs(i,z)*1.44),h=.39+hs(i,4)*.36,v=z+.21*i;
+          sweep([[x,h,v,.137],[x+.26*l,h*.23,v+.12,.102],
+            [x+.59*l,.072,v+.28,.068],[x+.92*l,.033,v+.53,.033],
+            [x+l,.014,v+.69,.005]],skins[i],7);
+        }
+      }
       // The wake is visible only in the cold light beyond the rowan.
       // Layers sit at different depths so parallax breaks the procession.
       // The grove beyond the last graves: cold backlight broken by stems,
@@ -2180,8 +2198,13 @@
         return blend(thicket.paint(u,v),0x07121b,clamp((u-288)/43)*.94);
       });
       sweep([[-1.28,-.06,-12.21,.53],[-1.33,1.32,-12.21,.31],[-1.17,4.18,-12.21,.26],[-1.31,9,-12.21,.15]],skins[1],9);
-      const vapor=[];
+      const groundMist=[];
       for(let i=0;i<2;i++){
+        const f=h.KIT.atmosphere.sphere({at:[-2.5+i*2,-2.77,-2.04+i*1.12],radius:3.47,density:.042,color:'#749489'});
+        groundMist.push(f);h.fog.push(f);
+      }
+      const vapor=[];
+      for(let i=0;i<1;i++){
         const f=h.KIT.atmosphere.sphere({at:[-2.65,.66,-7-i*1.17],radius:2.15+i*.17,density:.031,color:'#299579'});
         vapor.push(f);h.fog.push(f);
       }
@@ -2228,7 +2251,7 @@
       });
       function vigil(x,y,z,r){
         atlas.faceRegion([x-r*.29,y,z],[r*.58,0,0],[0,r,0],wick,{id:'vigil-'+serial++});
-        if(r>.5)haze([x,y+.39*r,z+.13],r*.73,.084,'#d88740');
+        if(r>.5&&x< -1)haze([x,y+.39*r,z+.13],r*.73,.084,'#d88740');
         L([x,y+.42*r,z+.14],1.7,.73);
       }
       // Hollow trunks carry the same tally as the parish register. Amber
@@ -2236,19 +2259,15 @@
       for(const [x,y,z,w] of [[-4.58,1.08,-2.16,1.22],[-.04,1.54,-4.23,.84],[-6.06,.87,2.38,1.25]]){
         pane(x,y,z,w,2*w,96,192,(u,v)=>{
           const a=(u-48)/41,b=(v-90)/85,n=hs(u,v);
-          const f=abs(a+.088*sin(b*6)+.02*sin(v*.41)),r=f+.78*abs(b)**1.39;
+          const f=abs(a+.11*sin(b*5)+.043*sin(v*.16)),r=f+.78*abs(b)**1.39;
           if(r>.94+.055*n||v>175)return null;
-          if(r>.52){
-            const ridge=sin(48*r+4.6*sin(b*5)+n*2)+.46*cos(98*r);
-            return ink(pine,1.4+ridge+.7*n+.97*g((r-.61)/.046));
-          }
-          if(v<79&&v>46&&abs(f-.18)<.11&&abs(b+.27-.16*f)<.013)return 0x423626;
-          return ink(gold,.17+3.45*g(f/.42)*g((b-.29)/.28)+n*.7);
+          if(r>.59)return blend(0x070b0d,0x34281c,.32+.43*field(u*.15,v*.037,1));
+          return blend(0x050608,0x633719,.71*g(f/.29)*g((b-.29)/.37));
         });
         vigil(x,y+w*.39,z+.067,w*.64);
         pane(x,y+w*.95,z+.035,w*.44,w*.255,54,30,(u,v)=>{
           if(v<2||v>27||u<2||u>51)return null;
-          if(v%6===0&&u>6&&u<46&&hs(u,v)>.18)return 0xf3d694;
+          if(v%6===0&&u>6&&u<46&&hs(u,v)>.18)return 0x937145;
           return ink(gold,1.64+hs(u,v));
         },'mended');
       }
@@ -2259,11 +2278,11 @@
         const p=canvas(180,120);
         for(let i=0;i<26;i++){
           const x=rand()*174,y=rand()*39,d=18+rand()*65;
-          const c=ink(pine,.5+rand()*2.2);
+          const c=ink(pine,.43+rand()*1.39);
           p.stroke(x,y,x-21,y+d,2,0,c);
           for(let j=0;j<21;j++){
             const t=rand(),u=x-t*21,v=y+d*t;
-            p.stroke(u,v,u-12+rand()*19,v+rand()*20,1,0,j%8?c:0x233d30);
+            p.stroke(u,v,u-12+rand()*19,v+rand()*20,1,0,j%8?c:0x11211f);
           }
           if(i%3===0)p.stroke(x,y,x-5,y+rand()*113,.7,0,0x263628);
         }
@@ -2272,6 +2291,7 @@
       for(let i=0;i<68;i++){
         const x=rand()*23-11,z=rand()*10-8,w=1+rand()*3.8;
         const y=4.47+rand()*2.7+(x>1&&x<5?1.27:0);
+        if(y>6.9&&z>-.5)continue;
         atlas.faceRegion([x-w/2,y,z],[w,.41*sin(i),.3],[0,w*.71,0],sprays[i%6],{id:'needles-'+i});
       }
       for(let i=0;i<13;i++){
@@ -2319,7 +2339,7 @@
             for(let b=0;b<h;b++)for(let a=-4;a<=4;a++){
               if(abs(a)>w*(.57+.42*b/h))continue;
               const light=.37+.37*cos(a*.73)+.21*rand()-.44*(b>h-2);
-              p.dot(u+s*(4+b*.38)+a,v+b,blend(0x261731,k===11?0xa9d6c2:0xb39ac8,light));
+              p.dot(u+s*(4+b*.38)+a,v+b,blend(0x261731,k===11?0x779682:0x817389,light));
             }
           }
         }
@@ -2330,6 +2350,7 @@
         const x=rand()*22-11,z=rand()*20-14;
         if(z<edge(x)||abs(x-path(z))<1.37||z>-.5&&abs(x)<3.15)continue;
         const w=.41+rand()*1.08;
+        if(z< -10||abs(x)>9)continue;
         atlas.faceRegion([x-w*.5,.014,z],[w,0,.33*sin(j)],[0,w*.81,0],plants[j%12],{id:'frond-'+j});
       }
       for(let i=0;i<46;i++){
@@ -2350,40 +2371,25 @@
           p.stroke(x,y,x+13,y+6,1,0,ink(pine,2+rand()*4));
           if(i%4===0)for(let j=0;j<14;j++){
             const a=x+rand()*16,b=y+rand()*11;
-            p.stroke(a,b,a,b+2,2,1,0x7d1b27);p.dot(a,b,0xed7441);
+            p.stroke(a,b,a,b+2,2,1,0x42161d);p.dot(a,b,0x823027);
           }
         }
         pane(-5.3+rand()*2.3,2.91+rand()*1.62,-2.06-rand(),1.82,1.41,132,100,p.paint);
       }
-      let seal,sealStep=-1;
-      const pulses=[];
-      // Rain-worn markers along the path and the half-buried parish seal.
+      // Plain weathered parish stones.
       for(let j=0;j<19;j++){
         const z=j===0?-.92:-2.1-rand()*12,x=j===0?-3.12:path(z)+(j%2?1:-1)*(1.57+rand()*.94),H=j===0?1.69:.38+rand()*.96;
         if(z<edge(x))continue;
         const w=H*.55;
         sweep([[x,0,z,w*.64],[x,H*.72,z,w*.49],[x+.04,H*.89,z,w*.41],[x,H,z,w*.08]],skins[2],8);
-        const etch=(i,v,lit)=>{
-          const a=abs(i-35),n=hs(i,v);
-          if(v<4+a*.79+n*3||a>29+v*.046)return null;
-          const glyph=(abs(a-9-5*sin((v-54)*.054))<1.25&&v>49&&v<83||abs(hypot(a,v-68)-22)<1.07||abs(v-83)<1&&a<17);
-          if(glyph||a<2&&v>25&&v<104)return j?0x0b161a:blend(0x35685d,0xc0ffcb,lit);
-          const ore=ink(rock,1.41+1.58*n+.52*cos(i*.26+v*.14)+(a>26?.94:0));
-          return j?ore:blend(ore,0x54c293,g((hypot(a,v-68)-21)/9)*lit*.74);
-        };
-        const tablet=atlas.reserve(70,128,(u,v)=>etch(u,v,.44));
-        atlas.faceRegion([x-w/2,.04,z+w*.62],[w,0,0],[0,H,0],tablet,{id:'tablet-'+j});
-        if(!j){
-          seal=tablet;
-          for(let l=0;l<=20;l++){
-            const rgba=new Uint8Array(70*128*4);
-            for(let v=0,k=0;v<128;v++)for(let u=0;u<70;u++){
-              const c=etch(u,v,l/20);
-              rgba[k++]=c>>16;rgba[k++]=c>>8;rgba[k++]=c;rgba[k++]=c===null?0:255;
-            }
-            pulses.push({w:70,h:128,rgba});
-          }
-        }
+        pane(x,.04,z+w*.62,w,H,70,128,(u,v)=>{
+          const a=abs(u-35),border=4+a*.79+field(u*.17,v*.09,j)*3;
+          if(v<border||a>29+v*.046)return null;
+          const wear=field(u*.054,v*.031,j),lip=v-border;
+          const k=.24+.16*wear+.16*(u<8?1:0)+.42*g(lip/2.6)+.17*g((a-29)/1.82);
+          const fissure=abs(u-27-6*sin(v*.038)-4*field(u*.03,v*.16,3));
+          return blend(0x080e13,0x415251,(k-.15*g(fissure/.81))*(.61+.39*g((v-41)/64)));
+        });
       }
       // Rushes, slate and the warm weathercock left by the flood.
       for(let i=0;i<80;i++){
@@ -2510,23 +2516,7 @@
           [x+lean,H*.811,z+.042,.169],[x,H*.773,z,.264],[x,H*.713,z,.318],
           [x,H*.61,z,.284],[x,H*.51,z,.247],[x,H*.39,z-.035,.256],[x,H*.21,z-.063,.31],
           [x,H*.083,z-.127,.407],[x,-.19,z-.36,.52]];
-        sweep(rows,shroud,24,'mourner');
-      }
-      // A chain of pale fungal threads travels from the witnesses to the seal.
-      const threads=[];
-      const fiber=atlas.reserve(20,32,(i,j)=>blend(0x124137,0xb4f6c3,.37+.48*hs(i,j)+.3*cos(i*.31)));
-      for(let i=0;i<13;i++){
-        const x=-2.14+.42*sin(i*.88),z=-5.85+i*.49;
-        const r=.119+.124*hs(i,2);
-        for(let j=0;j<3;j++){
-          const a=x+.18*sin(5*j+i),b=z+.09*cos(j);
-          sweep([[a,.021,b,.022],[a+.04,r*.74,b-.013,.012],[a+.073,r,b,.014]],fiber,5,'glint');
-          sweep([[a+.073,r+.041,b,.005],[a+.073,r,b,.039],[a+.073,r-.011,b,.042]],fiber,7,'glint');
-        }
-      }
-      for(let i=0;i<52;i++){
-        const x=rand()*14-7,z=-rand()*9,y=.48+rand()*4;
-        pane(x,y,z,.013+rand()*.022,.022,2,2,()=>i%4?0x789165:0xffcb62,'mote');
+        sweep(rows,shroud,16,'mourner');
       }
       const wet={x:lake.x+256,y:lake.y,width:224,height:H},ripples=new Uint8Array(224*H*4);
       const ghost=new Int32Array(W*H);
@@ -2544,8 +2534,12 @@
       }
       function enchant(sheet,ss,t,rise){
         const beat=t*PI/4;
-        const light=round(20*clamp(.39+.17*sin(beat*2)+.55*g((rise-.77)/.16)+.28*rise));
-        if(sealStep!==light){ss.update(sheet,seal,pulses[light]);sealStep=light;}
+        for(let j=0;j<groundMist.length;j++){
+          const f=groundMist[j];
+          f.at[0]=-1.94+2.94*j+.84*sin(beat+j);
+          f.at[1]=-2.78+.12*cos(beat+j);
+          f.density=.039+.013*cos(beat+j*.83);
+        }
         for(let j=0;j<vapor.length;j++){
           const f=vapor[j];
           f.at[0]=-2.77+.39*sin(beat+j);
@@ -2554,7 +2548,6 @@
         }
         if(!wake.length)for(const c of sheet.surfaceCharts){
           if(c.id.startsWith('mourner-'))wake.push({c,rest:sheet.vertices.slice(c.first*5,c.end*5)});
-          if(c.id.startsWith('glint-'))threads.push({c,rest:sheet.vertices.slice(c.first*5,c.end*5)});
         }
         wake.forEach(({c,rest},i)=>{
           const step=sin(beat+i*.88),away=clamp(rise*1.62-i*.14);
@@ -2565,16 +2558,12 @@
             sheet.vertices[k*5+2]=rest[n+2]+.21*step;
           }
         });
-        threads.forEach(({c,rest},i)=>{
-          const open=g((rise*17-floor(i/6)-1)/2.8);
-          const lift=.034+.042*sin(beat*2-i*.23)+open*.14;
-          for(let k=c.first;k<c.end;k++)sheet.vertices[k*5+1]=rest[(k-c.first)*5+1]*(.64+lift*5);
-        });
+        ss.markGeometryDirty(sheet,{first:wake[0].c.first,count:wake.at(-1).c.end-wake[0].c.first});
       }
-      let motes;
+      let primed=false;
       h.shimmer=(sheet,ss,t,state,rise=0)=>{
         enchant(sheet,ss,t,rise);
-        if(!motes)ss.update(sheet,lake,{w:W,h:H,rgba:pixels});
+        if(!primed){ss.update(sheet,lake,{w:W,h:H,rgba:pixels});primed=true;}
         for(let j=0;j<H;j++){
           const shift=sin(j*3+t*PI/2)*6+sin(j*7-t*PI)*3+waterRows[j]-11;
           const flick=cos(j*.73+t*PI);
@@ -2587,25 +2576,19 @@
               if(abs(x)<10+4*flick&&waterRows[j]>11&&j<134)
                 col=blend(0x17342f,0xddae61,.34+.21*flick);
             }
-            if(abs(x)<49&&distort[k]+flick>2.42)col=0x5c887b;
-            if(rise>.08&&rise<.98&&abs(hypot(x*.28,j-59)-rise*75)<1.2&&distort[k]>.04)col=0x739692;
+            if(abs(x)<49&&distort[k]+flick>2.42)col=0x38594f;
+            if(rise>.08&&rise<.98&&distort[k]>.04){
+              const d=x*x*.0784+(j-59)*(j-59),r=rise*75;
+              if(d<(r+1.2)**2&&d>(r-1.2)**2)col=0x739692;
+            }
             const n=(j*224+i-256)*4;
             ripples[n]=col>>16;ripples[n+1]=col>>8;ripples[n+2]=col;ripples[n+3]=255;
           }
         }
         ss.update(sheet,wet,{w:224,h:H,rgba:ripples});
-        if(!motes)motes=sheet.surfaceCharts.filter(c=>c.id.startsWith('mote-')).map(c=>({c,v:sheet.vertices.slice(c.first*5,c.end*5)}));
-        motes.forEach(({c,v},i)=>{
-          for(let k=c.first;k<c.end;k++){
-            const q=5*(k-c.first);
-            sheet.vertices[k*5]=v[q]+.23*sin(i+t*PI/4);
-            sheet.vertices[k*5+1]=v[q+1]+.17*sin(i*7+t*PI/2);
-          }
-        });
-        ss.markGeometryDirty(sheet,{first:wake[0].c.first,count:motes.at(-1).c.end-wake[0].c.first});
       };
       L([-2,3,1],7,1.33);L([4,3,1],6,.81);
-      for(let i=0;i<2;i++)haze([-1.46+i*3.1,-2.62,-6-i%3],3.71,.045,'#678e87');
+
     }
   };
 
@@ -2721,6 +2704,13 @@
       0x744533,0xbb7448,0xe7b370,0x210b14,0x400f1c,0x661e2a,0x8c3541,
       0x2a2536,0x314358,0x394765,0xbd612e,0xe5994e,0xffcf82,0xffebc2,
       0x161f2b,0x2a394b,0x345065,0x51799c,0xb4dec5
+    ] : def.id === 'forest' ? [
+      // Reserve all 30 cast slots. Spend the environment ramp on cool half-tones.
+      0x030709,0x080e11,0x0e1618,0x141d20,0x1b2528,0x232e32,0x303d40,0x465754,
+      0x100f10,0x1c1815,0x29211b,0x3e2c20,0x614329,0x906138,0xba864b,
+      0xaca17b,0xffbb60,0xffdf8e,0x160f17,0x321720,0x501e22,0x762c25,
+      0x101319,0x18202a,0x25323e,0x313e4e,0x465966,0x69787b,0x90a59c,
+      0x0b1919,0x132322,0x1d3430,0x36554c,0x79b497
     ] : ENV;
     const schemes = {
       1:[0x08090c,0x151619,0x2a2929,0x48433d,0x686153,0x968870,0xcac1aa,0xffefd0],
