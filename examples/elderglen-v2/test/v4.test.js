@@ -15,7 +15,7 @@ const { buildRollPacket } = require('../engine/rng.js');
 const ST = require('../engine/story.js');
 const { parseRules } = require('../agents/intent.js');
 const { runChapterAgent, SYSTEM_CHAPTER } = require('../agents/chapter.js');
-const { runEndingAgent, defaultVerdict, fallbackEnding, endingFacts } = require('../agents/ending.js');
+const { runEndingAgent, defaultVerdict, fallbackEnding, endingFacts, SYSTEM_ENDING } = require('../agents/ending.js');
 const { runStartAgent, SYSTEM_START } = require('../agents/start.js');
 const { buildDirectorContext, SYSTEM_DIRECTOR } = require('../agents/director.js');
 const { buildObservation, SYSTEM_CHARACTER, refineSceneDialogue } = require('../agents/character.js');
@@ -73,7 +73,7 @@ test('showrunner prelude + cards + director persona: the village lived ten days 
   assert.ok(SR.preludeFor(s, 'bram').length >= 1, 'Bram remembers the prelude');
   const card = sr.cards.mira;
   assert.ok(card.contradiction && card.voice.sample && card.voice.taboo, 'character card has contradiction + voice');
-  assert.ok(/sweet, quick/.test(card.voice.rhythm));
+  assert.ok(/quick, casual/.test(card.voice.rhythm));
   assert.notEqual(sr.cards.bram.voice.rhythm, sr.cards.lord_harmon.voice.rhythm, 'core voices are distinct');
   const obs = buildObservation(s, s.characters.mira, rp(s), s.meta.turn);
   assert.ok(Array.isArray(obs.yourPast) && obs.yourPast.length >= 1, 'observation carries the character\'s past');
@@ -259,4 +259,19 @@ test('active-scene dialogue is sequential: the target answers the player, then t
   const ev1 = SR.arbitrate(s2, 'story', 'story took a turn', 'test'); const ev2 = SR.arbitrate(s2, 'mechanics', 'mechanics held', 'test');
   assert.equal(ev1.type, 'STORY_OVER_MECHANICS'); assert.equal(ev2.type, 'MECHANICS_OVER_STORY');
   const counts = SR.arbitrationCounts(s2); assert.ok(counts.story >= 1 && counts.mechanics >= 1);
+});
+
+test('plain style guard: every prose prompt bans poetic slop and the Kojima/other director bibles give direct examples', () => {
+  const s = mk(20005, { godEntity: 'Hideo Kojima' });
+  const b = SR.directorBibleFor(s);
+  assert.match(b.style, /direct/i); assert.doesNotMatch(b.style, /self-aware|manifestos|memes/i);
+  assert.doesNotMatch(b.sample, /like a |as though|held breath/i);
+  const dir = SYSTEM_DIRECTOR(s);
+  assert.match(dir, /WRITE PLAINLY/); assert.match(dir, /Do NOT use metaphors/); assert.match(dir, /plain, direct/i);
+  assert.match(SYSTEM_CHARACTER(s, s.characters.mira), /Speak plainly and directly/);
+  assert.match(SYSTEM_START(s.config), /No metaphors/);
+  assert.match(SYSTEM_CHAPTER(s), /no metaphors/i);
+  assert.match(SYSTEM_ENDING(s), /Do NOT use metaphors/); assert.match(SYSTEM_ENDING(s), /plain, direct prose/i);
+  assert.doesNotMatch(SR.ensure(s).cards.mira.voice.sample, /held breath|like a |as though/i);
+  for (const k of ['Zeus', 'Hermes', 'Ares', 'Hades']) { const bb = SR.bibleFor(k, 1); assert.doesNotMatch(bb.style + ' ' + bb.sample, /self-aware|manifesto|held breath|like a /i, k); }
 });
