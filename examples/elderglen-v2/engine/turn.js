@@ -345,6 +345,7 @@ async function finalizeTurnWithDirector(state, pending, client) {
   // mark live beats as consumed by this turn
   if (state.live && Array.isArray(state.live.liveLog)) for (const ev of (pending.liveEvents || [])) { const src = state.live.liveLog.find(x => (x.id && x.id === ev.id) || (x.beatId && x.beatId === ev.beatId && x.seq === ev.seq)); if (src) src.consumedByTurn = pending.turn; }
   const timing = { turn: pending.turn, ...(pending.timing || {}), usage: pending.usage || null, totalMs: Date.now() - pending.startedAt };
+  try { const rl = (state.runLog || []).slice(-1)[0]; if (rl && rl.turn === pending.turn) { rl.narration = dir.narration; rl.loc = state.player.location; rl.director = { applied: (dir.applied || []).map(a => a.tool), rejected: (dir.rejected || []).map(r => r.tool + ': ' + r.reason) }; rl.chapter = chapter ? { number: chapter.number, title: chapter.title } : null; rl.ending = ending ? { title: ending.title, verdict: ending.verdict } : null; rl.totalMs = timing.totalMs; rl.usage = pending.usage || null; } } catch { /* ignore */ }
   state.meta.lastTiming = timing;
   state.meta.pendingTurn = null;                 // clear BEFORE publicView so a completed turn never advertises pending
   const response = {
@@ -369,6 +370,10 @@ async function playTurn(state, { action = '', intents = null, client = null, tur
   state.meta.phase = 'playing';
   const turn = state.meta.turn;
   const timing = { turn };
+  // persistent per-turn run log (raw action + narration + results) for post-run dissection
+  state.runLog = Array.isArray(state.runLog) ? state.runLog : [];
+  const runEntry = { turn, at: new Date().toISOString(), action: str(action, 800) };
+  state.runLog.push(runEntry); if (state.runLog.length > 120) state.runLog.shift();
   // 0) pre-roll ALL dice before any LLM call
   const rollPacket = buildRollPacket(state.meta.seed, turn, ['player', ...state.roster]);
   state.rolls = rollPacket;
@@ -392,6 +397,7 @@ async function playTurn(state, { action = '', intents = null, client = null, tur
     playerResults.push(executeTool(state, 'player', item.tool, item.args, ctxPlayer));
   }
   const playerOutcomes = playerResults.map(r => ({ tool: r.tool, ok: r.ok, result: r.result, rejected: r.rejected || null }));
+  runEntry.parser = parsed.parser; runEntry.intents = (parsed.intents || []).map(i => ({ tool: i.tool, args: i.args })); runEntry.playerResults = playerOutcomes;
   timing.playerMs = Date.now() - tPlayer;
   // world tick: weather expiry, day clock, routines, scheduled arrivals, queued beats (after the player's action, so targets seen at the end of the previous turn are still where the player saw them)
   startFx = processTurnStart(state, turn);

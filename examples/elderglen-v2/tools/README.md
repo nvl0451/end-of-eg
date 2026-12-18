@@ -80,3 +80,12 @@ Natural-language commands: `I search …` (focused with a lead, blind otherwise)
 - `llm-smoke.cjs` — one-call live LLM smoke test.
 - `playtest-report.cjs` — regenerates `docs/PLAYTEST_V2.md` from the JSON reports.
 - `browser/` — headless Chrome harnesses (`--mute-audio`); see `browser/README.md`.
+
+## Run logs / exporting a run for dissection
+- Every session is persisted after each turn to `sessions/<sessionId>.json` (full engine state: event log, recent narrations, dialogue, deduction notebook/insights, arbitration ledger, chapters, ending, usage; `agentSessions` keeps NPC per-turn observations/commands).
+- New turns (after server restart) also append a compact `state.runLog` entry per turn: raw player action, parsed intents, resolved results, narration, location, Director applied/rejected commands, timing and usage.
+- Export a readable transcript:
+  - `node tools/export-run.cjs` — latest session as Markdown to stdout
+  - `node tools/export-run.cjs latest --out=sessions/exports/run.md`
+  - `node tools/export-run.cjs <sessionId> --json --out=sessions/exports/run.json`
+  - `--all` keeps routine noise events (WORK/ROUTINE/LOOK/WAIT); default hides them. Markdown contains turn-by-turn (action, narration, dialogue, events, internal NPC decisions), spoiler case file (truth, clues, notebook, insights, prelude, arbitration, chapters, ending, usage).
