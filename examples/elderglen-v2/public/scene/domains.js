@@ -195,6 +195,11 @@
           const light=2.2*(1-distance)**2+.95*hs(block,course,2);
           const streak=hs(floor(i/3),floor(j/61),3)*.28+.17*sin(i*.36+j*.046);
           if(edge===0||v===11||chip>.91&&(edge<3||v<2))return 0x080d15;
+          if(dynasty&&width>2){
+            const inset=distance*width;
+            const falloff=1-Math.exp(-inset*6);
+            return marble(i,j,.22+falloff*(.42+.48*hs(block,course,2)+streak+(v===0?.38:0)));
+          }
           if(dynasty)return marble(i,j,light+.47+streak+(v===0?.85:0));
           return shade(slateTones,.52+light+streak+(v===0?.85:0)+(edge===1?.26:0));
         });
@@ -204,7 +209,7 @@
         const x=abs(u-384), a=floor(v/28), b=floor((x+28*(a%2))/56);
         if(dynasty&&x<33&&v>365){
           const y=abs(v%48-24),fold=.22*sin(x*.58)+.11*cos(v*.43)+.11*hs(floor(x/2),floor(v/5));
-          if(x===31||x===25||x>25&&abs(v%10-5)===x-26)return shade(jade,1.9+fold);
+          if(x===31||x===25||x>25&&abs(v%10-5)===x-26)return shade(bronze,3.2+fold);
           if(x>24)return 0x111a14;
           const knot=abs(x+y-18)<1.15||abs(x+abs(y-12)-9)<.9;
           return shade(jade,1.14+fold+(knot?.85:0)+.36*cos(v*.13));
@@ -216,7 +221,7 @@
         const bands=abs(x-57), joint=(x+28*(a%2))%56;
         if(dynasty&&bands<9){
           const inlay=bands<1||bands===8||abs(bands-abs(v%16-8))<.8;
-          return marble(u,v,inlay?1.26:1.04);
+          return inlay?shade(bronze,2.1+.52*cos(v*.07)):0x0b1111;
         }
         if(bands<1||abs(bands-8)<1)return 0x464042;
         if(bands<8)return 0x1c2633;
@@ -259,6 +264,16 @@
           limb(pts,r,r*.75,slate);
         }
       }
+      function votive(x,y,z,d){
+        if(!dynasty)return h.candle(x,y,z,d);
+        const wax=[0x1b201c,0x514b39,0x968564,0xd7bd88,0xffefbf];
+        pane(x,y,z,.092,d,9,24,(u,v)=>v===0&&u%3===0?null:
+          shade(wax,.55+1.52*(1-v/24)+.95*sin(u*.46)+.34*cos(u*1.8)));
+        pane(x,y+d-.01,z+.002,.09,.158,11,19,(u,v)=>{
+          const a=abs(u-5-1.7*sin(v*.27+x)),r=.32+4.4*sin(PI*(v/19)**1.64);
+          return a>r?null:v>15?0xbf7836:a>r*.64?0xe9a351:0xfff1bd;
+        });
+      }
       // Ribbed piers flank an unbroken procession route. The viewer stands below the capitals.
       for(const z of [-20,-12,-4,4]){
         for(const s of sides){
@@ -271,26 +286,62 @@
               return shade(slateTones,j===0?3.7:j===8?.28:line===3?3.1:1.04+.76*sin(i*.3));
             });
           }
-          for(const [off,r,y] of [[0,1.04,18],[-.91,.27,14],[.92,.34,19]]){
+          // Close the return with cut stone. Rounded samples here used to
+          // poke through the inner arris in the entrance view.
+          if(dynasty){
+            for(const sign of sides){
+              const a=x+sign*1.39;
+              face([a,0,z+1.12],[0,0,-2.24],[0,14,0],64,434,(u,v)=>{
+                const row=floor(v/12),t=(u+row%2*17)%36;
+                const light=.63+.51*hs(row,floor((u+row%2*17)/36),s)
+                  +.54*sin(u*.039)+.34*cos(v*.036);
+                return marble(u,v,light*(1-.64*Math.exp(-u*.21))
+                  +(v%12===11||!t?-.71:v%12===0?.34:0));
+              });
+            }
+            pane(x,0,z-1.12,2.78,18,2,2,()=>0x070d10);
+          }else for(const [off,r,y] of [[0,1.04,18],[-.91,.27,14],[.92,.34,19]]){
             box(x+s*off,0,z,2*r,y,r*1.95,stone,.94);
           }
           for(let i=-2;i<=2;i++){
             const px=x+i*.46;
-            box(px,.3,z+1,.32,13,.44,basalt,.65);
-            pane(px,.32,z+1.45,.34,12.85,10,260,(u,v)=>{
+            if(dynasty){
+              // Fluted ribs with solid returns and a broken, low-sheen bevel.
+              for(const sign of sides)face([px+sign*.17,.32,z+1.45],[0,0,-.34],[0,12.85,0],6,260,
+                (u,v)=>marble(u+i*17,v,.52+.45*sign*s+.32*cos(u*.33)+.22*sin(v*.05)));
+            }else box(px,.3,z+1,.32,13,.44,basalt,.65);
+            pane(px,.32,z+1.45,.34,12.85,dynasty?18:10,dynasty?260:260,(u,v)=>{
+              if(dynasty){
+                const t=(s>0?17-u:u)/17;
+                const grazing=(.87+.28*sin(v*.048+i)+.22*hs(i,floor(v/12)));
+                return marble(u+29*i,v,.57+grazing*(.5*t+1.03*Math.exp(-((t-.8)**2)*37))
+                  +(v%36===0?-.41:v%36===1?.23:0));
+              }
               const edge=s>0?9-u:u;
               return shade(rock,.18+hs(i,floor(v/24))*.21+3.15*(edge/9)**3+(v%24===1?.44:0));
             });
             tube([px,8+abs(i)*.67,z+1],[px,11+abs(i)*.67,z+1],.34,.01,slate,.4);
           }
           for(const [y,w,d] of [[0,3.3,.52],[.55,2.97,.23],[1,2.7,.16],[6.5,2.5,.23],[6.89,2.7,.13],[12,3,.32]]){
-            box(x,y,z,w,d,w,slate,.6);
+            if(!dynasty||z!==4){box(x,y,z,w,d,w,slate,.6);continue;}
+            const half=w*.5, rows=Math.max(6,Math.round(d*42));
+            for(const sign of sides){
+              for(const front of [true,false]){
+                const p=front?[x-half,y,z+sign*half]:[x+sign*half,y,z-half];
+                face(p,front?[w,0,0]:[0,0,w],[0,d,0],20,rows,(u,v)=>{
+                  const profile=v===0?1.48:v===1?.92:v===rows-1?.09:.56;
+                  return marble(u,v+floor(y*71),profile+.28*sin(u*.32)+.19*hs(floor(u/11),y));
+                });
+              }
+              face([x-half,y+(sign>0?d:0),z-half],[w,0,0],[0,0,w],6,6,
+                (u,v)=>marble(u,v,sign>0?1.14:.16));
+            }
           }
           vault(s*12,z,3.1,4,11,.33);
           glass(s*12,1,z-2.6,2.6,11);
           for(const t of sides)box(s*12+2*t,0,z-2.7,.66,16,.91,stone,.85);
           // Slim rain-streaks of silver on the nave-facing mouldings.
-          pane(x-s*.95,.8,z+1.48,.24,12,7,192,(i,j)=>shade(rock,.65+.16*hs(i,floor(j/24))+2.28*sin(i*.58)**2));
+          if(!dynasty)pane(x-s*.95,.8,z+1.48,.24,12,7,192,(i,j)=>shade(rock,.65+.16*hs(i,floor(j/24))+2.28*sin(i*.58)**2));
         }
         for(const k of [0,1])vault(0,z+k*.42,6.8-k*.48,6.9,17.4-k,.36-k*.12);
       }
@@ -337,8 +388,8 @@
           const light=Math.max(0,cos(a+side*.83));
           let l=.52+light*2.7+.86*cos(a*4)+age+(ridge?.45:0);
           if(kind==='rock'){
-            const q=v*.15+u*.058+id;
-            return shade(jade,.45+light*1.72+age+(ridge?.13:0)+.105*sin(q)-t*.7);
+            const q=v+u*.46+2*sin(u*.23+id);
+            return shade(jade,.45+light*1.72+age+(ridge?.66:0)+(q%13<1?.52:0)-t*.7);
           }
           if(kind==='mantle')return shade(steel,.32+light*1.66+.8*cos(a*10)+age);
           if(kind==='helm'&&abs(a)<1.32){
@@ -595,7 +646,7 @@
           tube([a,4.8,-15.48],[a,6.1,-15.48],.18,.01,gold,.12);
           for(const y of [3.05,4.54,4.83])box(a,y,-15.7,.38,.085,.94,gold,.1);
         }
-        for(let i=0;i<6;i++)h.candle(s*(1.93+i*.205),2.88,-15.73+.22*sin(i),.18+.75*hs(i,s));
+        for(let i=0;i<6;i++)votive(s*(1.93+i*.205),2.88,-15.73+.22*sin(i),.18+.75*hs(i,s));
         // Heavy suspended censers at the sides of the raised court
         for(const [x,y,z] of [[4.47,7.96,-6.8]]){
           const a=s*x;
@@ -605,7 +656,7 @@
           }
           ball(a,y-.13,z,.55,.24,.53,slate,.12);
           ball(a,y,z,.51,.069,.51,gold,.09);
-          for(let i=-2;i<=2;i++)h.candle(a+i*.14,y,z+.09*cos(i),.11+.18*hs(i,z));
+          for(let i=-2;i<=2;i++)votive(a+i*.14,y,z+.09*cos(i),.11+.18*hs(i,z));
 
         }
         // Court records, lead seals, ink and rolled warrants.
@@ -615,7 +666,7 @@
           tube([x-.31,1.12,z-.17],[x+.31,1.12,z-.17],.064,.066,mat(10,12,14,33),.078);
           ball(x+.14,1.1,z+.11,.071,.029,.068,wine,.05);
         }
-        for(let j=0;j<3;j++)h.candle(s*(5.17+j*.18),1.04,-.24,.23+.19*j);
+        for(let j=0;j<3;j++)votive(s*(5.17+j*.18),1.04,-.24,.23+.19*j);
         L([s*5.36,1.76,-.38],2.42,1.24);
         for(let i=0;i<17;i++){
           const t=i/16,x=s*(4.7+1.44*t),y=1.36-.89*sin(t*PI);
@@ -636,7 +687,7 @@
         for(const [x,z,y] of [[5.24,-6,0],[3.52,-14.8,2.6],[6.3,1,0]]){
           const a=s*x;
           box(a,y,z,.48,1.67,.51,stone,.24);
-          for(let j=-2;j<=2;j++)h.candle(a+.1*j,y+1.66,z+.08*sin(j),.13+hs(j,x)*.3);
+          for(let j=-2;j<=2;j++)votive(a+.1*j,y+1.66,z+.08*sin(j),.13+hs(j,x)*.3);
           if(z>0)haze([a,y+2,z],.75,.135,'#cd7744');
           L([a,y+2,z+.32],2.42,.84);
         }
