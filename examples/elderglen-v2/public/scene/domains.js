@@ -26,7 +26,7 @@
       [[-1.95,-5,15],[2.1,-3,-30],[-3.4,-1,25],[4.4,1,-35],[-4.8,1,35],[-2.65,2,35],[1.2,2,0],[3,3,-30]],
       [['throne','The coiled throne',0,5,-16],['banner_w','Harmon standard',-6,5,-12],['table','Treaty table',-5.36,1,-2],['solar','Lady’s solar',9,4,-11],['go_square','Keep gate',0,1,5]]),
     stables:place('stables','stables_in','stables','The Night Yard',21,11.1,2.56,
-      [[-1,0,20],[1,1,-10],[-2.4,2,40],[2.38,2,-40],[0,3,0],[3,0,-30]],
+      [[-1,0,20],[1,1,-10],[-2.4,2,40],[2.38,2,-40],[0,3,0],[.12,-2.31,-12]],
       [['horse','The black mare',-3.49,2.42,.6],['middle_stall','Yard door',.54,2.16,-7.16],['trough','Water trough',3.56,.93,.26],['coach','Black coach',4.7,2.64,-3.44],['ledger','Stable ledger',4.4,1.32,-2],['go_square','Yard gate',0,1,4]]),
     forest:place('forest','forest','forest','The Drowned Parish',33,11,2,
       [[-1,1,-20],[-2,1,40],[3,2,-32],[-3,2,45],[0,3,0],[-4,0,20]],
@@ -1690,7 +1690,7 @@
             if(i&&j)triangles.push(n-count-2,n-count-1,n,n-count-2,n,n-1);
           }
         });
-        const width=count*4,H=rows.length*11;
+        const width=count*4,H=tag==='mare'?208:rows.length*11;
         atlas.mesh({points,uvs,triangles},width,H,(u,v)=>{
           const a=(u/width-.5)*2*PI,t=v/H;
           const f=.77+1.53*max(0,cos(a-.71))+.61*sin(a*4+t*3)+.14*hs(u,v);
@@ -1699,44 +1699,37 @@
       }
       const hideLight=(a,t,f)=>mix(ink(coat,f+.74*fall((a-.85)/.22,t*2)),ink(oak,2.31+f*.68),.81*fall((a-1.33)/.29,t*.94));
       form([[-4.15,.68,-1.42,.38,.77],[-4.1,1.31,-1.55,.68,1.38],[-4.14,1.83,-1.49,.75,1.56],[-4.12,2.12,-1.61,.67,1.47],[-4.15,2.37,-1.66,.45,1.19],[-4.15,2.45,-1.54,.06,.71]],coat,hideLight);
-      form([[-4.06,1.44,-.71,.51,.69],[-4.05,1.88,-.62,.59,.82],[-4.08,2.33,-.5,.48,.76],[-4.04,2.75,-.31,.39,.59],[-3.96,3.05,-.06,.34,.48],[-3.84,3.22,.15,.26,.33],[-3.78,3.28,.27,.08,.12]],coat,hideLight,'mare');
-      const skull=[[-3.22,1.83,1.03,.035,.074],[-3.23,1.86,1.06,.178,.2],[-3.23,1.96,1.08,.239,.253],[-3.24,2.11,1.07,.271,.277],[-3.27,2.21,1.01,.236,.26],[-3.34,2.35,.86,.229,.28],[-3.48,2.54,.68,.282,.39],[-3.61,2.7,.55,.365,.464],[-3.69,2.88,.45,.4,.479],[-3.72,3.01,.4,.389,.405],[-3.76,3.15,.33,.34,.33],[-3.8,3.24,.23,.219,.241],[-3.8,3.27,.23,.04,.081]];
+      form([[-4.06,1.44,-.71,.51,.69],[-4.05,1.88,-.62,.59,.82],[-4.01,2.33,-.42,.51,.82],[-3.98,2.75,-.24,.43,.69],[-3.96,3.05,-.06,.34,.48],[-3.84,3.22,.15,.26,.33],[-3.78,3.28,.27,.08,.12]],coat,hideLight,'mare');
+      const skull=[[-3.22,1.83,1.03,.035,.074],[-3.23,1.86,1.06,.178,.2],[-3.23,1.96,1.08,.239,.253],[-3.24,2.11,1.07,.271,.277],[-3.27,2.21,1.01,.236,.26],[-3.36,2.35,.86,.263,.335],[-3.47,2.54,.68,.318,.424],[-3.61,2.7,.55,.365,.464],[-3.69,2.88,.45,.4,.479],[-3.72,3.01,.4,.389,.405],[-3.76,3.15,.33,.34,.33],[-3.8,3.24,.23,.219,.241],[-3.8,3.27,.23,.04,.081]];
       form(skull,coat,(a,t,f)=>{
-        const leather=abs(t-.68)<.027||abs(t-.192)<.023||abs(abs(a)-.91)<.089&&t<.69;
-        if(leather)return ink(oak,1.27+f*.84+(abs(t-.67)<.008?.96:0));
-        const blaze=abs(a+.09+.041*sin(t*33))<.032+.12*fall((t-.29)/.079,0);
-        if(blaze&&t>.19&&t<.59)return ink(frost,4.91-f*.33);
-        if(t>.88&&t<.907)return 0x060509;
-        const k=f+.66*fall((t-.37)/.13,(abs(a)-1.34)/.37)+.69*fall(a/.19,(t-.53)/.41);
+        // Follow the turn of the nasal bone. Markings share the deforming skin.
+        const u=a-.39,side=abs(u),eye=(side-.87)/.23,lid=(t-.327-.012*eye)/.031;
+        const lock=u+.27*sin(t*9)+.065*sin(t*21);
+        if(t<.31&&abs(lock)<.64&&t<.29-.18*abs(lock)+.027*sin(lock*36))
+          return ink(coat,.85+.44*cos(lock*39)+.32*sin(lock*23));
+        const socket=hypot(eye,lid*(1+.38*abs(eye)));
+        if(socket<1.38){
+          if(socket>1)return ink(coat,2.4-lid*.82);
+          if(hypot(eye+.29,lid+.34)<.21)return 0xffe6bc;
+          return abs(lid)<.29||socket>.85?0x04040a:ink(oak,2.72+lid);
+        }
+        const nostril=hypot((side-.73+(t-.775)*2.6)/.28,(t-.775)/.053);
+        if(nostril<1.32)return nostril<1?0x050509:ink(coat,2.2+(t-.775)*14);
+        if(t>.886&&t<.908&&side<1.83)return 0x060509;
+        const medal=hypot((u-1.23)/.17,(t-.456)/.041);
+        if(medal<1)return ink(oak,medal>.8?3.3:4.7-1.53*(abs(u-1.23)<.033));
+        const strap=min(abs(t-.679)*4,abs(t-.211)*4, t<.69?abs(side-1.23):2);
+        if(strap<.085)return ink(oak,strap>.064?3.48:1.04+f*.79);
+        const blaze=abs(u+.036*sin(t*32)+.015*sin(t*137));
+        if(t>.22&&t<.64&&blaze<.055+.132*fall((t-.302)/.086,0))return ink(frost,4.54-f*.22+.28*sin(a*45));
+        const k=f+.85*fall((t-.42)/.121,(side-1.47)/.41)+.56*fall(u/.3,(t-.55)/.43)-1.4*fall(socket/1.94,0);
         return hideLight(a,t,k);
-      },'mare',44);
-      function feature(x,y,z,w,d,col,tag='mare'){
-        pane(x,y-d/2,z,w,d,32,22,(i,j)=>col((i-15.5)/15.5,(j-10.5)/10.5),tag);
-      }
+      },'mare',88);
       for(const s of sides){
         const x=-3.76+s*.218;
         form([[x,3.1,.26,.062,.081],[x,3.24,.26,.102,.117],[x+s*.042,3.37,.24,.115,.074],[x+s*.092,3.53,.28,.063,.046],[x+s*.128,3.66,.29,.008,.012]],coat,
           (a,t,f)=>abs(a)<.87&&t<.69?ink(oak,1.1+f*.52):ink(coat,f+.51),'ear',14);
-        const u=-3.692+s*.232;
-        feature(u,2.884,.855,.146,.093,(x,y)=>{
-          const b=y+.29*x*s,d=hypot(x,b*1.26);
-          if(d>1)return null;
-          if(d>.79)return ink(coat,2.63-y);
-          if(x<-.18&&x>-.51&&b<-.13&&b>-.51)return 0xffdead;
-          return abs(b)<.25?0x030306:ink(oak,2.06+b*1.91);
-        },'eye');
-        feature(-3.237+s*.157,2.081,1.308,.122,.144,(x,y)=>{
-          const r=hypot(x+y*s*.33,y);
-          return r>1?null:r>.76?ink(coat,2.34-y):0x030407;
-        });
       }
-      // A brass coin sewn into the cheek strap, with a punched rim.
-      feature(-3.371,2.67,.961,.144,.151,(x,y)=>{
-        const r=hypot(x,y);
-        if(r>1)return null;
-        if(r>.74)return ink(oak,3.6+sin(Math.atan2(y,x)*16));
-        return ink(oak,4.52-y-(abs(x+y*.3)<.19?1.57:0));
-      });
       for(let i=0;i<41;i++){
         const x=-4.14+.38*hs(i,17),z=.12+.32*hs(i,48),d=.54+hs(i,3)*.84;
         pane(x,3.24-d,z,.52,d,23,64,(u,v)=>{
@@ -1744,18 +1737,16 @@
           return t<2.71*(1-f)?ink(coat,.37+1.48*hs(i,2)+.61*sin(i+f*5)):null;
         },'mane');
       }
-      for(let i=0;i<16;i++){
-        const t=i/15;
-        pane(-3.81+.29*t,3.08-.23*hs(i,3),.831,.219,.31,14,32,(u,v)=>
-          abs(u-6-4*sin(v*.11+t))<2.5*(1-v/32)?ink(coat,.58+hs(i,2)):null,'mare');
-      }
       for(const s of sides){
-        const rein=[];
-        for(let i=0;i<15;i++){
-          const t=i/14;
-          rein.push([-3.28+s*.24-.86*t,2.24-.76*sin(t*PI)-.32*t,1.06-.85*t]);
+        const points=[],uvs=[],triangles=[];
+        for(let i=0;i<=24;i++){
+          const t=i/24,x=-3.28+.245*sin(.39+s*1.23)-.84*t;
+          const y=2.24-.63*sin(t*PI)-.24*t,z=.992+.26*cos(.39+s*1.23)-.81*t;
+          points.push(x-.018,y,z,x+.018,y+.028,z);uvs.push(0,t,1,t);
+          const n=i*2;
+          if(i)triangles.push(n-2,n-1,n,n,n-1,n+1);
         }
-        limb(rein,.023,.019,hide);
+        atlas.mesh({points,uvs,triangles},6,48,(i,j)=>ink(oak,i===0?3:1.65+.26*sin(j*.26)),{id:'mare-rein'+s});
       }
       // The keep's travelling coach is still here, under a weather-stained hood.
       const lacquer=[0x03040a,0x070911,0x111624,0x222d3a,0x465365,0x80949b,0xb5c6bf];
@@ -1861,13 +1852,21 @@
         pane(x,y,z,.026,.026,1,1,()=>ink(frost,2.23+hs(i,51)*2.52),'chaff');
       }
       // Water answers a hoofbeat before the mare raises her head.
+      // Cache the fixed spatial terms of the water shader.
+      const fields=new Float32Array(w*d*6);
+      for(let j=0;j<d;j++)for(let i=0;i<w;i++){
+        const r=.58*hypot(i-51,j-32),l=j*.77+i*.046;
+        fields.set([sin(r),cos(r),sin(l),cos(l),1.64*fall((i-38)/24,j/44),fall((j-22)/26,0)],6*(j*w+i));
+      }
       let poses;
       h.shimmer=(sheet,ss,t,phase)=>{
         const beat=t%6,ripple=exp(-beat*.98),alarm=fall((beat-1.49)/.51,0);
+        const ca=cos(beat*11)*ripple,sa=sin(beat*11)*ripple,cl=cos(t*PI/3),sl=sin(t*PI/3);
         for(let j=0;j<d;j++)for(let i=0;i<w;i++){
-          const r=hypot(i-51,j-32),wave=sin(.58*r-beat*11)*ripple;
-          const v=1.02+.48*wave+.23*sin(j*.77+i*.046+t*PI/3);
-          const c=mix(ink(frost,v+1.64*fall((i-38)/24,j/44)),ink(flameRamp,3.5+wave),fall((i-94+4*wave)/6,(j-22)/26));
+          const k=(j*w+i)*6,wave=fields[k]*ca-fields[k+1]*sa;
+          const v=1.02+.48*wave+.23*(fields[k+2]*cl+fields[k+3]*sl);
+          const cold=ink(frost,v+fields[k+4]);
+          const c=abs(i-94)>23?cold:mix(cold,ink(flameRamp,3.5+wave),fields[k+5]*fall((i-94+4*wave)/6,0));
           const n=(j*w+i)*4;rgba[n]=c>>16;rgba[n+1]=c>>8;rgba[n+2]=c;rgba[n+3]=255;
         }
         ss.update(sheet,water,{w,h:d,rgba});
@@ -1883,15 +1882,15 @@
             }
           }
         }
-        const v=sheet.vertices;
+        const v=sheet.vertices,angle=.093*alarm+.023*sl,sn=sin(angle),cs=cos(angle)-1;
         for(const p of poses){
           const {k,x,y,z,tag,q}=p;
           if(tag==='chaff'){v[k]=x+.22*sin(q+t*PI/3);v[k+1]=y+.15*cos(q+t*PI/3);continue;}
           const f=min(1,max(0,(z+.51)*1.4)),turn=phase===1?.154:0;
-          const angle=.093*alarm+.023*sin(t*PI/3),a=z-.17,b=y-3.04;
-          v[k]=x+f*(.038*sin(t*PI/3)+turn*a)+(tag==='ear'?max(0,y-3.23)*alarm*.27:0);
-          v[k+1]=y+f*(a*sin(angle)+b*(cos(angle)-1))+(tag==='mane'?.023*sin(t*PI/3+q):0);
-          v[k+2]=z+f*(a*(cos(angle)-1)-b*sin(angle));
+          const a=z-.17,b=y-3.04;
+          v[k]=x+f*(.038*sl+turn*a)+(tag==='ear'?max(0,y-3.23)*alarm*.27:0);
+          v[k+1]=y+f*(a*sn+b*cs)+(tag==='mane'?.023*sin(t*PI/3+q):0);
+          v[k+2]=z+f*(a*cs-b*sn);
         }
         if(poses.length)ss.markGeometryDirty(sheet,{first:poses[0].k/5,count:(poses.at(-1).k-poses[0].k)/5+1});
       };
