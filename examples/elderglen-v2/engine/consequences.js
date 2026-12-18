@@ -1,12 +1,14 @@
 // Act I consequences: the room reacts, the Ram throws trouble out, warrants become arrests.
 // Deterministic kernel layer: runs once per turn after all committed actions, before the Director sees the report.
 'use strict';
+const Gates = require('./gates.js');
 
 function ensure(state) {
   if (!state.consequences || typeof state.consequences !== 'object') state.consequences = {};
   const c = state.consequences;
   if (!c.tavern) c.tavern = { warnedTurn: null, bannedUntil: 0, ejections: 0 };
   if (!c.arrest) c.arrest = { attempts: 0, lastAttemptTurn: null };
+  if (!c.gate) c.gate = { arrivedTurn: null, lastSeenTurn: null, guardId: null, guardHome: null };
   c.tavern.warnedTurn = c.tavern.warnedTurn == null ? null : Number(c.tavern.warnedTurn);
   c.tavern.bannedUntil = Number(c.tavern.bannedUntil) || 0;
   c.tavern.ejections = Number(c.tavern.ejections) || 0;
@@ -42,8 +44,52 @@ function tick(state, turn) {
   if (!Array.isArray(state.legal.crimes)) state.legal.crimes = [];
   if (state.pendingEnding) return out;
 
-  const loc = state.player.location;
+  let loc = state.player.location;
   const heat = Number(state.player.heat) || 0;
+
+  // 0) The Black Keep gate: while castle_in is shut the player stays on the step and a guard holds it.
+  const gate = c.gate;
+  if (Gates.atClosedCastleGate(state)) {
+    let guard = gate.guardId ? state.characters[gate.guardId] : null;
+    if (!guard || guard.status !== 'alive') {
+      const guards = (state.roster || []).map(id => state.characters[id]).filter(ch => ch && ch.status === 'alive' && isGuardChar(state, ch));
+      guard = guards.find(ch => ch.location === 'lord_castle') || guards[0] || null;
+      if (guard) {
+        gate.guardId = guard.id;
+        gate.guardHome = guard.location !== 'lord_castle' ? guard.location : null;
+        guard.location = 'lord_castle';
+        guard.hidden = false;
+        guard.orders = { duty: 'guard', assignedBy: 'lord_harmon', target: null, reason: 'keep gate', priority: 2 };
+      }
+    }
+    const gname = guard ? guard.name : 'The keep gate guard';
+    if (gate.arrivedTurn == null) {
+      gate.arrivedTurn = t;
+      out.events.push(mkEvent('GATE_BLOCKED', guard ? guard.id : 'gate_guard', ['player'], 'lord_castle', { text: `The gate of the Black Keep is shut. ${gname} bars the step: "Hold. The keep is closed to strangers. State your business from there."`, gate: 'castle_in', guardId: guard ? guard.id : null }));
+    } else if (gate.arrivedTurn < t) {
+      // a full turn spent on the shut gate step without opening it: the guard marches the player back to the square
+      const away = `${gname} has had enough of you on the keep step and walks you back down into the square. "The keep is closed. Come back with a summons, a report or an invitation."`;
+      state.player.location = 'village_square';
+      out.events.push(mkEvent('GATE_TURNED_AWAY', guard ? guard.id : 'gate_guard', ['player'], 'village_square', { text: away, gate: 'castle_in', to: 'village_square' }));
+      try { state.journal.push(away); } catch { /* ignore */ }
+      gate.arrivedTurn = null;
+      if (guard && gate.guardHome) {
+        guard.location = gate.guardHome;
+        if (guard.orders && guard.orders.reason === 'keep gate') guard.orders = { duty: 'none', assignedBy: null, target: null, reason: '', priority: 0 };
+        gate.guardId = null; gate.guardHome = null;
+      }
+    }
+    gate.lastSeenTurn = t;
+  } else if (gate.guardId) {
+    // the gate opened or the player left: release the borrowed guard back to his post
+    const guard = state.characters[gate.guardId];
+    if (guard && guard.status === 'alive' && guard.location === 'lord_castle' && gate.guardHome) {
+      guard.location = gate.guardHome;
+      if (guard.orders && guard.orders.reason === 'keep gate') guard.orders = { duty: 'none', assignedBy: null, target: null, reason: '', priority: 0 };
+    }
+    gate.guardId = null; gate.guardHome = null; gate.arrivedTurn = null; gate.lastSeenTurn = null;
+  }
+  loc = state.player.location;
 
   // 1) Gilded Ram: first warning, then ejection and a bar ban when the player keeps disturbing the room.
   const tv = c.tavern;
@@ -54,6 +100,7 @@ function tick(state, turn) {
       // already barred: put them out on the square
       state.player.location = 'village_square';
       out.events.push(mkEvent('EJECTED', 'bram', ['player'], 'village_square', { text: `Bram bars the door. "You were told. The Ram is closed to you until turn ${tv.bannedUntil}."`, bannedUntil: tv.bannedUntil, to: 'village_square', from: 'tavern' }));
+      try { require('./rules.js').tellTheWatch(state, 'Watch report: the stranger was thrown out of the Gilded Ram for cursing and disturbing the room.', { source: 'watch', aboutPlayer: true, location: 'village_square' }); } catch { /* ignore */ }
     } else {
       const hot = heat >= 2 || recentHostile >= 1 || (angryHosts && heat >= 1);
       if (hot) {
@@ -70,6 +117,7 @@ function tick(state, turn) {
           const text = `Bram and the regulars walk you out of the Gilded Ram and bar the door. You are not welcome back for ${tv.bannedUntil - t} turns.`;
           out.events.push(mkEvent('EJECTED', 'bram', ['player'], 'village_square', { text, bannedUntil: tv.bannedUntil, to: 'village_square', from: 'tavern', ejections: tv.ejections }));
           try { state.journal.push(text); } catch { /* ignore */ }
+          try { require('./rules.js').tellTheWatch(state, 'Watch report: Bram and the regulars threw the stranger out of the Gilded Ram for cursing, threats and disturbing the room.', { source: 'watch', aboutPlayer: true, location: 'village_square' }); } catch { /* ignore */ }
         }
       }
     }
@@ -117,6 +165,20 @@ function tick(state, turn) {
         return out;
       }
       // on a failed attempt executeTool already logged DETAIN_FAILED (with text); the warrant stays open for next turn.
+    } else if (Gates.atClosedCastleGate(state)) {
+      // no roster guard to station at the keep: the gate watch itself takes the wanted player on the step
+      const warrant = eligible[0];
+      c.arrest.lastAttemptTurn = t;
+      c.arrest.attempts += 1;
+      const reason = warrant.reason || warrant.type || 'your crimes';
+      state.player.arrested = true;
+      state.flags.playerArrested = true;
+      state.pendingEnding = { reason: 'arrested', text: 'The gate guard at the Black Keep recognizes you from the watch report and seizes you for ' + reason + '. The cells under the keep close on you until the Lord rules on what you did.', npc: 'lord_harmon' };
+      state.endingReason = state.pendingEnding;
+      for (const w of state.legal.warrants) if (w.status === 'open') { w.status = 'served'; w.servedTurn = t; }
+      out.events.push(mkEvent('ARREST', 'gate_guard', ['player'], 'lord_castle', { target: 'player', reason, text: 'The gate guard seizes you on the keep step.' }));
+      out.ending = state.pendingEnding;
+      return out;
     }
   }
   return out;

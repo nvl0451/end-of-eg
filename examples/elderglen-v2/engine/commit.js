@@ -16,6 +16,7 @@ const Social = require('./social.js');
 const LW = require('./lifeworld.js');
 const Blast = require('./blast.js');
 const SR = require('./showrunner.js');
+const Gates = require('./gates.js');
 const { str, num, round2 } = R;
 
 const PRIORITY = { MOVE: 10, HIDE: 11, FLEE: 12, ADAPT_PLAN: 15, LOOK: 20, SEARCH: 21, INTERACT: 22, TAKE_ITEM: 23, USE_ITEM: 24, DROP_PROP: 25, WORK: 26, SAY: 30, SHARE_RUMOR: 31, LIE: 31, OFFER: 32, SEDUCE: 33, HELP: 34, THREATEN: 35, GIVE_CLUE: 36, REPORT: 40, DETAIN: 41, ATTACK: 50, DEFEND: 51, CHALLENGE_DUEL: 52, STEAL: 53, ACCUSE: 60, CONFESS: 61, FOLLOW: 62, WAIT: 99 };
@@ -36,6 +37,8 @@ function targetRef(state, id) {
 function samePlace(a, b) { return !!a && !!b && a.location === b.location; }
 function visibleToActor(state, actorId, target) {
   if (!target || target.status && target.status !== 'alive' && target.status !== undefined) return false;
+  // a character inside the keep behind a shut gate cannot see or reach the player on the gate step
+  if (actorId !== 'player' && target.id === 'player' && Gates.insideKeep(state, state.characters[actorId])) return false;
   if (!samePlace(getActor(state, actorId), target)) return false;
   if (target.hidden && (actorId !== 'player' && actorId !== target.id)) return false;
   return true;
@@ -115,6 +118,13 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
   if (toolDef.maxPerTurn && (u.tools[key] || 0) >= toolDef.maxPerTurn) return rejectResult(actorId, name, `tool ${name} once per turn`);
   const res = okResult(actorId, name);
   const loc = actor.location;
+  // Shut keep gate: the player on the step cannot reach Lord/Lady inside (SAY is converted to speech at the gate below).
+  if (actorId === 'player' && name !== 'SAY' && state.story) {
+    const targetArg = args.target && args.target !== 'player' && state.characters[args.target] ? args.target : null;
+    const toArg = (name === 'GIVE_CLUE' || name === 'REPORT') && args.to && state.characters[args.to] ? args.to : null;
+    const blocked = targetArg || toArg;
+    if (blocked && Gates.insideKeep(state, state.characters[blocked])) return rejectResult(actorId, name, 'the keep gate is shut — ' + state.characters[blocked].name + ' is inside and out of reach from the step');
+  }
   const storyBefore = state.story ? ST.snap(state) : null;
   // Lord/Lady Harmon: they may interrogate each other, but only in one direction per turn.
   const spouseQ = P.spouseInterrogation(state, actorId, name, args);
@@ -189,8 +199,8 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
       let targetId = args.target && (args.target === 'player' || state.characters[args.target]) ? args.target : null;
       if (actorId === 'player' && targetId && targetId !== 'player') {
         const tc = state.characters[targetId];
-        // addressing someone who is not in the room is speech to the room, not a failed action
-        if (!tc || tc.status !== 'alive' || tc.location !== loc || tc.hidden) targetId = null;
+        // addressing someone who is not in the room (or is inside the keep behind a shut gate) is speech where you stand
+        if (!tc || tc.status !== 'alive' || tc.location !== loc || tc.hidden || Gates.insideKeep(state, tc)) targetId = null;
       }
       if (actorId !== 'player' && targetId && targetId !== 'player') { const tc = state.characters[targetId]; if (!tc || tc.location !== loc) return rejectResult(actorId, name, titleNameSafe(state, targetId) + ' is not here'); }
       const speakerName = actorId === 'player' ? 'You' : (actor.name || 'Someone');

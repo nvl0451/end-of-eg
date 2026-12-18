@@ -47,6 +47,8 @@ function eventText(e) {
     case 'ROOM_REACTS': return p.text || 'The room reacts to your words.';
     case 'WARNING': return p.text || `${e.actor} warns you.`;
     case 'EJECTED': return p.text || 'You are thrown out.';
+    case 'GATE_BLOCKED': return p.text || 'The keep gate is shut; a guard bars the step.';
+    case 'GATE_TURNED_AWAY': return p.text || 'The gate guard walks you back down into the square.';
     case 'WARRANT': return p.text || 'A warrant is sworn against you.';
     case 'MURDER_SOLVED': return `The case is solved — ${p.killer} has paid for the murder.`;
     case 'RUMOR': return `Whispers move through the village: "${p.text || ''}"`;

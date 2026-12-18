@@ -8,6 +8,8 @@ const C = require('../engine/item-catalog.js');
 const ST = require('../engine/story.js');
 const CP = require('../engine/counterplay.js');
 const SR = require('../engine/showrunner.js');
+const Gates = require('../engine/gates.js');
+const R = require('../engine/rules.js');
 const { callWithRetry } = require('./call.js');
 
 // Total budget per character agent this turn, and the timeout of one attempt (a stalled call is retried: 3 tries x 9 s).
@@ -48,6 +50,8 @@ HOW YOU WORK
 - You may express feelings only as DELTAS in affect_deltas: {"trust":-0.1,"suspicion":0.1,"anger":0.1,"fear":0.0,"desire":0.0}. Omit unchanged axes; values are small (-0.3..0.35). Do not restate absolute values.
 - If you are with the player (or the player's action brings them to you / you move to them), you may speak with SAY. Otherwise dialogue can address characters where you are, or remain silent.
 - The player's exact words and action for this turn are in scene.playerAction (verbatim), together with scene.playerPublicOutcomes (how the kernel resolved them). Treat scene.playerAction as what the player really said and did in the scene: answer those actual words and react to that actual act, even if a tool result looks different or rejected. Never tell the player they did not say or do what scene.playerAction says.
+- GATES: if observation.scene.gate exists and open is false, the keep gate is shut. When youAreInside is true you are in the hall/keep interior: the player is outside on the gate step and does NOT see or hear you (scene.playerAction is null, presentVisible has no player) — never answer them or act as if they are in the room. When youAreInside is false (a guard on the step) you deal with the player only at the shut gate.
+- If observation.cityWatch is present (the Lord and his watch), it lists the open warrants and watch reports: a wanted stranger is to be detained on sight (DETAIN {"target":"player"}), and you know of their crimes even if you did not see them yourself. Your beliefs.rumorsHeard also carries word that reached you (watch reports, gate notes, gossip).
 - Stay grounded: never invent characters, places, clues or powers that are not in your observation/history. If you attempt something risky or impossible, the deterministic engine will apply the check/result.
 - Write narration-free JSON only. Speech text must be in ${state.config.language || 'English'}.
 Return ONLY this JSON object:
@@ -56,6 +60,8 @@ Return ONLY this JSON object:
 
 function eventVisibleTo(state, evt, ch) {
   if (!evt) return false;
+  // inside the keep behind a shut gate: the player's words and deeds at the gate step do not reach you
+  if (evt.actor === 'player' && Gates.insideKeep(state, ch)) return false;
   if (evt.actor === ch.id) return true;
   const vis = String(evt.visibility || 'public');
   if (vis === 'public') return evt.location === null || evt.location === ch.location;
@@ -72,9 +78,11 @@ function eventVisibleTo(state, evt, ch) {
 
 function visiblePresent(state, ch) {
   const out = [];
-  if (ch.location === state.player.location && !state.player.hidden) out.push({ id: 'player', name: 'Player (' + state.player.identity + ')', archetype: 'stranger', status: 'alive', mode: 'player' });
+  const chInside = Gates.insideKeep(state, ch);
+  if (ch.location === state.player.location && !state.player.hidden && !chInside) out.push({ id: 'player', name: 'Player (' + state.player.identity + ')', archetype: 'stranger', status: 'alive', mode: 'player' });
   for (const c of presentAt(state, ch.location, ch.id)) {
     if (c.hidden) continue;
+    if (!chInside && Gates.insideKeep(state, c)) continue; // gate step sees only the outside, never the hall inside
     out.push({ id: c.id, name: c.name, archetype: c.archetype, status: c.status, mode: c.mode });
   }
   return out;
@@ -93,6 +101,13 @@ function buildObservation(state, ch, rollPacket, turn, ctx = {}) {
   const newEvents = liveNew.concat(state.eventLog.filter(e => e.turn === turn && eventVisibleTo(state, e, ch)).slice(-16).map(e => ({ id: e.id, type: e.type, actor: e.actor, targets: e.targets, location: e.location, payload: e.payload, roll: e.roll })));
   const locInfo = state.locations[ch.location] || { exits: routes[ch.location] || [] };
   const vs = state.visual;
+  const inside = Gates.insideKeep(state, ch);
+  const maybePlayerHere = ch.location === state.player.location && !inside;
+  const watchLike = ch.id === 'lord_harmon' || R.isWatchAuthority(state, ch);
+  const cityWatch = watchLike ? {
+    openWarrants: ((state.legal && state.legal.warrants) || []).filter(w => w.status === 'open').map(w => ({ reason: w.reason, turn: w.turn, crimeId: w.crimeId })),
+    wantedLevel: state.player.wantedLevel || 0, heat: state.player.heat || 0
+  } : undefined;
   return {
     self: { id: ch.id, name: ch.name, location: ch.location, status: ch.status, hp: ch.hp, affect: { ...ch.affect }, mode: ch.mode, strikes: ch.strikes, inventory: [...ch.inventory], hidden: ch.hidden },
     itemsCarried: carriedItemsView(ch),
@@ -109,9 +124,11 @@ function buildObservation(state, ch, rollPacket, turn, ctx = {}) {
       presentVisible: visiblePresent(state, ch), objects: locInfo.objects || [], exits: locInfo.exits || routes[ch.location] || [],
       venue: (state.scene && state.scene.venue) || 'tavern',
       activeScene: state.scene && state.scene.activeScene ? { sceneId: state.scene.activeScene.sceneId, phase: state.scene.activeScene.phase || 'open', role: (state.scene.activeScene.roles && state.scene.activeScene.roles[ch.id]) || (state.scene.activeScene.participants && state.scene.activeScene.participants.includes(ch.id) ? 'participant' : null) } : null,
-      newEvents, playerPublicOutcomes: ch.location === state.player.location ? (ctx.playerOutcomes || []) : [],
-      playerAction: ch.location === state.player.location ? String(ctx.playerAction || '') : null
+      newEvents, playerPublicOutcomes: maybePlayerHere ? (ctx.playerOutcomes || []) : [],
+      playerAction: maybePlayerHere ? String(ctx.playerAction || '') : null,
+      ...(ch.location === 'lord_castle' ? { gate: { space: 'castle_in', open: Gates.castleGateOpen(state), youAreInside: inside } } : {})
     },
+    ...(cityWatch ? { cityWatch } : {}),
     story: ST.observationForNpc(state, ch),
     yourPast: SR.preludeFor(state, ch.id).slice(-5),
     rolls: rollTableFor(state, ch.id, rollPacket),

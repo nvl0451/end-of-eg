@@ -4,6 +4,7 @@
 const ST = require('../engine/story.js');
 const SR = require('../engine/showrunner.js');
 const { callWithRetry } = require('./call.js');
+const Gates = require('../engine/gates.js');
 const str = (v, n = 240) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n);
 // One dialogue re-voicing call: total budget, per-attempt timeout; the whole refinement pass has its own cap.
 const DLG_TIMEOUT_MS = Math.max(1000, Number(process.env.EG_DIALOGUE_TIMEOUT_MS) || 10000);
@@ -19,7 +20,7 @@ function chooseDialogueOrder(state, successes) {
   const present = new Map();
   for (const s of (successes || [])) {
     const ch = state.characters && state.characters[s.id];
-    if (ch && ch.status === 'alive' && ch.location === state.player.location && !ch.hidden) present.set(s.id, s);
+    if (ch && ch.status === 'alive' && ch.location === state.player.location && !ch.hidden && !Gates.insideKeep(state, ch)) present.set(s.id, s);
   }
   const turn = state.meta && state.meta.turn;
   const playerSay = (state.eventLog || []).slice().reverse().find(e => e.turn === turn && e.type === 'SAY' && e.actor === 'player');
@@ -46,7 +47,7 @@ async function refineSceneDialogue({ state, client, successes, turn }) {
     if (stageLeft < 800) break; // out of refinement time: keep the remaining drafts as they are
     const s = successes.find(x => x.id === id); const ch = state.characters[id]; const draft = sayDraftOf(s);
     if (!ch || !draft) continue;
-    const present = (state.roster || []).filter(x => { const c = state.characters[x]; return c && c.status === 'alive' && c.location === state.player.location && !c.hidden; }).map(x => state.characters[x].name + ' (' + x + ')');
+    const present = (state.roster || []).filter(x => { const c = state.characters[x]; return c && c.status === 'alive' && c.location === state.player.location && !c.hidden && !Gates.insideKeep(state, c); }).map(x => state.characters[x].name + ' (' + x + ')');
     let storyBits = {}; try { storyBits = ST.observationForNpc(state, ch); } catch { storyBits = {}; }
     const system = 'You are ' + ch.name + ' (' + (ch.station || ch.archetype) + ') in Elderglen — a paranoid village where everyone schemes. You are in a live conversation and you speak IN TURN. Speak plainly and directly: answer the question, state the fact, or refuse in clear words. No riddles, no aphorisms, no ornate metaphors or similes; use short concrete sentences.\n' + SR.characterVoiceFor(state, ch) + '\nRULES: Reply to the last line spoken, not to the air. If you were addressed or have a real reason to answer, speak (<= 35 words, ' + lang + '); if someone else already answered for you or you would only repeat yourself, return speak:false. Never quote or describe game mechanics, never write another character\'s line, never reveal a secret you would not reveal here. Your line replaces the draft below. Return ONLY JSON: {"speak":true|false,"text":"..."}';
     const user = JSON.stringify({ scene: state.player && state.player.location, present, transcript, yourDraft: draft.text, youAreAddressed: plan.targetId === id, yourPast: SR.preludeFor(state, id).slice(-3), whatYouKnow: { cluesKnown: storyBits.whatYouKnow || [], youSaw: storyBits.youSaw || null, yourLeverage: storyBits.yourLeverage || null } });

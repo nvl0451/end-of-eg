@@ -5,6 +5,7 @@
 'use strict';
 const RNG = require('./rng.js');
 const D = require('./deduction.js');
+const Gates = require('./gates.js');
 
 const WANTS = {
   lord_harmon: { re: /\b(law|order|charter|tax|taxes|writ|deed|respect|authority|keep|stability|rebel|rebels|rule|statute|duty)\b/i, flavor: 'order and the law' },
@@ -49,6 +50,8 @@ function approachOf(tool, text, act) {
 function resolve(state, { targetId, tool = 'SAY', text = '', act = '', turn = null }) {
   const target = state.characters && state.characters[targetId];
   if (!target || target.status !== 'alive') return { outcome: 'none', success: false, events: [], result: null };
+  // Lord/Lady inside the keep behind a shut gate are out of reach from the approach
+  if (Gates.insideKeep(state, target)) return { outcome: 'none', success: false, events: [], result: null };
   const s = ensure(state); const t = turn == null ? ((state.meta && state.meta.turn) || 0) : turn;
   const nm = nameOf(state, targetId); const location = target.location || state.player.location;
   const rawText = String(text || '').trim();
@@ -144,6 +147,7 @@ function resolve(state, { targetId, tool = 'SAY', text = '', act = '', turn = nu
     events.push(mk('SOCIAL_BACKFIRE', targetId, ['player'], state.player.location, { target: targetId, text: offence }));
     try {
       require('./rules.js').addRumor(state, targetId, nm + ' warns the village: the stranger is trouble and asks too many questions.', { truthValue: 0.3, location: target.location, targets: (state.roster || []).filter(id => id !== targetId && state.characters[id] && state.characters[id].location === target.location && state.characters[id].status === 'alive') });
+      require('./rules.js').tellTheWatch(state, 'Word reaches the keep: the stranger insulted ' + nm + ' at ' + (LOC_LABEL[state.player.location] || state.player.location) + ' before witnesses.', { source: 'rumour', aboutPlayer: true, location: state.player.location });
     } catch { /* ignore */ }
     // the culprit hears that the stranger is making enemies
     const kid = state.truth && state.truth.killer_id; const k = state.characters && state.characters[kid];
@@ -178,13 +182,34 @@ function publicView(state) {
 function resolveRoom(state, { text = '', volume = 'public', turn = null } = {}) {
   const loc = state.player.location;
   const s = ensure(state); const t = turn == null ? ((state.meta && state.meta.turn) || 0) : turn;
-  const listeners = (state.roster || []).map(id => state.characters[id]).filter(c => c && c.status === 'alive' && c.location === loc && !c.hidden);
+  // characters inside a shut keep do not hear what is said on the gate step
+  const listeners = (state.roster || []).map(id => state.characters[id]).filter(c => c && c.status === 'alive' && c.location === loc && !c.hidden && !Gates.insideKeep(state, c));
   const hostile = isHostileText(text, volume);
   const events = [];
   s.outbursts = Array.isArray(s.outbursts) ? s.outbursts : [];
   s.outbursts.push({ turn: t, location: loc, hostile, text: String(text || '').slice(0, 80) });
   if (s.outbursts.length > 40) s.outbursts.shift();
   const result = { outcome: hostile ? 'outburst' : 'overheard', listeners: listeners.length, heatDelta: 0, outburst: hostile };
+  // The keep gate: a guard holds the step; the shut gate answers instead of the Lord/Lady inside.
+  if (Gates.atClosedCastleGate(state)) {
+    const gateState = state.consequences && state.consequences.gate;
+    const guard = gateState && gateState.guardId ? state.characters[gateState.guardId] : null;
+    const guardId = guard && guard.status === 'alive' ? guard.id : 'gate_guard';
+    const gname = guard && guard.status === 'alive' ? guard.name : 'The keep gate guard';
+    const line = hostile
+      ? gname + ' steps in front of the gate: "That is enough. State your business plainly or step back down into the square."'
+      : gname + ' keeps the step: "The keep is closed to strangers. Say your business from there."';
+    events.push(mk('SAY', guardId, ['player'], loc, { text: line, name: gname, target: null, volume: 'public' }));
+    if (hostile) {
+      for (const c of listeners) addAff0(state, c.id, { suspicion: 0.05, anger: 0.05 });
+      state.player.heat = Math.min(5, (state.player.heat || 0) + 1);
+      result.heatDelta = 1;
+      try { require('./rules.js').tellTheWatch(state, 'Word reaches the keep gate: the stranger is shouting insults on the step of the Black Keep.', { source: 'rumour', aboutPlayer: true, location: 'lord_castle' }); } catch { /* ignore */ }
+    }
+    if (guard && guard.status === 'alive') addAff0(state, guard.id, { suspicion: 0.05, anger: hostile ? 0.08 : 0.02 });
+    s.last = { target: guardId, outcome: hostile ? 'outburst' : 'overheard', turn: t };
+    return { outcome: result.outcome, success: !hostile, events, result };
+  }
   if (!listeners.length) { result.outcome = 'empty'; return { outcome: 'empty', success: false, events, result }; }
   if (!hostile) {
     events.push(mk('ROOM_REACTS', null, [], loc, { text: 'A few heads turn at the words; nobody answers directly.', hostile: false }));
@@ -204,6 +229,8 @@ function resolveRoom(state, { text = '', volume = 'public', turn = null } = {}) 
     : nm + ' and the room stop and stare at the noise.';
   events.push(mk('ROOM_REACTS', speaker.id, ['player'], loc, { target: speaker.id, text: line, hostile: true, insult: isHostileText(text, '') }));
   s.last = { target: speaker.id, outcome: 'outburst', turn: t };
+  // word of a public outburst reaches the keep and the watch even when they were not in the room
+  try { require('./rules.js').tellTheWatch(state, 'Word reaches the keep: the stranger is shouting ' + (isHostileText(text, '') ? 'insults and filth' : 'at the top of their voice') + ' at ' + (LOC_LABEL[loc] || loc) + '.', { source: 'rumour', aboutPlayer: true, location: loc }); } catch { /* ignore */ }
   return { outcome: 'outburst', success: false, events, result };
 }
 module.exports = { ensure, resolve, resolveRoom, approachOf, wantsOf, isHostileText, publicView, WANTS, RIVALS, organicHint, pickTalkClue, INSULT_RE, HOSTILE_RE };

@@ -95,8 +95,8 @@ test('hard mode: accusing the Lord unprepared is crushed on the spot; with a com
   let seed = 0, cs = null;
   for (let sd = 1; sd < 400; sd++) { const c = SC.generateCase(sd); if (c.truth.killer === 'lord_harmon') { seed = sd; cs = c; break; } }
   assert.ok(seed, 'a Lord-killer seed exists');
-  // unprepared accusation
-  const s = mk(seed); s.player.location = s.characters.lord_harmon.location; s.clues.find(c => c.id === 'c1').found = true;
+  // unprepared accusation (the gate must be open to stand before the Lord in his hall)
+  const s = mk(seed); s.story.gatesOpen.castle_in = 'report'; s.player.location = s.characters.lord_harmon.location; s.clues.find(c => c.id === 'c1').found = true;
   const crush = act(s, 'ACCUSE', { target: 'lord_harmon', evidence: ['c1'], reason: 'you did it' });
   assert.equal(crush.ok, true); assert.equal(crush.result.crushed, true); assert.equal(crush.result.arrested, false);
   assert.ok(s.pendingEnding && s.pendingEnding.reason === 'crushed_by_lord');
@@ -105,7 +105,7 @@ test('hard mode: accusing the Lord unprepared is crushed on the spot; with a com
   assert.equal(defaultVerdict(s), 'retaliated');
   assert.equal(fallbackEnding(s).title, 'The Lord\'s Justice');
   // prepared accusation: complete theory + sworn/backed testimony
-  const s2 = mk(seed); const lord = s2.characters.lord_harmon; s2.player.location = lord.location;
+  const s2 = mk(seed); const lord = s2.characters.lord_harmon; s2.story.gatesOpen.castle_in = 'report'; s2.player.location = lord.location;
   ['c1', 'c2', 'c3'].forEach(id => { const c = verify(s2, id); c.definitive = true; if (!c.implicates.includes('lord_harmon')) c.implicates.push('lord_harmon'); });
   const w = s2.case.witness.who; s2.story.witnessBroken[w] = true; s2.characters[w].location = 'village_square';
   CP.ensure(s2).witness[w] = { spoken: true, secured: true, retracted: false, lockUntil: 0, known: false };

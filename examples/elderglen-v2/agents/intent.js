@@ -6,6 +6,7 @@
 const { LOCATION_IDS, normalizeLocation } = require('../engine/world.js');
 const { catalogFor } = require('../engine/registry.js');
 const C = require('../engine/item-catalog.js');
+const Gates = require('../engine/gates.js');
 const { callWithRetry } = require('./call.js');
 
 const PLAYER_TOOLS = catalogFor('character').filter(t => ['GATE', 'STORY_ERRAND', 'STORY_SOCIAL', 'READ_OMEN', 'MOVE', 'LOOK', 'SEARCH', 'SAY', 'INTERACT', 'USE_ITEM', 'TAKE_ITEM', 'GIVE_CLUE', 'SHARE_RUMOR', 'LIE', 'DROP_PROP', 'FOLLOW', 'HIDE', 'REPORT', 'DETAIN', 'ATTACK', 'DEFEND', 'CHALLENGE_DUEL', 'FLEE', 'STEAL', 'OFFER', 'SEDUCE', 'HELP', 'THREATEN', 'ACCUSE', 'CONFESS', 'WAIT', 'EPIC_ACT', 'VERIFY_CLUE', 'SECURE_WITNESS', 'WATCH_SCENE', 'DEDUCE', 'BLAST_ACT'].includes(t.name)).map(t => t.name);
@@ -94,7 +95,7 @@ function findCharacter(text, state) {
 }
 
 const SYSTEM_INTENT = `You classify the player's action in Elderglen (deterministic RPG kernel + LLM agents). Return typed tool hints; the raw action is also sent to the agents. Be literal: what the player says is what they do.
-Tools (required args): MOVE{to:locationId}; LOOK{target}; SEARCH{target,detail?}; SAY{text,target?,volume?}; INTERACT{target,verb}; USE_ITEM{itemId,use?,target?}; TAKE_ITEM{itemId}; GIVE_CLUE{to,clueId}; SHARE_RUMOR{text}; LIE{text}; DROP_PROP{prop,mode?}; FOLLOW{target}; HIDE{spot}; REPORT{to,subject,info?}; DETAIN{target}; ATTACK{target}; DEFEND{stance}; CHALLENGE_DUEL{target,stakes?}; FLEE{to?}; STEAL{target,itemId}; OFFER{target,terms}; SEDUCE{target}; HELP{target}; THREATEN{target,demand?}; ACCUSE{target,evidence[]}; CONFESS{crime?}; WAIT{reason?}; EPIC_ACT{approach}; BLAST_ACT{action}; VERIFY_CLUE{clueId?,with?}; SECURE_WITNESS{target}; WATCH_SCENE{location?}; DEDUCE{suspect,slot?,claim,evidenceIds?}.
+Tools (required args): MOVE{to:locationId}; LOOK{target}; SEARCH{target,detail?}; SAY{text,target?,volume?}; INTERACT{target,verb}; USE_ITEM{itemId,use?,target?}; TAKE_ITEM{itemId}; GIVE_CLUE{to,clueId}; SHARE_RUMOR{text}; LIE{text}; DROP_PROP{prop,mode?}; FOLLOW{target}; HIDE{spot}; REPORT{to,subject,info?}; DETAIN{target}; ATTACK{target}; DEFEND{stance}; CHALLENGE_DUEL{target,stakes?}; FLEE{to?}; STEAL{target,itemId}; OFFER{target,terms}; SEDUCE{target}; HELP{target}; THREATEN{target,demand?}; ACCUSE{target,evidence[]}; CONFESS{crime?}; WAIT{reason?}; GATE{space?,method?}; STORY_ERRAND{kind}; STORY_SOCIAL{target,act}; READ_OMEN{}; EPIC_ACT{approach}; BLAST_ACT{action}; VERIFY_CLUE{clueId?,with?}; SECURE_WITNESS{target}; WATCH_SCENE{location?}; DEDUCE{suspect,slot?,claim,evidenceIds?}.
 Rules:
 - Up to 4 intents, in the order the player does them. Omit anything with no mechanical weight (laughter, smiles, stage directions).
 - Speech/questions/insults/shouts/rants are SAY. SAY.text must be the player's own words (trim "I say"/"I ask X", never invent a line the player did not write). Target = the person addressed (only if that character is present at the location); no listener named -> SAY without target (to the room). A question is SAY, never LOOK.
@@ -102,6 +103,9 @@ Rules:
 - Resolve names, roles, nicknames and typos to roster ids ("the lord"->lord_harmon, "the guard/captain/King Cobra"->guard_cobra, "the barmaid"->mira, "the innkeeper"->bram, "the herbalist"->elyra, "the stablemaster"->igan, "Redback"->spy_red). Never invent ids.
 - Continuous actions ("keep insulting", "continue to solve the crime") -> the concrete tool for that action (SAY / SEARCH / DEDUCE / ...).
 - MOVE only for changing location to a listed id. LOOK only for pure looking/observing. SEARCH for searching/examining a place or thing. INTERACT for opening/lighting/manipulating objects. USE_ITEM/TAKE_ITEM only with item ids from the context.
+- GATES: walking to the keep is only MOVE{to:"lord_castle"} and stops at the gate step while the keep gate is shut. Trying to get in / show a pass or report / demand a summons / offer service / use an invitation or disguise / sneak past the ward is GATE{space:"castle_in", method?} with method one of report|service|summons|lady_invite|disguise; hut entry is GATE{space:"hut_in"} (offering|invite|night|token|stealth); the night forest road is GATE{space:"forest"} (daylight|elyra_token).
+- STORY_ERRAND when the player gathers herbs or rowan, gets a spy cloak, works a shift for coin, files a report lead, or waits for day/night (kind: forest_herb|rowan_twig|spy_cloak|coin|report|wait). STORY_SOCIAL for a deliberate social approach with a target (act: socialize|favor|pay|threaten|present|ask). READ_OMEN when the player reads an omen.
+- If the context says the keep gate is SHUT, Lord and Lady Harmon are inside and NOT present: speaking to them from the gate is SAY without target (the gate guard hears it), and not MOVE/ATTACK/OFFER against the Lord. When the gate is open they are present normally.
 - SHARE_RUMOR/LIE only when the player deliberately spreads a rumour or a lie.
 Return ONLY JSON: {"intents":[{"tool":"...","args":{...}}]}`;
 
@@ -158,13 +162,15 @@ function normalizeIntents(rawList, state, rawAction = '') {
 
 function intentContext(state, raw) {
   const here = state.player.location;
-  const present = (state.roster || []).filter(id => { const c = state.characters[id]; return c && c.status === 'alive' && c.location === here && !c.hidden; }).map(id => { const c = state.characters[id]; return `${id} (${c.name}; ${c.archetype || c.role || ''})`; });
+  const atClosedGate = Gates.atClosedCastleGate(state);
+  const present = (state.roster || []).filter(id => { const c = state.characters[id]; return c && c.status === 'alive' && c.location === here && !c.hidden && !Gates.insideKeep(state, c); }).map(id => { const c = state.characters[id]; return `${id} (${c.name}; ${c.archetype || c.role || ''})`; });
   const roster = (state.roster || []).map(id => { const c = state.characters[id]; return c ? `${c.name}=${id}` : id; });
   const carried = (state.player.inventory || []).map(id => { const d = C.getItemDef(id); return d ? `${d.id} (${d.name})` : id; }).join(', ') || 'none';
   const itemsHere = Object.values(state.items || {}).filter(it => it && it.location === here && !it.holder && !it.consumed).map(it => `${it.id} (${it.name})`).join(', ') || 'none';
   const last = (state.recent || []).slice(-1)[0];
   const recent = last ? `T${last.turn}: ${String(last.narration || '').slice(0, 240)}` : 'none';
-  return `Player action: "${String(raw || '').slice(0, 600)}"\nLocation: ${here}\nPresent here: ${present.join('; ') || 'none'}\nRoster: ${roster.join('; ')}\nLocations: ${LOCATION_IDS.join(', ')}\nCarried: ${carried}\nHere items: ${itemsHere}\nFound clues: ${(state.clues || []).filter(c => c.found).map(c => c.id + ':' + c.category).join(', ') || 'none'}\nRecent narration: ${recent}`;
+  const gateNote = here === 'lord_castle' ? (atClosedGate ? 'SHUT (castle_in is closed: the player is on the gate step; Lord and Lady Harmon are inside and NOT present/reachable; a guard holds the step)' : 'OPEN (castle_in is open: you are admitted to the keep)') : 'n/a';
+  return `Player action: "${String(raw || '').slice(0, 600)}"\nLocation: ${here}\nKeep gate: ${gateNote}\nPresent here: ${present.join('; ') || 'none'}\nRoster (all characters): ${roster.join('; ')}\nLocations: ${LOCATION_IDS.join(', ')}\nCarried: ${carried}\nHere items: ${itemsHere}\nFound clues: ${(state.clues || []).filter(c => c.found).map(c => c.id + ':' + c.category).join(', ') || 'none'}\nRecent narration: ${recent}`;
 }
 
 // LLM intent classification: one quick call, <= 4 typed hints. Falls back to "what the player said" (public SAY)

@@ -3,6 +3,7 @@
 const DATA = require('../../elderglen/lib/data.js');
 const { clamp, resolveCheck, SKILLS, DIFFS, chanceFor } = require('./rng.js');
 const { appendEvent, baseRelation, actorsAlive, presentAt, normalizeLocation, routes, MAX_STRIKES, ENRAGED_STRIKES } = require('./world.js');
+const Gates = require('./gates.js');
 const str = (v, n = 200) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, n) : '');
 const num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 const round2 = v => Math.round(v * 100) / 100;
@@ -65,6 +66,7 @@ function addCrime(state, actorId, type, location, witnesses = []) {
       const warrant = { id: 'warrant_' + (state.legal.warrants.length + 1), crimeId: crime.id, type, turn: state.meta.turn, status: 'open', reason: type + ' at ' + location, witnesses: crime.witnesses.slice(0, 6) };
       state.legal.warrants.push(warrant);
       appendEvent(state, { type: 'WARRANT', actor: 'system', location: state.player.location, payload: { text: 'A warrant is sworn against you for ' + warrant.reason + '. The watch will arrest you on sight.', warrantId: warrant.id, reason: warrant.reason } });
+      tellTheWatch(state, 'Watch report: the stranger committed ' + type + ' at ' + location + ' before witnesses (' + crime.witnesses.map(w => (state.characters[w] && state.characters[w].name) || w).slice(0, 4).join(', ') + '). A warrant is sworn for their arrest.', { source: 'watch', aboutPlayer: true, location });
     }
     // guards who witness a crime get a search order with the player's current last-known location
     for (const w of crime.witnesses) {
@@ -251,11 +253,52 @@ function canNpcFindClue(state, actor) {
   return /guard/i.test(actor.archetype || '');
 }
 
+// Direct word to a character's beliefs (watch report, gate note, rumour that crosses the village).
+function tellCharacter(state, id, text, meta = {}) {
+  const ch = state.characters && state.characters[id];
+  if (!ch || ch.status !== 'alive') return false;
+  if (!ch.beliefs) ch.beliefs = { rumorsHeard: [], crimesWitnessed: [], cluesKnown: [], playerLastKnown: null };
+  if (!Array.isArray(ch.beliefs.rumorsHeard)) ch.beliefs.rumorsHeard = [];
+  const turn = (state.meta && state.meta.turn) || 0;
+  const line = str(text, 220);
+  ch.beliefs.rumorsHeard.push({ id: 'note_' + turn + '_' + (ch.beliefs.rumorsHeard.length + 1), text: line, source: meta.source || 'report', location: meta.location || (state.player && state.player.location) || 'tavern', turn, confidence: meta.confidence === undefined ? 0.8 : meta.confidence });
+  if (ch.beliefs.rumorsHeard.length > 12) ch.beliefs.rumorsHeard.shift();
+  if (meta.aboutPlayer) {
+    const loc = meta.location || (state.player && state.player.location) || 'tavern';
+    ch.beliefs.playerLastKnown = { location: loc, turn, source: meta.source || 'report', confidence: 0.8 };
+    if (ch.searchState) ch.searchState.lastKnownPlayer = ch.beliefs.playerLastKnown;
+  }
+  return true;
+}
+function isWatchAuthority(state, ch) {
+  if (!ch || ch.status !== 'alive') return false;
+  if (ch.id === 'lord_harmon') return true;
+  const tag = String(ch.id || '') + ' ' + String(ch.archetype || '');
+  return /guard|captain|watch(?:man)?|sergeant/i.test(tag) && !/spy/i.test(String(ch.archetype || ''));
+}
+// Word reaches the Lord and his watch (no extra RUMOR event; just their beliefs).
+function tellTheWatch(state, text, meta = {}) {
+  const out = [];
+  for (const id of (state.roster || [])) {
+    const ch = state.characters[id];
+    if (!isWatchAuthority(state, ch)) continue;
+    if (tellCharacter(state, id, text, meta)) out.push(id);
+  }
+  return out;
+}
+
 function addRumor(state, actorId, text, opts = {}) {
   const id = 'r_' + (Object.keys(state.rumors).length + 1);
   const location = opts.location || (actorId === 'player' ? state.player.location : (state.characters[actorId] ? state.characters[actorId].location : 'tavern'));
   const rumor = { id, text: str(text, 240), source: actorId, location, turn: state.meta.turn, truthValue: opts.truthValue === undefined ? 0.5 : opts.truthValue, targets: [] };
   const targets = rumorTargets(state, rumor.text, actorId, opts.targets);
+  // word about the stranger / the Harmons / a crime reaches the keep and the watch even when they were not in the room
+  const extra = [];
+  if (/\b(lord|harmon|lady|keep|castle|guard|captain|watch|warrant|arrest)\b/i.test(rumor.text)) extra.push('lord_harmon');
+  if (/\b(stranger|outsider|the man|player)\b/i.test(rumor.text) || /\b(insult|threat|attack|struck|strike|assault|crime|warrant|arrest|thrown out|ejected|shout|curse|whore|faggot)\b/i.test(rumor.text)) {
+    for (const rid of (state.roster || [])) { const c = state.characters[rid]; if (isWatchAuthority(state, c)) extra.push(rid); }
+  }
+  for (const tid of extra) if (tid !== actorId && state.characters[tid] && state.characters[tid].status === 'alive' && !targets.includes(tid)) targets.push(tid);
   for (const tid of targets) {
     const ch = state.characters[tid]; if (!ch) continue;
     ch.beliefs.rumorsHeard = ch.beliefs.rumorsHeard || [];
@@ -272,9 +315,12 @@ function addRumor(state, actorId, text, opts = {}) {
 function shadowText(text) { return str(text, 60); }
 
 function describeScene(state, loc) {
-  const ch = actorsAlive(state).filter(c => c.location === loc && !c.hidden).map(c => c.name);
+  // characters inside a shut keep are not visible from the gate
+  const ch = actorsAlive(state).filter(c => c.location === loc && !c.hidden && !Gates.insideKeep(state, c)).map(c => c.name);
   const exits = (state.locations[loc] && state.locations[loc].exits) || routes[loc] || [];
-  return { location: loc, exits, present: ch, timeOfDay: state.visual.timeOfDay, weather: state.visual.weather.type, lighting: state.visual.lighting.ambient, smoke: state.visual.atmosphere.smoke, fog: state.visual.atmosphere.fog };
+  const out = { location: loc, exits, present: ch, timeOfDay: state.visual.timeOfDay, weather: state.visual.weather.type, lighting: state.visual.lighting.ambient, smoke: state.visual.atmosphere.smoke, fog: state.visual.atmosphere.fog };
+  if (loc === 'lord_castle') out.gate = { space: 'castle_in', open: Gates.castleGateOpen(state) };
+  return out;
 }
 
-module.exports = { addAffect, addStrike, addCrime, witnessedBy, discoverClueFor, updateProgress, updateBeliefsForTurn, relationFor, addRumor, describeScene, str, num, round2, advanceGoal, rewardGoal, canNpcFindClue, GOAL_REWARDS };
+module.exports = { addAffect, addStrike, addCrime, witnessedBy, discoverClueFor, updateProgress, updateBeliefsForTurn, relationFor, addRumor, tellCharacter, tellTheWatch, isWatchAuthority, describeScene, str, num, round2, advanceGoal, rewardGoal, canNpcFindClue, GOAL_REWARDS };
