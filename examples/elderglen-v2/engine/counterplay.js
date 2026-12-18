@@ -20,6 +20,9 @@ const DIFF = {
   hardboiled: { verifyNeed: 4, defNeed: 3, chainNeed: 10, sabotageEvery: 2, plantMax: 3, powerAt: 40, flightAt: 65, witnessLock: 3, defenseBase: 2, label: 'Hardboiled' }
 };
 function profile(state) { const d = (state.config && state.config.difficulty) || 'standard'; return DIFF[d] || DIFF.standard; }
+// Suspect flight is disabled by default (the cat-and-mouse pressure still brings sabotage, power moves and traps).
+// Legacy opt-in: EG_FLIGHT=1 restores the flight warning/escape clock.
+function flightEnabled() { return /^(1|true|on)$/i.test(String(process.env.EG_FLIGHT || '')); }
 
 const LOC_LABEL = { tavern: 'The Gilded Ram', village_square: 'the village square', stables: 'the stables', herbalist_shack: "the herbalist's shack", lord_castle: 'the Black Keep', forest: 'the forest' };
 function locLabel(loc) { return LOC_LABEL[loc] || String(loc || 'the village').replace(/_/g, ' '); }
@@ -521,8 +524,8 @@ function tickKiller(state, turn, events) {
   const pressure = cw.pressure;
   const stage = cw.stage;
   let acted = false;
-  // 1) if cornered and ready to bolt: warn once, then flee on the next tick unless the player closes the case
-  if (pressure >= prof.flightAt) {
+  // 1) suspect flight clock — disabled by default (opt-in EG_FLIGHT=1)
+  if (flightEnabled() && pressure >= prof.flightAt) {
     if (!cw.flightWarnTurn) {
       cw.flightWarnTurn = turn;
       cw.flightFleeTurn = turn + 3; // three full turns of grace: e.g. two missing insights + the accusation itself
@@ -701,5 +704,5 @@ module.exports = {
   grantLeadsFromClue, grantLeadsFromWitness, onPlayerSpeech, onGiveClue, searchPlan, afterPlayerSearch,
   verifyClue, verifyExpertBonus, witnessIds, rosterWitnessIds, witnessEntry, spokenWitnesses, syncWitnesses, secureWitness, silenceWitness,
   watchScene, knownRawClues, caveatWatch, destroyRawClue, recomputePressure, plantClue, tickKiller, afterTurn, unsecuredKnownWitness,
-  assessAccusation, defenseText, publicView, directorView, powerFor
+  assessAccusation, defenseText, publicView, directorView, powerFor, flightEnabled
 };

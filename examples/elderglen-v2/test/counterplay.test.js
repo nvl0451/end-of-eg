@@ -202,7 +202,9 @@ test('7/9/8 escalation: aware killer destroys raw clues, plants traps, and power
   assert.equal(names.size, 6, 'six distinct powers');
 });
 
-test('9 pressure & flight: verified chain + witness push pressure to desperate; warning first, then the killer flees if not accused', () => {
+test('9 pressure & flight (legacy opt-in EG_FLIGHT=1): verified chain + witness push pressure to desperate; warning first, then the killer flees if not accused', () => {
+  const savedFlight = process.env.EG_FLIGHT; process.env.EG_FLIGHT = '1';
+  try {
   const s = mk(20078, { difficulty: 'standard' }); const cw = CP.ensure(s);
   const vite = ['c1', 'c2', 'c3', 'c7', 'c8', 'c9'];
   for (const id of vite) { const c = s.clues.find(x => x.id === id); c.found = true; c.verified = true; c.raw = false; c.definitive = /^c[123]$/.test(id); }
@@ -226,6 +228,20 @@ test('9 pressure & flight: verified chain + witness push pressure to desperate; 
   assert.ok(o2b.events.some(e => e.type === 'KILLER_FLED'));
   assert.ok(o2b.ending && o2b.ending.reason === 'killer_fled');
   assert.equal(s.characters.bram.status, 'fled'); assert.equal(cw.fled, true);
+  } finally { if (savedFlight === undefined) delete process.env.EG_FLIGHT; else process.env.EG_FLIGHT = savedFlight; }
+});
+
+test('9b flight is disabled by default: high pressure never warns or flees; the killer stays and keeps fighting', () => {
+  const savedFlight = process.env.EG_FLIGHT; delete process.env.EG_FLIGHT;
+  try {
+    const s = mk(20078, { difficulty: 'standard' }); const cw = CP.ensure(s);
+    for (const id of ['c1', 'c2', 'c3', 'c7', 'c8', 'c9']) { const c = s.clues.find(x => x.id === id); c.found = true; c.verified = true; c.raw = false; }
+    s.story.witnessBroken.mira = true; cw.witness.mira = { id: 'mira', spoken: true, secured: true, retracted: false, lockUntil: 0, known: false };
+    const p = CP.recomputePressure(s); assert.ok(p >= 75, 'pressure still high: ' + p);
+    assert.equal(CP.flightEnabled(), false);
+    for (let t = 10; t <= 16; t++) { cw.nextSabotageTurn = t; s.meta.turn = t; const o = CP.afterTurn(s, t); assert.ok(!o.events.some(e => e.type === 'FLIGHT_WARNING' || e.type === 'KILLER_FLED'), 'no flight at turn ' + t); assert.equal(o.ending, null); }
+    assert.ok(s.characters.bram.status === 'alive', 'killer never flees by clock'); assert.equal(cw.fled, false);
+  } finally { if (savedFlight === undefined) delete process.env.EG_FLIGHT; else process.env.EG_FLIGHT = savedFlight; }
 });
 
 test('10 trial clash: a verified theory (presence/method/motive) + witness convicts; without the deduction it collapses with defense and heat', () => {
