@@ -22,6 +22,22 @@ test('An offering brings Elyra into the stillroom without opening other gates', 
   assert.equal(s.enterInterior().ok, false);
 });
 
+test('Only a broken rowan ward leaves marks on the glass after a reload', () => {
+  for (const action of ['force','help']) {
+    const s = game.start(6);
+    s.errand('forest_herb');
+    s.travel('herbalist_shack');
+    s.tryGate('hut_in','offering');
+    s.enterInterior();
+    assert.ok(s.intervene(action).ok);
+    const saved = game.restore(game.serialize(s.G));
+    assert.equal(saved.snapshot().sitePhase, 1);
+    assert.equal(saved.snapshot().wardBroken, action === 'force');
+    assert.ok(saved.intervene('restore').ok);
+    assert.equal(saved.snapshot().wardBroken, false);
+  }
+});
+
 test('The church requires old magic and rowan. Changes survive reload, travel and repair', () => {
   const mundane = game.start(1);
   mundane.errand('rowan_twig');

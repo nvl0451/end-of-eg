@@ -130,7 +130,7 @@
     const castIds = s.here.map(n => n.id).filter(id => GP.STAGE_CAST.includes(id));
     try { await T.showLocation(s.loc, castIds, s.space); } catch (e) { console.warn('[story] stage failed', e); }
     if (token !== U.stageToken) return;
-    T.world()?.setDomainState?.(s.sitePhase,true);
+    T.world()?.setDomainState?.(s.sitePhase,true,s.wardBroken);
     hideLoading();
   }
 
@@ -203,7 +203,7 @@
         const r = act(() => U.S.intervene(id));
         if (r?.ok) {
           const s = U.S.snapshot();
-          root.EGTavernStage?.world()?.setDomainState?.(s.sitePhase);
+          root.EGTavernStage?.world()?.setDomainState?.(s.sitePhase,false,s.wardBroken);
           root.EGTavernStage?.labFocus('wide');
           if (s.space === 'forest' && s.sitePhase === 1) toll();
           else sfx('door');

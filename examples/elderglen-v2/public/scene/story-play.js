@@ -618,6 +618,8 @@
       isInside: inside,
       canLeave: inside,
       omen: { active: !!cs.magic.active && !!omenClue, here: omenHere(G), found: run.omenFound, loreOk, placeLabel: omenClue ? omenClue.placeLabel : null },
+      wardBroken: G.space==='hut_in' && run.sites?.hut_in===1 &&
+        run.log.some(e=>e.type==='site' && e.space==='hut_in' && e.id==='force'),
       details: DETAILS[G.space] || [], siteActions: siteOptions(G), sitePhase: run.sites?.[G.space] || 0,
       canSearch: !run.verdict && !noCluesLeftHere(G),
       searchHint: noCluesLeftHere(G) ? 'Nothing more to find here.' : '',
