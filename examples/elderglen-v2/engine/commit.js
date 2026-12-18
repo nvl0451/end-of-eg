@@ -17,6 +17,7 @@ const LW = require('./lifeworld.js');
 const Blast = require('./blast.js');
 const SR = require('./showrunner.js');
 const Gates = require('./gates.js');
+const Jail = require('./jail.js');
 const { str, num, round2 } = R;
 
 const PRIORITY = { MOVE: 10, HIDE: 11, FLEE: 12, ADAPT_PLAN: 15, LOOK: 20, SEARCH: 21, INTERACT: 22, TAKE_ITEM: 23, USE_ITEM: 24, DROP_PROP: 25, WORK: 26, SAY: 30, SHARE_RUMOR: 31, LIE: 31, OFFER: 32, SEDUCE: 33, HELP: 34, THREATEN: 35, GIVE_CLUE: 36, REPORT: 40, DETAIN: 41, ATTACK: 50, DEFEND: 51, CHALLENGE_DUEL: 52, STEAL: 53, ACCUSE: 60, CONFESS: 61, FOLLOW: 62, WAIT: 99 };
@@ -37,6 +38,7 @@ function targetRef(state, id) {
 function samePlace(a, b) { return !!a && !!b && a.location === b.location; }
 function visibleToActor(state, actorId, target) {
   if (!target || target.status && target.status !== 'alive' && target.status !== undefined) return false;
+  if (target.id === 'player' && state.player && state.player.jailed) return false;
   // a character inside the keep behind a shut gate cannot see or reach the player on the gate step
   if (actorId !== 'player' && target.id === 'player' && Gates.insideKeep(state, state.characters[actorId])) return false;
   if (!samePlace(getActor(state, actorId), target)) return false;
@@ -115,6 +117,13 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
   if (u.count >= maxCommands) return rejectResult(actorId, name, 'too many commands for this actor this turn');
   const toolDef = v.tool;
   const key = name;
+  // social referee hints (LLM read of the player's action this turn; absent in direct kernel calls -> neutral)
+  const hintFor = (tid) => {
+    const rd = ctx.read && typeof ctx.read === 'object' ? ctx.read : null;
+    if (!rd) return null;
+    const th = rd.targets && rd.targets[tid] ? rd.targets[tid] : null;
+    return th ? { ...th, approach: th.approach || rd.approach } : { approach: rd.approach };
+  };
   if (toolDef.maxPerTurn && (u.tools[key] || 0) >= toolDef.maxPerTurn) return rejectResult(actorId, name, `tool ${name} once per turn`);
   const res = okResult(actorId, name);
   const loc = actor.location;
@@ -136,6 +145,7 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
     case 'MOVE': {
       const to = normalizeLocation(args.to);
       if (!to) return rejectResult(actorId, name, 'unknown location ' + args.to);
+      if (actorId === 'player' && state.player && state.player.jailed) return rejectResult(actorId, name, 'you are locked in the cells under the keep until turn ' + state.player.jailed.untilTurn + ' (or break out)');
       if (actorId === 'player' && to === 'tavern') {
         try { const CON = require('./consequences.js'); if (CON.isBarredFromTavern(state, turn)) return rejectResult(actorId, name, 'you are barred from the Gilded Ram until turn ' + CON.tavernBanUntil(state)); } catch { /* ignore */ }
       }
@@ -207,17 +217,26 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
       const e = pushEvent(state, res, { type: 'SAY', actor: actorId, targets: targetId ? [targetId] : [], location: loc, payload: { text, target: targetId, volume, name: speakerName }, visualCue: { type: 'SPEECH', actor: actorId, name: speakerName, text, target: targetId, volume } });
       res.result = { text, eventId: e.id, target: targetId, volume };
       if (actorId === 'player') {
+        const rd = ctx.read || null;
         if (targetId && targetId !== 'player') {
           CP.onPlayerSpeech(state, targetId, text);
-          const soc = Social.resolve(state, { targetId, tool: 'SAY', text, turn });
+          const th = rd && rd.targets ? rd.targets[targetId] : null;
+          const hint = th ? { ...th, approach: th.approach || rd.approach } : (rd ? { approach: rd.approach } : null);
+          const soc = Social.resolve(state, { targetId, tool: 'SAY', text, turn, hint });
           for (const evt of (soc.events || [])) pushEvent(state, res, evt);
           res.result.social = soc.result || { outcome: soc.outcome };
         } else if (!targetId) {
-          // speaking to the room (no target): everyone present hears it and reacts
+          // speaking to the room (no target): everyone present hears it and reacts to the referee's read
           CP.onPlayerSpeech(state, null, text);
-          const soc = Social.resolveRoom(state, { text, volume, turn });
+          const soc = Social.resolveRoom(state, { text, volume, turn, hint: rd ? { hostile: rd.hostile, approach: rd.approach } : null });
           for (const evt of (soc.events || [])) pushEvent(state, res, evt);
           res.result.social = soc.result || { outcome: soc.outcome };
+        }
+        // public slander against the Lord (judged by the social referee, not keywords) is a crime
+        if (rd && rd.defamesLord && volume !== 'whisper') {
+          const wits = R.witnessedBy(state, loc, actorId);
+          const crime = R.addCrime(state, 'player', 'slander', loc, wits, { againstLord: true, warrant: true, reason: 'slander against Lord Harmon' });
+          res.result.slander = { crimeId: crime.id };
         }
       }
       break;
@@ -301,6 +320,12 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
       if (actorId !== 'player') state.meta.lastNpcRumorTurn = state.meta.turn;
       const last = state.eventLog[state.eventLog.length - 1]; res.events.push(last.id);
       res.result = { rumorId: rumor.id, targets: rumor.targets };
+      // slander against the Lord / his house is a crime — the referee's read decides whether these words defame him
+      if (actorId === 'player' && ctx.read && ctx.read.defamesLord) {
+        const wits = R.witnessedBy(state, loc, actorId);
+        const crime = R.addCrime(state, 'player', 'slander', loc, wits, { againstLord: true, warrant: true, reason: 'spreading slander against Lord Harmon' });
+        res.result.slander = { crimeId: crime.id };
+      }
       break;
     }
     case 'FOLLOW': {
@@ -359,14 +384,11 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
       const reason = str(args.reason || 'detained', 100);
       if (check.success) {
         if (targetId === 'player') {
-          state.player.arrested = true;
-          state.flags.playerArrested = true;
           const byName = actorId !== 'player' ? titleNameSafe(state, actorId) : 'the watch';
-          const text = 'You are taken by ' + byName + ' for ' + reason + '. The cells under the keep close on you until the Lord rules on what you did.';
-          state.pendingEnding = { reason: 'arrested', text, npc: actorId !== 'player' ? actorId : undefined };
-          state.endingReason = state.pendingEnding;
-          pushEvent(state, res, { type: 'ARREST', actor: actorId, targets: ['player'], location: loc, payload: { target: 'player', reason }, visualCue: { type: 'ARREST', target: 'player' } });
-          res.result = { target: 'player', arrested: true, reason };
+          const text = 'You are taken by ' + byName + ' for ' + reason + ' and locked in the cells under the keep.';
+          const jr = Jail.jailPlayer(state, { by: byName, byId: actorId, reason, turn, nights: 3, text });
+          pushEvent(state, res, { type: 'ARREST', actor: actorId, targets: ['player'], location: loc, payload: { target: 'player', reason, text }, visualCue: { type: 'ARREST', target: 'player' } });
+          res.result = { target: 'player', jailed: true, arrested: true, untilTurn: jr.untilTurn, reason };
         } else {
           target.status = 'arrested'; target.mode = 'calm'; target.hidden = false; target.strikes = 0;
           if (actorId !== 'player') R.rewardGoal(state, actorId, 'arrest', { reason: 'made an arrest' });
@@ -510,7 +532,7 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
       const terms = str(args.terms, 300);
       // v4: the player's offers and promises are social gambles through the casino (tailored wants, patience, leverage, great/ok/snag/backfire), spoken aloud as a real line
       if (actorId === 'player' && targetId !== 'player') {
-        const soc = Social.resolve(state, { targetId, tool: 'OFFER', text: terms, act: 'offer', turn });
+        const soc = Social.resolve(state, { targetId, tool: 'OFFER', text: terms, act: 'offer', turn, hint: hintFor(targetId) });
         pushEvent(state, res, { type: 'SAY', actor: 'player', targets: [targetId], location: loc, payload: { text: terms, target: targetId, volume: 'public', name: 'You' }, visualCue: { type: 'SPEECH', actor: 'player', name: 'You', text: terms, target: targetId, volume: 'public' } });
         for (const evt of (soc.events || [])) pushEvent(state, res, evt);
         if (soc.success) {
@@ -584,7 +606,7 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
       pushEvent(state, res, { type: 'HELP', actor: actorId, targets: [targetId], location: loc, payload: { action: str(args.action || '', 120) }, visualCue: { type: 'HELP', actor: actorId, target: targetId } });
       res.result = { target: targetId };
       if (actorId === 'player' && targetId !== 'player') {
-        const soc = Social.resolve(state, { targetId, tool: 'HELP', text: str(args.action || '', 300) || 'I help you.', act: 'help', turn });
+        const soc = Social.resolve(state, { targetId, tool: 'HELP', text: str(args.action || '', 300) || 'I help you.', act: 'help', turn, hint: hintFor(targetId) });
         for (const evt of (soc.events || [])) pushEvent(state, res, evt);
         res.result.social = soc.result || { outcome: soc.outcome };
       }
@@ -777,7 +799,7 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
       if (['socialize', 'chat', 'befriend', 'favor'].includes(act)) {
         // every social move is a gamble: tailored to what this person wants (or backed by hard leverage), or it sours
         const text = str(args.text || args.what || args.topic || act, 320);
-        const soc = Social.resolve(state, { targetId, tool: act === 'favor' ? 'HELP' : 'SAY', text, act, turn });
+        const soc = Social.resolve(state, { targetId, tool: act === 'favor' ? 'HELP' : 'SAY', text, act, turn, hint: hintFor(targetId) });
         for (const evt of (soc.events || [])) pushEvent(state, res, evt);
         let out = { ok: true, act, text: '' };
         if (soc.success && (act === 'favor' || act === 'socialize' || act === 'chat' || act === 'befriend')) {

@@ -112,6 +112,7 @@ function buildReport(state) {
     arbitration: (state.showrunner && state.showrunner.arbitrations) || [],
     chapters: ((state.chronicle && state.chronicle.chapters) || []),
     ending: state.ending || null, endingReason: state.endingReason || null, journal: state.journal || [], bootWarnings: state.bootWarnings || [],
+    jail: (state.player && state.player.jailed) || null, improvised: state.improvised || [],
     usage: (state.meta && state.meta.usage) || null
   };
 }

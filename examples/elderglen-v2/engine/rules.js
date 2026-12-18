@@ -47,8 +47,9 @@ function addStrike(state, targetId, severity = 1, reason = 'provocation') {
   return { target: targetId, strikes: ch.strikes, mode: ch.mode, eventId: event.id };
 }
 
-function addCrime(state, actorId, type, location, witnesses = []) {
+function addCrime(state, actorId, type, location, witnesses = [], opts = {}) {
   const crime = { id: 'crime_' + (state.legal.crimes.length + 1), actor: actorId, type, location, turn: state.meta.turn, witnesses: witnesses.filter(w => state.characters[w]) };
+  if (opts && opts.againstLord) crime.againstLord = true;
   state.legal.crimes.push(crime);
   for (const w of crime.witnesses) {
     const ch = state.characters[w];
@@ -59,14 +60,16 @@ function addCrime(state, actorId, type, location, witnesses = []) {
   if (actorId === 'player') {
     state.player.suspicion = round2(clamp(state.player.suspicion + 0.1, 0, 1));
     state.player.heat = clamp(state.player.heat + 1, 0, 5);
-    if (crime.witnesses.length) {
+    if (crime.witnesses.length || opts.warrant) {
       state.player.wantedLevel = clamp(state.player.wantedLevel + 1, 0, 5);
-      // a witnessed crime by the player opens a warrant the watch will enforce
+      // a witnessed crime by the player (or a slander against the Lord, witnessed by his house's word) opens a warrant
       if (!Array.isArray(state.legal.warrants)) state.legal.warrants = [];
-      const warrant = { id: 'warrant_' + (state.legal.warrants.length + 1), crimeId: crime.id, type, turn: state.meta.turn, status: 'open', reason: type + ' at ' + location, witnesses: crime.witnesses.slice(0, 6) };
+      const warrant = { id: 'warrant_' + (state.legal.warrants.length + 1), crimeId: crime.id, type, turn: state.meta.turn, status: 'open', reason: opts.reason || (type + ' at ' + location), witnesses: crime.witnesses.slice(0, 6) };
+      if (opts.againstLord) { warrant.againstLord = true; warrant.summoned = false; }
       state.legal.warrants.push(warrant);
-      appendEvent(state, { type: 'WARRANT', actor: 'system', location: state.player.location, payload: { text: 'A warrant is sworn against you for ' + warrant.reason + '. The watch will arrest you on sight.', warrantId: warrant.id, reason: warrant.reason } });
-      tellTheWatch(state, 'Watch report: the stranger committed ' + type + ' at ' + location + ' before witnesses (' + crime.witnesses.map(w => (state.characters[w] && state.characters[w].name) || w).slice(0, 4).join(', ') + '). A warrant is sworn for their arrest.', { source: 'watch', aboutPlayer: true, location });
+      appendEvent(state, { type: 'WARRANT', actor: 'system', location: state.player.location, payload: { text: 'A warrant is sworn against you for ' + warrant.reason + '. The watch will arrest you on sight.', warrantId: warrant.id, reason: warrant.reason, againstLord: !!warrant.againstLord } });
+      const whoTold = crime.witnesses.length ? ' before witnesses (' + crime.witnesses.map(w => (state.characters[w] && state.characters[w].name) || w).slice(0, 4).join(', ') + ')' : '';
+      tellTheWatch(state, 'Watch report: the stranger committed ' + type + ' at ' + location + whoTold + '. A warrant is sworn for their arrest.', { source: 'watch', aboutPlayer: true, location });
     }
     // guards who witness a crime get a search order with the player's current last-known location
     for (const w of crime.witnesses) {

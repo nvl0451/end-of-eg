@@ -1,23 +1,14 @@
-// Social casino: every conversation/action aimed at an NPC is a gamble with tailored odds.
-// Generic "help/socialize/ask" is weak and gets on their nerves (patience); real initiative means naming what
-// they actually want (freedom, the Ram, order, secrets, the stables, herbs), using verified leverage or cutting a deal.
-// Outcomes: great / ok / snag / backfire — trust, leads/clues, testimony, rumours, suspicion, heat, bans.
+// Social referee: LLM-judged fit + deterministic dice. No keyword lists of "wants":
+// the social-read hint says whether the player's move speaks to this person's real interests and what approach it is;
+// the kernel rolls the social casino (patience, tailored bonus, leverage, great/ok/snag/backfire) and applies consequences.
 'use strict';
 const RNG = require('./rng.js');
 const D = require('./deduction.js');
 const Gates = require('./gates.js');
 
-const WANTS = {
-  lord_harmon: { re: /\b(law|order|charter|tax|taxes|writ|deed|respect|authority|keep|stability|rebel|rebels|rule|statute|duty)\b/i, flavor: 'order and the law' },
-  lady_harmon: { re: /\b(secret|secrets|letter|letters|power|husband|lord|whisper|flatter|gossip|poison|foxglove|influence|court|solar)\b/i, flavor: 'secrets and leverage' },
-  elyra: { re: /\b(herb|herbs|garden|forest|patient|patients|heal|healing|remedy|remedies|peace|nature|charm|moon|night-?bloom|ward|tincture|leaves)\b/i, flavor: 'her garden and the old forest' },
-  igan: { re: /\b(horse|horses|stable|stables|mira|respect|debt|debts|keys|farrier|stall|stalls|oats|ride|rideable|hand)\b/i, flavor: 'his stables and Mira' },
-  bram: { re: /\b(tavern|ram|debt|debts|ledger|custom|customers|regulars|cellar|business|mira|protect|deed|ale|trade|roof)\b/i, flavor: "the Gilded Ram and Mira's safety" },
-  mira: { re: /\b(free|freedom|south|escape|cart|road|coin|coins|leave|leaving|start|own life|barmaid|travel|passage|ticket|away)\b/i, flavor: 'a way out of Elderglen' }
-};
 const RIVALS = { mira: ['bram'], bram: ['mira'], lord_harmon: ['lady_harmon'], lady_harmon: ['lord_harmon'], igan: ['bram'], elyra: [] };
 const LOC_LABEL = { tavern: 'the Gilded Ram', village_square: 'the square', stables: 'the stables', herbalist_shack: "the herbalist's shack", lord_castle: 'the keep', forest: 'the forest' };
-function wantsOf(id) { return WANTS[id] || { re: /\b(help|honest|truth|respect|promise)\b/i, flavor: 'a fair word' }; }
+
 function ensure(state) {
   if (!state.social) state.social = { patience: {}, banUntil: {}, counters: 0, allies: {}, last: null };
   const s = state.social; if (!s.patience) s.patience = {}; if (!s.banUntil) s.banUntil = {}; if (!s.allies) s.allies = {};
@@ -30,24 +21,19 @@ function rosterWitnessIds(state) { const cs = state.case || {}; return [cs.witne
 function witnessSaw(state, id) { const cs = state.case || {}; const w = [cs.witness, cs.witness2].find(x => x && x.who === id); return w ? String(w.saw || '') : ''; }
 function isWitnessSpoken(state, id) { return !!(state.story && state.story.witnessBroken && state.story.witnessBroken[id]); }
 
-const INSULT_RE = /\b(?:fuck\w*|shit(?:\w*)?|bitch\w*|whore\w*|bastard\w*|idiot\w*|moron\w*|arse\w*|ass(?:hole)?s?|prick\w*|cunt\w*|faggot\w*|pussy|suck(?:s|ed|ing)?|scum|filth|stupid|dumb|useless|shut up|coward\w*|liar\w*|thief|thieves|pig\w*|slut\w*|wench|crone|inbred|peasant scum)\b/i;
-const HOSTILE_RE = /\b(?:insult\w*|curse\w*|swear\w*|threaten\w*|kill you|i'?ll kill|shut up|get out|hate you|you'?re (?:a |all )?(?:idiots?|fools?|dead|done|finished)|i don'?t give a (?:shit|fuck)|who gives a (?:shit|fuck))\b/i;
-function isHostileText(text, volume) {
-  const t = String(text || '');
-  return INSULT_RE.test(t) || HOSTILE_RE.test(t) || volume === 'shout';
+function hintOf(hint) {
+  const h = hint && typeof hint === 'object' ? hint : {};
+  const approach = ['ask', 'help', 'deal', 'threat', 'insult', 'flirt', 'other'].includes(h.approach) ? h.approach : null;
+  return { tailored: h.tailored === true, approach, reason: String(h.reason || '').slice(0, 140) };
 }
-
-function approachOf(tool, text, act) {
-  const t = (String(tool || '') + ' ' + String(act || '') + ' ' + String(text || '')).toLowerCase();
-  if (INSULT_RE.test(t) || HOSTILE_RE.test(t)) return 'insult';
-  if (/\b(threaten|blackmail|or else|i'?ll ruin|i will ruin|expose you|warn you|scare)\b/i.test(t)) return 'threat';
-  if (/\b(offer|deal|bargain|pay|coin|coins|buy|bribe|guarantee|propose|swear|promise|stake|deed)\b/i.test(t)) return 'deal';
-  if (/\b(flirt|seduce|kiss|charm|bed)\b/i.test(t)) return 'flirt';
-  if (/\b(help|assist|carry|fetch|fix|mend|protect|defend|take care|nurse|tend)\b/i.test(t)) return 'help';
+function defaultApproach(tool, act) {
+  if (act === 'favor') return 'help';
+  if (act === 'offer' || tool === 'OFFER') return 'deal';
+  if (tool === 'HELP') return 'help';
   return 'ask';
 }
 
-function resolve(state, { targetId, tool = 'SAY', text = '', act = '', turn = null }) {
+function resolve(state, { targetId, tool = 'SAY', text = '', act = '', turn = null, hint = null }) {
   const target = state.characters && state.characters[targetId];
   if (!target || target.status !== 'alive') return { outcome: 'none', success: false, events: [], result: null };
   // Lord/Lady inside the keep behind a shut gate are out of reach from the approach
@@ -55,9 +41,12 @@ function resolve(state, { targetId, tool = 'SAY', text = '', act = '', turn = nu
   const s = ensure(state); const t = turn == null ? ((state.meta && state.meta.turn) || 0) : turn;
   const nm = nameOf(state, targetId); const location = target.location || state.player.location;
   const rawText = String(text || '').trim();
+  const h = hintOf(hint);
+  const approach = h.approach || defaultApproach(tool, act);
+  const insulting = approach === 'insult';
   const ban = s.banUntil[targetId] || 0;
   if (t < ban) {
-    if (isHostileText(rawText, '')) {
+    if (insulting) {
       state.player.heat = Math.min(5, (state.player.heat || 0) + 1);
       addAff0(state, targetId, { suspicion: 0.05, anger: 0.08 });
       s.outbursts = Array.isArray(s.outbursts) ? s.outbursts : [];
@@ -65,8 +54,7 @@ function resolve(state, { targetId, tool = 'SAY', text = '', act = '', turn = nu
     }
     return { outcome: 'banned', success: false, events: [mk('SOCIAL_REFUSED', targetId, ['player'], state.player.location, { target: targetId, text: nm + ' turns their shoulder: "I have nothing more for you. Not today."' })], result: { outcome: 'banned', target: targetId } };
   }
-  const want = wantsOf(targetId); const tailored = want.re.test(rawText);
-  const approach = approachOf(tool, rawText, act);
+  const tailored = h.tailored;
   const verifiedKeywords = (state.clues || []).filter(c => c.found && c.verified && !c.lost && c.state !== 'destroyed').flatMap(c => D.significant(c.fragment + ' ' + (c.detail || '')));
   const words = D.significant(rawText); const leverage = words.some(w => verifiedKeywords.includes(w));
   const warmGeneric = (approach === 'ask' || approach === 'help') && !tailored && !leverage;
@@ -90,10 +78,10 @@ function resolve(state, { targetId, tool = 'SAY', text = '', act = '', turn = nu
   else outcome = 'backfire';
   if (warmGeneric && patience >= 2) outcome = ({ great: 'ok', ok: 'snag', snag: 'backfire', backfire: 'backfire' })[outcome];
   // Insulting someone to their face is never a successful social roll: it always lands as a backfire.
-  if (approach === 'insult') outcome = 'backfire';
+  if (insulting) outcome = 'backfire';
   const events = [];
-  const result = { target: targetId, outcome, roll, chance: Math.round(chance * 100), tailored, approach, leverage, patience };
-  const addAff = (deltas) => { try { require('./rules.js').addAffect(state, targetId, deltas); } catch { /* ignore */ } };
+  const result = { target: targetId, outcome, roll, chance: Math.round(chance * 100), tailored, approach, leverage, patience, ...(h.reason ? { read: h.reason } : {}) };
+  const addAff = (deltas) => { addAff0(state, targetId, deltas); };
   let witnessSpoke = false, clueId = null;
 
   if (outcome === 'great' || outcome === 'ok') {
@@ -102,7 +90,7 @@ function resolve(state, { targetId, tool = 'SAY', text = '', act = '', turn = nu
     result.trustDelta = trustGain;
     const witness = rosterWitnessIds(state).includes(targetId) && !isWitnessSpoken(state, targetId);
     if (witness && tailored && (outcome === 'great' || (trust + trustGain) >= 0.28)) {
-      // the witness decides to talk — earned by initiative (or a great opening)
+      // the witness decides to talk — earned by a move that fits their real interests (or a great opening)
       state.story = state.story || {}; state.story.witnessBroken = state.story.witnessBroken || {};
       state.story.witnessBroken[targetId] = true; witnessSpoke = true;
       const saw = witnessSaw(state, targetId);
@@ -122,12 +110,12 @@ function resolve(state, { targetId, tool = 'SAY', text = '', act = '', turn = nu
         if (note) result.note = note.text;
       }
     } else {
-      // ok without tailoring: just a scrap of atmosphere/general information, no concrete gain
+      // ok without a fitting approach: just a scrap of atmosphere/general information, no concrete gain
       D.addNote(state, nm + ' was guarded but let one thing slip: "' + (outcome === 'ok' ? 'people in this village watch who asks questions.' : '') + '"', { source: 'talk' });
       result.note = 'a guarded answer';
     }
     if (outcome === 'great') {
-      for (const rId of (RIVALS[targetId] || [])) { const r = state.characters[rId]; if (r && r.status === 'alive') { try { require('./rules.js').addAffect(state, rId, { suspicion: 0.05, anger: 0.03 }); } catch { /* ignore */ } } }
+      for (const rId of (RIVALS[targetId] || [])) { const r = state.characters[rId]; if (r && r.status === 'alive') addAff0(state, rId, { suspicion: 0.05, anger: 0.03 }); }
       result.rivalNotice = (RIVALS[targetId] || []).filter(id => state.characters[id]);
     }
   } else if (outcome === 'snag') {
@@ -141,7 +129,7 @@ function resolve(state, { targetId, tool = 'SAY', text = '', act = '', turn = nu
     s.banUntil[targetId] = t + 2;
     if (approach === 'threat') addAff({ fear: 0.2, anger: 0.1 });
     result.suspicionDelta = 0.2; result.heatDelta = 1; result.bannedUntil = s.banUntil[targetId];
-    const offence = approach === 'insult'
+    const offence = insulting
       ? nm + ' goes cold: "Watch your mouth. Say that to me again and you will regret it."'
       : nm + ' takes offence: "Enough! You come into this village and pry like a bailiff — folk will hear of this."';
     events.push(mk('SOCIAL_BACKFIRE', targetId, ['player'], state.player.location, { target: targetId, text: offence }));
@@ -173,18 +161,19 @@ function organicHint(state, targetId, nm) {
   const txt = nm + ': "If I were you, I would take a hard look at ' + place + '."';
   return D.addNote(state, txt, { source: 'hint', keywords: D.significant(place + ' ' + (LOC_LABEL[c.location] || '')) });
 }
-
 function publicView(state) {
   const s = ensure(state);
   return { allies: Object.keys(s.allies).filter(id => s.allies[id]), patience: { ...s.patience }, refusedUntil: { ...s.banUntil }, last: s.last ? { target: s.last.target, outcome: s.last.outcome, turn: s.last.turn } : null };
 }
-// The room hears what the player says to nobody in particular: everyone present reacts, hostile words raise heat.
-function resolveRoom(state, { text = '', volume = 'public', turn = null } = {}) {
+
+// The room hears what the player says to nobody in particular: everyone present reacts to what the LLM referee judged hostile.
+function resolveRoom(state, { text = '', volume = 'public', turn = null, hint = null } = {}) {
   const loc = state.player.location;
   const s = ensure(state); const t = turn == null ? ((state.meta && state.meta.turn) || 0) : turn;
   // characters inside a shut keep do not hear what is said on the gate step
   const listeners = (state.roster || []).map(id => state.characters[id]).filter(c => c && c.status === 'alive' && c.location === loc && !c.hidden && !Gates.insideKeep(state, c));
-  const hostile = isHostileText(text, volume);
+  const hostile = hint && typeof hint.hostile === 'boolean' ? hint.hostile : volume === 'shout';
+  const insult = !!(hint && hint.approach === 'insult');
   const events = [];
   s.outbursts = Array.isArray(s.outbursts) ? s.outbursts : [];
   s.outbursts.push({ turn: t, location: loc, hostile, text: String(text || '').slice(0, 80) });
@@ -217,20 +206,20 @@ function resolveRoom(state, { text = '', volume = 'public', turn = null } = {}) 
   }
   const recentHostile = s.outbursts.filter(o => o.hostile && o.location === loc && o.turn >= t - 3).length;
   result.hostileCount = recentHostile;
-  for (const c of listeners) addAff0(state, c.id, { suspicion: 0.06, anger: 0.06 + (isHostileText(text, '') ? 0.05 : 0) });
+  for (const c of listeners) addAff0(state, c.id, { suspicion: 0.06, anger: 0.06 + (insult ? 0.05 : 0) });
   state.player.heat = Math.min(5, (state.player.heat || 0) + 1);
   result.heatDelta = 1;
   // the voice of the room: the highest authority present, otherwise the first listener
   const prio = (c) => c.id === 'lord_harmon' ? 0 : /guard|captain/i.test(String(c.id) + ' ' + String(c.archetype || '')) ? 1 : c.id === 'bram' ? 2 : 3;
   const speaker = listeners.slice().sort((a, b) => prio(a) - prio(b))[0];
   const nm = speaker.name || speaker.id;
-  const line = isHostileText(text, '')
+  const line = insult
     ? nm + ' turns on you: "Watch your mouth in this room." The room goes quiet and watches what happens next.'
     : nm + ' and the room stop and stare at the noise.';
-  events.push(mk('ROOM_REACTS', speaker.id, ['player'], loc, { target: speaker.id, text: line, hostile: true, insult: isHostileText(text, '') }));
+  events.push(mk('ROOM_REACTS', speaker.id, ['player'], loc, { target: speaker.id, text: line, hostile: true, insult }));
   s.last = { target: speaker.id, outcome: 'outburst', turn: t };
   // word of a public outburst reaches the keep and the watch even when they were not in the room
-  try { require('./rules.js').tellTheWatch(state, 'Word reaches the keep: the stranger is shouting ' + (isHostileText(text, '') ? 'insults and filth' : 'at the top of their voice') + ' at ' + (LOC_LABEL[loc] || loc) + '.', { source: 'rumour', aboutPlayer: true, location: loc }); } catch { /* ignore */ }
+  try { require('./rules.js').tellTheWatch(state, 'Word reaches the keep: the stranger is shouting ' + (insult ? 'insults and filth' : 'at the top of their voice') + ' at ' + (LOC_LABEL[loc] || loc) + '.', { source: 'rumour', aboutPlayer: true, location: loc }); } catch { /* ignore */ }
   return { outcome: 'outburst', success: false, events, result };
 }
-module.exports = { ensure, resolve, resolveRoom, approachOf, wantsOf, isHostileText, publicView, WANTS, RIVALS, organicHint, pickTalkClue, INSULT_RE, HOSTILE_RE };
+module.exports = { ensure, resolve, resolveRoom, publicView, RIVALS, organicHint, pickTalkClue };

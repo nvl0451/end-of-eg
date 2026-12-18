@@ -21,6 +21,9 @@ const CP = require('./counterplay.js');
 const LW = require('./lifeworld.js');
 const CON = require('./consequences.js');
 const Gates = require('./gates.js');
+const IMP = require('./improvised.js');
+const Jail = require('./jail.js');
+const { analyzeRead, neutralRead } = require('../agents/read.js');
 
 function eventText(e) {
   const p = e.payload || {};
@@ -42,8 +45,19 @@ function eventText(e) {
     case 'ATTACK': return `${e.actor === 'player' ? 'You attack' : e.actor + ' attacks'} ${p.target || (e.targets || [])[0]}: ${p.hit ? 'hit for ' + p.damage : 'miss'}${p.dead ? ' — killed' : ''}.`;
     case 'ARREST': {
       const who = p.target || (e.targets || [])[0];
-      return who === 'player' ? `You are arrested (${p.reason || 'by the law'}).` : `${who} is arrested (${p.reason || 'by the law'}).`;
+      if (who === 'player') return p.text || `You are arrested (${p.reason || 'by the law'}).`;
+      return `${who} is arrested (${p.reason || 'by the law'}).`;
     }
+    case 'IMPROVISE_SET': return p.text || `You set up: ${p.name || 'something'}.`;
+    case 'IMPROVISE_FAILED': return p.text || `The attempt to improvise ${p.name || 'something'} fails.`;
+    case 'IMPROVISED': return p.text || `${p.name || 'An improvised act'} happens.`;
+    case 'IMPROVISED_TRIGGERED': return p.text || `The improvised ${p.name || 'thing'} goes off.`;
+    case 'LORD_COMES': return p.text || 'Lord Harmon comes at once with the watch.';
+    case 'JAILED': return p.text || 'You are locked in the cells under the keep.';
+    case 'RELEASED': return p.text || 'You are released from the cells.';
+    case 'JAIL_ESCAPE': return p.text || 'You escape from the cells.';
+    case 'JAIL_ESCAPE_FAILED': return p.text || 'The escape attempt fails.';
+    case 'JAIL_WAIT': return p.text || 'You stay in the cell.';
     case 'DETAIN_FAILED': return p.text || `${e.actor} fails to detain ${(e.targets || [])[0]}.`;
     case 'ROOM_REACTS': return p.text || 'The room reacts to your words.';
     case 'WARNING': return p.text || `${e.actor} warns you.`;
@@ -316,6 +330,12 @@ async function finalizeTurnWithDirector(state, pending, client) {
     const ev = appendEvent(state, evt);
     if (ev.visualCue) pending.cues.push(ev.visualCue);
   }
+  // improvised objects (traps, wards, rigged devices) fire after all moves/commands of this turn
+  const impFx = IMP.tick(state, pending.turn);
+  for (const evt of (impFx.events || [])) {
+    const ev = appendEvent(state, evt);
+    if (ev && ev.visualCue) pending.cues.push(ev.visualCue);
+  }
   const report = buildReportFromPending(state, pending);
   // live mind events that happened between turns are part of this TurnReport (and of the Director's context)
   const liveEvents = (pending.liveEvents || []).map(e => ({ id: e.id || ('live_' + (e.beatId || e.seq || '0')), type: 'LIVE_' + String(e.tool || 'BEAT').toUpperCase(), actor: e.actorId || e.actor || 'system', targets: Array.isArray(e.targets) ? e.targets : [], location: e.location || null, text: e.text || e.summary || '', payload: e, live: true }));
@@ -403,18 +423,42 @@ async function playTurn(state, { action = '', intents = null, client = null, tur
   // 2) player intent parsing
   const tIntent = Date.now();
   let parsed;
-  if (Array.isArray(intents) && intents.length) {
+  const structured = Array.isArray(intents) && intents.length > 0;
+  const readPromise = (!structured && client && String(action || '').trim()) ? analyzeRead(state, action, { client }) : Promise.resolve({ read: neutralRead(state), entry: null });
+  if (structured) {
     const list = intents.map(x => ({ tool: String(x.tool || x.op || '').toUpperCase(), args: x.args && typeof x.args === 'object' ? x.args : {} })).slice(0, 4);
     parsed = { intents: list, parser: 'structured' };
   } else parsed = await parseIntent(action, state, { client });
+  const readRes = await readPromise;
+  const read = readRes.read || neutralRead(state);
   timing.intentMs = Date.now() - tIntent;
+  runEntry.read = read && read.source === 'llm' ? { hostile: read.hostile, approach: read.approach, defamesLord: read.defamesLord, jail: read.jail } : undefined;
   // 3) execute player actions immediately using pre-rolled dice
   const tPlayer = Date.now();
   const playerResults = [];
-  const ctxPlayer = { rollPacket, used: {} };
-  for (const item of parsed.intents) {
-    if (state.pendingEnding) break;
-    playerResults.push(executeTool(state, 'player', item.tool, item.args, ctxPlayer));
+  const impEntries = [];
+  const ctxPlayer = { rollPacket, used: {}, read };
+  if (Jail.isJailed(state)) {
+    // locked in the cells: only an escape attempt has a mechanic; anything else is waiting/talking in the cell
+    const wantEscape = !!(read && read.jail && read.jail.action === 'escape');
+    if (wantEscape) {
+      const esc = Jail.attemptEscape(state, { approach: read.jail.approach, rollPacket, turn });
+      playerResults.push({ ok: true, actor: 'player', tool: 'JAIL_ESCAPE', events: esc.eventId ? [esc.eventId] : [], visualCues: [], result: esc, rejected: esc.ok ? null : esc.why });
+    } else {
+      const ev = appendEvent(state, { type: 'JAIL_WAIT', actor: 'player', targets: [], location: state.player.location, payload: { text: 'You stay in the cell under the keep. The door opens on turn ' + (state.player.jailed ? state.player.jailed.untilTurn : '?') + '.' } });
+      playerResults.push({ ok: true, actor: 'player', tool: 'WAIT', events: [ev.id], visualCues: [], result: { jailed: true, untilTurn: state.player.jailed ? state.player.jailed.untilTurn : null } });
+    }
+  } else {
+    for (const item of parsed.intents) {
+      if (state.pendingEnding) break;
+      if (item.tool === 'IMPROVISE') {
+        const ir = await IMP.improvise(state, { intent: item.args && item.args.intent, action, target: item.args && item.args.target, location: item.args && item.args.location, client, turn, rollPacket });
+        if (ir.entry) impEntries.push(ir.entry);
+        playerResults.push(ir);
+        continue;
+      }
+      playerResults.push(executeTool(state, 'player', item.tool, item.args, ctxPlayer));
+    }
   }
   const playerOutcomes = playerResults.map(r => ({ tool: r.tool, ok: r.ok, result: r.result, rejected: r.rejected || null }));
   runEntry.parser = parsed.parser; runEntry.intents = (parsed.intents || []).map(i => ({ tool: i.tool, args: i.args })); runEntry.playerResults = playerOutcomes;
@@ -440,6 +484,8 @@ async function playTurn(state, { action = '', intents = null, client = null, tur
     timing: { rollsMs: timing.rollsMs, intentMs: timing.intentMs, playerMs: timing.playerMs }
   };
   if (parsed.entry) addUsage(state, 'intent', parsed.entry, pending.usage);
+  if (readRes.entry) addUsage(state, 'read', readRes.entry, pending.usage);
+  for (const en of impEntries) addUsage(state, 'improvise', en, pending.usage);
 
   // 5) parallel character agents (successful outputs are preserved immediately; failures are retryable)
   const tChars = Date.now();

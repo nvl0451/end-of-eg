@@ -57,7 +57,7 @@ test('social casino: generic help/chat has patience and cannot be ground; tailor
   // tailored to her actual want (freedom/a way out) with initiative changes the odds
   const s2 = mk(20005); const generic = Social.resolve(s2, { targetId: 'mira', tool: 'SAY', text: 'Nice weather today, is it not?', turn: 2 });
   assert.equal(generic.result.tailored, false);
-  const sT = mk(20005); const tailored = Social.resolve(sT, { targetId: 'mira', tool: 'SAY', text: 'I can get you a cart seat south and passage out of Elderglen — a real start away from this bar.', turn: 3 });
+  const sT = mk(20005); const tailored = Social.resolve(sT, { targetId: 'mira', tool: 'SAY', text: 'I can get you a cart seat south and passage out of Elderglen — a real start away from this bar.', turn: 3, hint: { tailored: true, approach: 'deal', reason: 'offers her a way out' } });
   assert.equal(tailored.result.tailored, true);
   assert.ok(tailored.result.chance > generic.result.chance + 15, 'tailored chance much higher: ' + tailored.result.chance + ' vs ' + generic.result.chance);
   // a great outcome can make the witness talk or hand over a clue; backfire raises suspicion/heat/rumour/ban
@@ -67,7 +67,7 @@ test('social casino: generic help/chat has patience and cannot be ground; tailor
       const st = mk(seed); const w = Social.ensure(st); w.counters = t * 7; st.meta.turn = t;
       st.characters.mira.location = st.player.location;
       const text = (t % 2) ? 'I can get you a cart seat south and passage out of Elderglen — a real start away from this bar.' : 'You are a fool and this bar is a cage; I will expose you.';
-      const soc = Social.resolve(st, { targetId: 'mira', tool: 'SAY', text, turn: t });
+      const soc = Social.resolve(st, { targetId: 'mira', tool: 'SAY', text, turn: t, hint: (t % 2) ? { tailored: true, approach: 'deal', reason: 'freedom' } : { approach: 'insult', hostile: true } });
       if (soc.outcome === 'backfire') {
         sawBackfire = true;
         assert.ok((st.player.heat || 0) > 0 || (st.characters.mira.affect.suspicion || 0) > 0.1);
@@ -89,7 +89,7 @@ test('witness must be earned through initiative: generic chat does not break the
   let brokeTailored = false;
   for (let t = 20; t < 34 && !brokeTailored; t++) {
     const st = mk(20005); st.meta.turn = t; const m = st.characters.mira; st.player.location = m.location; Social.ensure(st).counters = t * 3;
-    const soc = Social.resolve(st, { targetId: 'mira', tool: 'SAY', text: 'I can buy you a cart seat south — a real start and freedom away from the Ram. Tell me what you saw.', turn: t });
+    const soc = Social.resolve(st, { targetId: 'mira', tool: 'SAY', text: 'I can buy you a cart seat south — a real start and freedom away from the Ram. Tell me what you saw.', turn: t, hint: { tailored: true, approach: 'deal', reason: 'freedom away from the Ram' } });
     if (soc.witnessSpoke || (st.story.witnessBroken && st.story.witnessBroken.mira)) brokeTailored = true;
   }
   assert.equal(brokeByGrind, false, 'generic grind does not guarantee the witness');

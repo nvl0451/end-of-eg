@@ -386,6 +386,7 @@ function createSkeleton(rawConfig) {
     clocks: { lord_patience: { value: 0, max: 8 }, dawn: { value: 0, max: 10 }, rumor_fire: { value: 0, max: 5 } },
     threads: [{ id: 'murder', text: `A body lies at ${victim.found_at || 'the village square'}; the village is already whispering.`, pressure: 1 }],
     rumors: {}, legal: { warrants: [], crimes: [], witnesses: [] },
+    improvised: [],
     progress: { murderSolved: false, truthTold: false, tavernStep: 0, villageStep: 0, villageUnlocked: false },
     flags: {}, scenes: [], scheduled: [], pressures: {}, offscreen: {},
     epics: { active: [], completed: [], history: [] },
@@ -435,7 +436,8 @@ function appendEvent(state, evt) {
   state.eventLog.push(e);
   return e;
 }
-const actorsAlive = state => state.roster.map(id => state.characters[id]).filter(c => c && c.status === 'alive');
+const isIncapacitated = (state, ch) => !!(ch && ch.incapacitatedUntil && ch.incapacitatedUntil > (((state && state.meta && state.meta.turn) || 0)));
+const actorsAlive = state => state.roster.map(id => state.characters[id]).filter(c => c && c.status === 'alive' && !isIncapacitated(state, c));
 const actorsAll = state => [{ id: 'player', ...state.player }, ...state.roster.map(id => state.characters[id])];
 const getActor = (state, id) => (id === 'player' ? state.player : state.characters[id]);
 const presentAt = (state, loc, exclude = null) => actorsAlive(state).filter(c => c.location === loc && c.id !== exclude && !c.hidden);
@@ -696,7 +698,7 @@ function visualText(state) {
 }
 
 module.exports = {
-  CORE_IDS, CORE_BY_ID, EXTRA_BY_ID, LOCATION_IDS, routes, locAliases, SKILLS, DIFFS, MAX_STRIKES, ENRAGED_STRIKES, CLUE_MAX_PER_LOCATION, MAX_CHARS, TIME_SLOTS,
+  CORE_IDS, CORE_BY_ID, EXTRA_BY_ID, LOCATION_IDS, routes, locAliases, SKILLS, DIFFS, MAX_STRIKES, ENRAGED_STRIKES, CLUE_MAX_PER_LOCATION, MAX_CHARS, TIME_SLOTS, isIncapacitated,
   clampConfig, normalizeLocation, defaultSkillsForPersona, cloneRel, createSkeleton, appendEvent, actorsAlive, actorsAll, getActor,
   presentAt, baseRelation, applyStartCommands, publicView, visualText, str, FALLBACK_CLUES, CLUE_CATS, applyRoutineToChar, inferGoalProfile, defaultRoutineFor, GOAL_PROFILES, migrateState, syncOffscreen, seedItems, itemView
 };

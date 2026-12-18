@@ -18,7 +18,7 @@ function packet(state, overrides = {}) {
   for (const [actorId, skills] of Object.entries(overrides)) for (const [sk, val] of Object.entries(skills)) if (p.actors[actorId]) p.actors[actorId][sk] = val;
   return p;
 }
-function act(state, tool, args, overrides) { return executeTool(state, 'player', tool, { actor: 'player', ...args }, { rollPacket: packet(state, overrides || { player: { observation: 1, charm: 1, stealth: 1, combat: 1 } }), used: {} }); }
+function act(state, tool, args, overrides, extraCtx = {}) { return executeTool(state, 'player', tool, { actor: 'player', ...args }, { rollPacket: packet(state, overrides || { player: { observation: 1, charm: 1, stealth: 1, combat: 1 } }), used: {}, ...extraCtx }); }
 // find a seed whose interior clue is in hut_in and exterior clues in hut_ext
 function seedWithHutInterior() {
   for (let sd = 100; sd < 400; sd++) { const c = SC.generateCase(sd); if (c.clues.some(x => x.space === 'hut_in') && c.clues.some(x => x.space === 'hut_ext')) return sd; }
@@ -128,7 +128,7 @@ test('omen: READ_OMEN only works at the omen place with lore and accessible spac
   const elyra = s.characters.elyra; s.player.location = elyra.location;
   for (let i = 0; i < 9 && (s.story.trust.elyra || 0) < 0.25; i++) {
     s.meta.turn = 10 + i;
-    const a = act(s, 'STORY_SOCIAL', { target: 'elyra', act: 'favor', text: 'I help tend your herb garden and carry water for your herbs, Elyra.' });
+    const a = act(s, 'STORY_SOCIAL', { target: 'elyra', act: 'favor', text: 'I help tend your herb garden and carry water for your herbs, Elyra.' }, undefined, { read: { approach: 'help', targets: { elyra: { tailored: true, reason: 'speaks to her garden and herbs' } } } });
     assert.equal(a.ok, true);
   }
   assert.ok((s.story.trust.elyra || 0) >= 0.25, 'elyra trust earned through initiative: ' + s.story.trust.elyra);

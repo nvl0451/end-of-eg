@@ -2,6 +2,8 @@
 // Deterministic kernel layer: runs once per turn after all committed actions, before the Director sees the report.
 'use strict';
 const Gates = require('./gates.js');
+const Jail = require('./jail.js');
+const LOC_LABEL = { tavern: 'the Gilded Ram', village_square: 'the square', stables: 'the stables', herbalist_shack: "the herbalist's shack", lord_castle: 'the keep', forest: 'the forest' };
 
 function ensure(state) {
   if (!state.consequences || typeof state.consequences !== 'object') state.consequences = {};
@@ -43,6 +45,12 @@ function tick(state, turn) {
   if (!Array.isArray(state.legal.warrants)) state.legal.warrants = [];
   if (!Array.isArray(state.legal.crimes)) state.legal.crimes = [];
   if (state.pendingEnding) return out;
+  // in the cells under the keep: only the release clock runs; the outside world is skipped
+  if (Jail.isJailed(state)) {
+    const jr = Jail.tickJail(state, t);
+    out.events.push(...jr.events);
+    return out;
+  }
 
   let loc = state.player.location;
   const heat = Number(state.player.heat) || 0;
@@ -142,10 +150,24 @@ function tick(state, turn) {
     out.events.push(mkEvent('WARRANT', 'lord_harmon', ['player'], loc, { text: 'Lord Harmon has run out of patience. He orders the watch to arrest you on sight.', warrantId: w.id, by: 'lord_harmon', reason: w.reason }));
   }
 
+  // 3b) Slander against the Lord: he hears of it at once and comes with the watch to confront the slanderer.
+  const lordWarrant = state.legal.warrants.find(w => w.status === 'open' && w.againstLord);
+  const lord = state.characters.lord_harmon;
+  if (lordWarrant && lord && lord.status === 'alive' && !lordWarrant.summoned && state.player.location !== 'lord_castle' && !Gates.atClosedCastleGate(state)) {
+    lordWarrant.summoned = true;
+    if (lord.location !== state.player.location) {
+      lord.location = state.player.location; lord.hidden = false;
+      lord.orders = { duty: 'arrest', assignedBy: 'lord_harmon', target: 'player', reason: 'slander against his house', priority: 2 };
+      const guard = (state.roster || []).map(id => state.characters[id]).find(ch => ch && ch.status === 'alive' && !ch.hidden && isGuardChar(state, ch) && !(Number(ch.incapacitatedUntil) > t) && ch.location !== state.player.location);
+      if (guard) { guard.location = state.player.location; guard.orders = { duty: 'arrest', assignedBy: 'lord_harmon', target: 'player', reason: 'slander against the Lord', priority: 2 }; }
+      out.events.push(mkEvent('LORD_COMES', 'lord_harmon', ['player'], state.player.location, { text: 'Lord Harmon hears of the slander against his house and comes at once with the watch to ' + (LOC_LABEL[state.player.location] || state.player.location) + '.', warrantId: lordWarrant.id }));
+    }
+  }
+
   // 4) The watch enforces open warrants when face to face with the player (one attempt per turn).
   const eligible = state.legal.warrants.filter(w => w.status === 'open' && (w.turn < t || (w.issuedBy === 'lord_harmon' && w.turn <= t)));
   if (eligible.length && c.arrest.lastAttemptTurn !== t && !state.pendingEnding) {
-    const guardsHere = (state.roster || []).map(id => state.characters[id]).filter(ch => ch && ch.status === 'alive' && !ch.hidden && ch.location === state.player.location && isGuardChar(state, ch));
+    const guardsHere = (state.roster || []).map(id => state.characters[id]).filter(ch => ch && ch.status === 'alive' && !ch.hidden && ch.location === state.player.location && isGuardChar(state, ch) && !(Number(ch.incapacitatedUntil) > t));
     if (guardsHere.length) {
       const guard = guardsHere[0];
       const warrant = eligible[0];
@@ -161,7 +183,7 @@ function tick(state, turn) {
       if (r && r.ok && r.result && r.result.arrested) {
         warrant.status = 'served'; warrant.servedTurn = t;
         for (const w of state.legal.warrants) if (w.status === 'open') { w.status = 'served'; w.servedTurn = t; }
-        out.ending = state.pendingEnding || null;
+        out.ending = null;
         return out;
       }
       // on a failed attempt executeTool already logged DETAIN_FAILED (with text); the warrant stays open for next turn.
@@ -171,13 +193,10 @@ function tick(state, turn) {
       c.arrest.lastAttemptTurn = t;
       c.arrest.attempts += 1;
       const reason = warrant.reason || warrant.type || 'your crimes';
-      state.player.arrested = true;
-      state.flags.playerArrested = true;
-      state.pendingEnding = { reason: 'arrested', text: 'The gate guard at the Black Keep recognizes you from the watch report and seizes you for ' + reason + '. The cells under the keep close on you until the Lord rules on what you did.', npc: 'lord_harmon' };
-      state.endingReason = state.pendingEnding;
-      for (const w of state.legal.warrants) if (w.status === 'open') { w.status = 'served'; w.servedTurn = t; }
+      const text = 'The gate guard at the Black Keep recognizes you from the watch report and seizes you for ' + reason + '. You are locked in the cells under the keep.';
+      const jr = Jail.jailPlayer(state, { by: 'the keep gate guard', byId: 'gate_guard', reason, turn: t, nights: 3, text });
       out.events.push(mkEvent('ARREST', 'gate_guard', ['player'], 'lord_castle', { target: 'player', reason, text: 'The gate guard seizes you on the keep step.' }));
-      out.ending = state.pendingEnding;
+      out.ending = null;
       return out;
     }
   }
