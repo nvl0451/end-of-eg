@@ -3,6 +3,7 @@
 'use strict';
 const Gates = require('./gates.js');
 const Jail = require('./jail.js');
+const Watch = require('./watch.js');
 const LOC_LABEL = { tavern: 'the Gilded Ram', village_square: 'the square', stables: 'the stables', herbalist_shack: "the herbalist's shack", lord_castle: 'the keep', forest: 'the forest' };
 
 function ensure(state) {
@@ -150,18 +151,16 @@ function tick(state, turn) {
     out.events.push(mkEvent('WARRANT', 'lord_harmon', ['player'], loc, { text: 'Lord Harmon has run out of patience. He orders the watch to arrest you on sight.', warrantId: w.id, by: 'lord_harmon', reason: w.reason }));
   }
 
-  // 3b) Slander against the Lord: he hears of it at once and comes with the watch to confront the slanderer.
+  // 3b) Slander against the Lord: he stays in the keep and sends the watch — a decree, a bounty, writs and patrols.
   const lordWarrant = state.legal.warrants.find(w => w.status === 'open' && w.againstLord && !w.summoned);
-  const lord = state.characters.lord_harmon;
-  if (lordWarrant && lord && lord.status === 'alive' && !lordWarrant.summoned && state.player.location !== 'lord_castle' && !Gates.atClosedCastleGate(state)) {
+  if (lordWarrant) {
     lordWarrant.summoned = true;
-    if (lord.location !== state.player.location) {
-      lord.location = state.player.location; lord.hidden = false;
-      lord.orders = { duty: 'arrest', assignedBy: 'lord_harmon', target: 'player', reason: 'slander against his house', priority: 2 };
-      const guard = (state.roster || []).map(id => state.characters[id]).find(ch => ch && ch.status === 'alive' && !ch.hidden && isGuardChar(state, ch) && !(Number(ch.incapacitatedUntil) > t) && ch.location !== state.player.location);
-      if (guard) { guard.location = state.player.location; guard.orders = { duty: 'arrest', assignedBy: 'lord_harmon', target: 'player', reason: 'slander against the Lord', priority: 2 }; }
-      out.events.push(mkEvent('LORD_COMES', 'lord_harmon', ['player'], state.player.location, { text: 'Lord Harmon hears of the slander against his house and comes at once with the watch to ' + (LOC_LABEL[state.player.location] || state.player.location) + '.', warrantId: lordWarrant.id }));
-    }
+    try {
+      out.events.push(Watch.decree(state, { turn: t, reason: lordWarrant.reason || 'slander against Lord Harmon', location: state.player.location }));
+      // the Lord rules from the keep and never chases anyone himself
+      const lord = state.characters.lord_harmon;
+      if (lord && lord.status === 'alive' && lord.location !== 'lord_castle' && !(Number(lord.incapacitatedUntil) > t)) lord.location = 'lord_castle';
+    } catch { /* ignore */ }
   }
 
   // 4) The watch enforces open warrants when face to face with the player (one attempt per turn).
@@ -199,6 +198,12 @@ function tick(state, turn) {
       return out;
     }
   }
+  // 5) The Lord's watch: moves on the last-known location, challenges a visible culprit, and seizes them next turn if they are still there.
+  try {
+    const wfx = Watch.tick(state, t);
+    for (const evt of (wfx.events || [])) out.events.push(evt);
+    if (wfx.jailed) { out.ending = null; out.jailed = true; return out; }
+  } catch { /* ignore */ }
   return out;
 }
 

@@ -25,10 +25,13 @@ Allowed effects (closed set; anything else is rejected):
 {"type":"move","target":"entrant"|"all"|"witnesses","to":locationId}
 {"type":"affect","target":"entrant"|"all"|"witnesses","deltas":{"fear":-0.25..0.25,"anger":-0.25..0.25,"trust":-0.25..0.25,"suspicion":-0.25..0.25}}
 {"type":"heat","delta":-2..2}
+{"type":"dispel","target":"ward"}  (breaks hostile magical wards/circles at the location, e.g. counter-ritual, torn ward-lines)
 Semantics:
 - "enter": the thing waits at its location; when someone other than the creator arrives there later, the effects hit the first entrant ("entrant" = that character, "witnesses" = the others present, "all" = everyone present except the creator). It is consumed after one trigger. Use this for traps, lures, wards, rigged devices, barricades, hidden snares.
 - "now": it happens immediately this turn. "entrant"/"witnesses"/"all" act on the people present (except the creator). Use this for stunts, performances, tricks, immediate rituals, spectacles.
 - "affect" changes how those present feel (fear, anger, trust, suspicion); "heat" shifts the player's notoriety.
+- "dispel" is for breaking a ward/circle at the location (tearing the lines, spilling the salt, a counter-charm).
+- The kernel sets the player's improvising up/off without a dice roll: plan-based traps, devices, stunts and counter-rituals work as authored, scaled only by what is plausible here.
 Rules:
 - Stay inside what THIS player, with these skills, inventory, location and people, could plausibly pull off in one turn. No summoning items or armies out of nothing, no magic from nowhere; named characters only die if truly plausible with what is at hand (lethal true is rare; usually lethal false, damage 4-15, max 25).
 - A ridiculous stunt (acrobatics, mockery, a boast, a spectacle) still happens: make it a "now" stunt with bounded social effects (affect and/or heat) rather than refusing.

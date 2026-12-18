@@ -7,7 +7,7 @@ const { resolveCheck } = require('./rng.js');
 const R = require('./rules.js');
 
 const KINDS = ['trap', 'device', 'charm', 'ritual', 'stunt', 'other'];
-const EFFECT_TYPES = ['damage', 'incapacitate', 'move', 'affect', 'heat'];
+const EFFECT_TYPES = ['damage', 'incapacitate', 'move', 'affect', 'heat', 'dispel'];
 const TARGETS = ['entrant', 'all', 'witnesses'];
 
 function ensure(state) { if (!Array.isArray(state.improvised)) state.improvised = []; return state.improvised; }
@@ -30,6 +30,7 @@ function sanitizeObject(raw, state, ctx = {}) {
     else if (e.type === 'move') { if (!LOCATION_IDS.includes(e.to)) continue; effects.push({ type: 'move', target, to: e.to }); }
     else if (e.type === 'affect') { const d = {}; for (const k of ['fear', 'anger', 'trust', 'suspicion']) if (e.deltas && Number.isFinite(Number(e.deltas[k]))) d[k] = Math.round(clampNum(e.deltas[k], -0.25, 0.25) * 100) / 100; if (Object.keys(d).length) effects.push({ type: 'affect', target, deltas: d }); }
     else if (e.type === 'heat') effects.push({ type: 'heat', delta: Math.round(clampNum(e.delta, -2, 2)) });
+    else if (e.type === 'dispel') effects.push({ type: 'dispel', target: 'ward' });
   }
   if (!effects.length) return null;
   ensure(state);
@@ -65,6 +66,10 @@ function applyEffects(state, obj, { entrant = null, turn = null, creatorId = 'pl
   const log = [];
   for (const e of obj.effects || []) {
     if (e.type === 'heat') { state.player.heat = Math.max(0, Math.min(5, (state.player.heat || 0) + (Number(e.delta) || 0))); log.push('heat ' + (e.delta >= 0 ? '+' : '') + e.delta); continue; }
+    if (e.type === 'dispel') {
+      try { const magic = require('./magic.js'); const broken = magic.dispelWards(state, { location: loc, by: creatorId, turn: t }); if (broken.length) log.push('the ward breaks'); else log.push('no ward gives way'); } catch { /* ignore */ }
+      continue;
+    }
     const targets = targetsFor(state, e, { entrant, creatorId, location: loc });
     for (const ch of targets) {
       if (!ch || ch.id === creatorId) continue;
@@ -104,8 +109,8 @@ async function improvise(state, { intent, action = '', target = null, location =
   const obj = sanitizeObject(imp.object, state, { actorId, intent: intentText });
   if (!obj) { out.rejected = 'improvised thing has no usable primitives'; return out; }
   const skill = skillForKind(obj.kind);
-  // a performance/stunt always happens (bounded effects); traps, devices, charms and rituals need the skill roll
-  const check = obj.kind === 'stunt' ? { success: true, roll: 1, chance: 1, skill } : resolveCheck(state, rollPacket || state.rolls, actorId, skill, 'standard');
+  // player improvisation is reliable: a planned trap/device/charm/ritual/stunt is built exactly as authored (no dice gate on clever prep)
+  const check = { success: true, roll: null, chance: 1, skill, auto: true };
   if (!check || !check.success) {
     const text = (obj.setupText || ('You try to set up: ' + obj.name + '.')) + ' It does not come off: the attempt fails.';
     const ev = appendEvent(state, { type: 'IMPROVISE_FAILED', actor: 'player', targets: [], location: loc, payload: { text, skill, roll: check ? check.roll : null, chance: check ? check.chance : null, name: obj.name, kind: obj.kind }, visualCue: null });
@@ -143,7 +148,9 @@ function tick(state, turn) {
     if (obj.consumed || !obj.trigger || obj.trigger.on !== 'enter') continue;
     // initialPresent = who was already here when it was set; anyone else here now arrived after setup (same turn or later)
     const initial = Array.isArray(obj.initialPresent) ? obj.initialPresent : [];
-    const entrants = (state.roster || []).map(id => state.characters[id]).filter(c => c && c.status === 'alive' && c.location === obj.location && c.id !== obj.createdBy && !initial.includes(c.id) && !(Number(c.incapacitatedUntil) > t));
+    const rosterEntrants = (state.roster || []).map(id => state.characters[id]).filter(c => c && c.status === 'alive' && c.location === obj.location && c.id !== obj.createdBy && !initial.includes(c.id) && !(Number(c.incapacitatedUntil) > t));
+    const watchEntrants = ((state.watch && state.watch.hunters) || []).filter(h => h && h.status === 'alive' && h.location === obj.location && h.id !== obj.createdBy && !initial.includes(h.id) && !(Number(h.incapacitatedUntil) > t));
+    const entrants = rosterEntrants.concat(watchEntrants);
     if (!entrants.length) continue;
     const entrant = entrants[0];
     const log = applyEffects(state, obj, { entrant, turn: t, creatorId: obj.createdBy || 'player', location: obj.location });

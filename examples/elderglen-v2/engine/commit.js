@@ -150,8 +150,12 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
         try { const CON = require('./consequences.js'); if (CON.isBarredFromTavern(state, turn)) return rejectResult(actorId, name, 'you are barred from the Gilded Ram until turn ' + CON.tavernBanUntil(state)); } catch { /* ignore */ }
       }
       if (state.duel && state.duel.active && (actorId === 'player' || state.duel.opponent === actorId)) return rejectResult(actorId, name, 'you cannot walk away from a deathmatch');
+      if (actorId === 'lord_harmon' && to !== 'lord_castle') {
+        try { const Wt = require('./watch.js'); const openLord = ((state.legal && state.legal.warrants) || []).some(w => w.status === 'open' && w.againstLord); if (Wt.hasActiveHunt(state) || openLord) return rejectResult(actorId, name, 'the Lord rules from the keep; the watch does the chasing'); } catch { /* ignore */ }
+      }
       const from = actor.location;
       if (to !== from) {
+        try { const w = require('./magic.js').rootingWard(state, actorId, from); if (w) return rejectResult(actorId, name, 'the ward "' + w.label + '" holds your feet here — break the circle first'); } catch { /* ignore */ }
         actor.location = to; actor.hidden = false;
         if (actorId === 'player') { state.visual.sceneId = to; res.visualCues.push({ type: 'SCENE', location: to }); }
         else res.visualCues.push({ type: 'NPC_MOVE', actor: actorId, from, to });
@@ -343,6 +347,7 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
       break;
     }
     case 'HIDE': {
+      try { const w = require('./magic.js').rootingWard(state, actorId, loc); if (w) return rejectResult(actorId, name, 'the ward "' + w.label + '" leaves no shadow to hide in'); } catch { /* ignore */ }
       actor.hidden = true;
       if (args.stealthCheck) { /* hidden flag already covers detection in this deterministic core */ }
       pushEvent(state, res, { type: 'HIDE', actor: actorId, location: loc, visibility: 'private:' + actorId, payload: { spot: str(args.spot, 80) }, visualCue: { type: 'HIDE', actor: actorId } });
@@ -380,7 +385,8 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
         const freshCrime = ((state.legal && state.legal.crimes) || []).some(cr => cr.actor === 'player' && cr.turn === turn && (cr.witnesses || []).includes(actorId));
         if (!openWarrant && !freshCrime) return rejectResult(actorId, name, 'no warrant or witnessed crime — cannot detain the stranger');
       }
-      const check = resolveCheck(state, rollPacket, actorId, 'combat', 'standard');
+      const check = resolveCheck(state, rollPacket, actorId, 'combat', 'standard') || { roll: null, chance: 1, success: true };
+      if (targetId === 'player' && actorId !== 'player') check.success = true; // the watch seizes a wanted culprit holding still; no dice death
       const reason = str(args.reason || 'detained', 100);
       if (check.success) {
         if (targetId === 'player') {
@@ -406,9 +412,10 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
     }
     case 'ATTACK': {
       const targetIdRaw = args.target;
-      const targetId = targetIdRaw === 'player' ? 'player' : (state.characters[targetIdRaw] ? targetIdRaw : null);
+      const hunter = targetIdRaw && targetIdRaw !== 'player' ? (((state.watch && state.watch.hunters) || []).find(h => h.id === targetIdRaw)) || null : null;
+      const targetId = targetIdRaw === 'player' ? 'player' : (state.characters[targetIdRaw] ? targetIdRaw : (hunter ? targetIdRaw : null));
       if (!targetId || targetId === actorId) return rejectResult(actorId, name, 'invalid target');
-      const target = getActor(state, targetId);
+      const target = targetId === 'player' ? state.player : (state.characters[targetId] || hunter);
       if (!target || (target.status && target.status !== 'alive')) return rejectResult(actorId, name, 'target is not available');
       if (target.location !== loc) return rejectResult(actorId, name, 'target is not here');
       if (state.duel && state.duel.active) {
@@ -427,7 +434,8 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
         res.result = { opponent: actorId, stakes: state.duel.stakes };
         break;
       }
-      const check = resolveCheck(state, rollPacket, actorId, 'combat', args.difficulty || 'standard');
+      const check = resolveCheck(state, rollPacket, actorId, 'combat', args.difficulty || 'standard') || { roll: 50, chance: 1, success: true };
+      if (actorId === 'player') { state.player.hidden = false; check.success = true; check.auto = true; }
       const dmg = check.success ? Math.max(4, Math.round(10 + (check.roll % 12) + ((getActor(state, actorId).skills.combat || 0) * 2.5))) : 0;
       if (dmg) { target.hp = Math.max(0, (target.hp == null ? 100 : target.hp) - dmg); if (target.hp <= 0) { target.status = 'dead'; target.mode = 'dead'; target.hidden = false; } }
       target.affect.anger = round2(clamp(target.affect.anger + (dmg ? 0.4 : 0.2), 0, 1));

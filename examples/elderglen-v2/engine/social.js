@@ -220,6 +220,8 @@ function resolveRoom(state, { text = '', volume = 'public', turn = null, hint = 
   s.last = { target: speaker.id, outcome: 'outburst', turn: t };
   // word of a public outburst reaches the keep and the watch even when they were not in the room
   try { require('./rules.js').tellTheWatch(state, 'Word reaches the keep: the stranger is shouting ' + (insult ? 'insults and filth' : 'at the top of their voice') + ' at ' + (LOC_LABEL[loc] || loc) + '.', { source: 'rumour', aboutPlayer: true, location: loc }); } catch { /* ignore */ }
+  // persistent public disorder brings the watch out too
+  if (state.player.heat >= 3) { try { require('./watch.js').reportCrime(state, { location: loc, reason: 'disturbing the peace at ' + (LOC_LABEL[loc] || loc), severity: 'capital', turn: t }); } catch { /* ignore */ } }
   return { outcome: 'outburst', success: false, events, result };
 }
 module.exports = { ensure, resolve, resolveRoom, publicView, RIVALS, organicHint, pickTalkClue };

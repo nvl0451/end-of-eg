@@ -150,7 +150,7 @@ test('a minor crime (theft) is served: release after 3 nights with no execution'
   assert.equal(s.pendingEnding, undefined);
 });
 
-test('NPC DETAIN(player) / THREATEN(player) work directly; a failed detention raises heat and keeps the warrant open', () => {
+test('NPC DETAIN(player) / THREATEN(player): without cause rejected, with an open warrant the seizure is deterministic (no dice) and jails; THREATEN works', () => {
   const s = mk(41001, 9);
   const gid = guardOf(s); const guard = s.characters[gid]; guard.location = 'tavern';
   // without a warrant or a witnessed crime from this turn an NPC cannot seize the player
@@ -158,18 +158,11 @@ test('NPC DETAIN(player) / THREATEN(player) work directly; a failed detention ra
   assert.equal(noCause.ok, false); assert.match(noCause.rejected, /no warrant|witnessed crime/i);
   // the watch has an open warrant for an earlier assault
   s.legal.warrants.push({ id: 'warrant_1', crimeId: null, type: 'assault', turn: 8, status: 'open', reason: 'assault at tavern' });
-  // failed attempt: roll 100 never succeeds; the player has no affect object, so the failure path must not crash
-  const fail = executeTool(s, gid, 'DETAIN', { target: 'player', reason: 'assault' }, ctx(s, 9, { [gid]: 100 }));
-  assert.equal(fail.ok, true); assert.equal(fail.result.arrested, false);
-  const heatAfterFail = s.player.heat;
-  const df = s.eventLog.filter(e => e.turn === 9 && e.type === 'DETAIN_FAILED');
-  assert.equal(df.length, 1); assert.match(df[0].payload.text, /twist free|still stands/);
-  // successful attempt
-  const ok = executeTool(s, gid, 'DETAIN', { target: 'player', reason: 'insulting the Lord' }, ctx(s, 9, { [gid]: 1 }));
+  // even with an atrocious combat roll the NPC seizes the wanted player: no dice decides whether the arrest lands
+  const ok = executeTool(s, gid, 'DETAIN', { target: 'player', reason: 'assault at tavern' }, ctx(s, 9, { [gid]: 100 }));
   assert.equal(ok.ok, true); assert.equal(ok.result.arrested, true);
   assert.ok(s.player.jailed && s.player.jailed.untilTurn === 12, 'NPC DETAIN(player) jails for 3 nights: ' + JSON.stringify(s.player.jailed));
   assert.equal(s.pendingEnding, undefined);
-  assert.ok(heatAfterFail >= 1);
   // a Lord threatening the player is no longer rejected as an invalid target
   const s2 = mk(41001, 10);
   s2.characters.lord_harmon.location = 'tavern';
@@ -189,38 +182,33 @@ test('high Lord patience and open defiance issue a Lord arrest warrant', () => {
   assert.equal(s.flags.lordArrestOrder, true);
 });
 
-test('slander against the Lord is a crime: the referee read opens a warrant, the Lord comes at once with the watch, next turn the watch jails the player', () => {
+test('slander against the Lord: the referee read opens a warrant; the Lord stays in the keep, signs a decree, and the watch comes for the player; next turn they jail him', () => {
   const s = mk(41001, 1);
-  const gid = guardOf(s);
-  // put the player in the square with the Lord at the castle and the guard at the tavern: only the Lord should arrive at once
   s.player.location = 'village_square';
   s.characters.lord_harmon.location = 'lord_castle';
-  s.characters[gid].location = 'tavern';
   const c1 = ctx(s, 1);
   c1.read = { hostile: true, approach: 'insult', defamesLord: true, targets: {} };
   const say = executeTool(s, 'player', 'SAY', { text: 'Lord Harmon is a tyrant and a bastard, his wife rules his bed and his house.', volume: 'public' }, c1);
   assert.equal(say.ok, true);
-  assert.ok(say.result.slander && say.result.slander.crimeId, 'slander crime recorded from the referee read: ' + JSON.stringify(say.result));
+  assert.ok(say.result.slander && say.result.slander.crimeId, 'slander crime recorded from the referee read');
   const w = s.legal.warrants.find(x => x.status === 'open');
-  assert.ok(w && w.againstLord === true && w.type === 'slander', 'open warrant against the Lord: ' + JSON.stringify(w));
+  assert.ok(w && w.againstLord === true && w.type === 'slander');
   assert.equal(s.player.wantedLevel, 1);
-  assert.ok(s.eventLog.some(e => e.type === 'CRIME' || e.type === 'WARRANT'));
   const fx = CON.tick(s, 1);
-  const lc = fx.events.find(e => e.type === 'LORD_COMES');
-  assert.ok(lc, 'the Lord comes at once: ' + JSON.stringify(fx.events));
-  assert.equal(s.characters.lord_harmon.location, 'village_square');
-  assert.equal(s.characters[gid].location, 'village_square', 'the watch comes with him');
-  // he comes once (not teleported back every turn): a later tick with the Lord elsewhere does not yank him again
-  s.characters.lord_harmon.location = 'lord_castle';
-  s.meta.turn = 1; const fx1b = CON.tick(s, 1);
-  assert.equal(fx1b.events.some(e => e.type === 'LORD_COMES'), false);
-  assert.equal(s.characters.lord_harmon.location, 'lord_castle');
-  s.characters.lord_harmon.location = 'village_square';
-  // next turn: the watch detains the wanted slanderer -> cells (game continues)
-  s.meta.turn = 2; s.rolls = rp(s, 2, { [gid]: 1 });
-  CON.tick(s, 2);
-  assert.ok(s.player.jailed, 'jailed after the slander warrant is enforced: ' + JSON.stringify(s.player.jailed));
-  assert.equal(s.player.jailed.sentence, 'death', 'slander against the Lord is a capital charge');
+  const dec = fx.events.find(e => e.type === 'LORD_DECREES');
+  assert.ok(dec && /outlawry|watch/i.test(dec.payload.text), 'the Lord signs a decree instead of leaving the keep: ' + JSON.stringify(fx.events.map(e => e.type)));
+  assert.equal(fx.events.some(e => e.type === 'LORD_COMES'), false);
+  assert.equal(s.characters.lord_harmon.location, 'lord_castle', 'the Lord does not leave the keep');
+  const Wt = require('../engine/watch.js');
+  assert.equal(Wt.activeHunters(s).length, 2, 'two watchmen are sent');
+  assert.ok(Wt.activeHunters(s).every(h => h.location === 'village_square'), 'the watch reaches the reported scene');
+  assert.ok(fx.events.some(e => e.type === 'WATCH_CHALLENGE'), 'the watch challenges the visible culprit once');
+  assert.equal(s.player.jailed, undefined, 'no seizure in the arrival turn');
+  // next turn without moving/hiding/stopping them: seized deterministically (no dice)
+  s.meta.turn = 2;
+  const fx2 = CON.tick(s, 2);
+  assert.ok(s.player.jailed, 'jailed on the following turn: ' + JSON.stringify(s.player.jailed));
+  assert.equal(s.player.jailed.sentence, 'death');
   assert.equal(s.meta.phase, 'playing');
   // no escape: the execution falls on the deadline turn
   const due = s.player.jailed.untilTurn;
@@ -229,16 +217,16 @@ test('slander against the Lord is a crime: the referee read opens a warrant, the
   assert.ok(s.pendingEnding && s.pendingEnding.reason === 'executed');
 });
 
-test('jail: serving time releases the player; a successful stealth/combat/charm escape breaks out, a failed attempt adds a night', () => {
+test('jail: serving time releases the player; a successful stealth/combat/charm escape breaks out, a failed attempt just costs the turn (no extra night)', () => {
   // release path is covered above; here test escape mechanics directly
   const Jail = require('../engine/jail.js');
   const s = mk(41001, 9);
   Jail.jailPlayer(s, { by: 'the watch', byId: 'guard_adder', reason: 'assault', turn: 9, nights: 3 });
   assert.equal(s.player.jailed.untilTurn, 12);
-  // failed escape: roll 100 always fails -> +1 night
+  // failed escape: the deadline stays where it was (the escape attempt uses an easy check and no longer adds a night)
   const fail = Jail.attemptEscape(s, { approach: 'stealth', rollPacket: rp(s, 9, { player: 100 }), turn: 9 });
   assert.equal(fail.escaped, false);
-  assert.equal(s.player.jailed.untilTurn, 13);
+  assert.equal(s.player.jailed.untilTurn, 12);
   assert.ok(s.eventLog.some(e => e.type === 'JAIL_ESCAPE_FAILED'));
   // successful escape with a forced low roll -> free in the square, escape warrant opened, watch told
   const s2 = mk(41001, 9);
@@ -300,3 +288,4 @@ test('buildHistory returns the whole saved transcript (action, narration, dialog
   assert.equal(h[1].dialogue[0].name, 'You');
   assert.ok(h[1].events.some(e => e.type === 'ROOM_REACTS' && /Bram turns on you/.test(e.text)));
 });
+

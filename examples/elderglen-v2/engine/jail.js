@@ -40,7 +40,7 @@ function attemptEscape(state, { approach = 'stealth', rollPacket = null, turn = 
   const t = turn == null ? ((state.meta && state.meta.turn) || 0) : turn;
   if (!isJailed(state)) return { ok: false, escaped: false, why: 'not_jailed' };
   const skill = ['stealth', 'combat', 'charm'].includes(approach) ? approach : 'stealth';
-  const check = resolveCheck(state, rollPacket, 'player', skill, 'standard');
+  const check = resolveCheck(state, rollPacket, 'player', skill, 'easy');
   const j = state.player.jailed;
   if (check && check.success) {
     const by = j.byName || j.by || 'the watch';
@@ -53,12 +53,11 @@ function attemptEscape(state, { approach = 'stealth', rollPacket = null, turn = 
     try { R.tellTheWatch(state, 'Watch report: the stranger escaped the cells under the keep (' + skill + ') and is in the square.', { source: 'watch', aboutPlayer: true, location: 'village_square' }); } catch { /* ignore */ }
     return { ok: true, escaped: true, approach: skill, eventId: ev.id, text: msg, check: { roll: check.roll, chance: check.chance, skill } };
   }
-  j.untilTurn = (j.untilTurn || t) + 1;
-  if (j.sentence === 'death') j.executionTurn = j.untilTurn;
+  // a failed attempt costs the turn, not extra nights: the sentence and deadline stay as they were
   const msg = j.sentence === 'death'
-    ? ('The escape attempt fails (' + skill + '). The guards drag you back to the cell and add a night; you are now due to hang on turn ' + j.untilTurn + ' unless you get out before then.')
-    : ('The escape attempt fails (' + skill + '). The guards drag you back to the cell and add a night to your stay; the cell opens on turn ' + j.untilTurn + '.');
-  const ev = appendEvent(state, { type: 'JAIL_ESCAPE_FAILED', actor: 'player', targets: [], location: state.player.location, payload: { text: msg, approach: skill, sentence: j.sentence || 'release', untilTurn: j.untilTurn, executionTurn: j.sentence === 'death' ? j.untilTurn : null, roll: check ? check.roll : null, chance: check ? check.chance : null }, visualCue: null });
+    ? ('The escape attempt fails (' + skill + '). The guards haul you back to the cell; the hangman still comes on turn ' + j.untilTurn + ' — try another way before then.')
+    : ('The escape attempt fails (' + skill + '). The guards haul you back to the cell; the door still opens on turn ' + j.untilTurn + '.');
+  const ev = appendEvent(state, { type: 'JAIL_ESCAPE_FAILED', actor: 'player', targets: [], location: state.player.location, payload: { text: msg, approach: skill, sentence: j.sentence || 'release', untilTurn: j.untilTurn, executionTurn: j.sentence === 'death' ? j.untilTurn : null, roll: check ? check.roll : null, chance: check ? check.chance : null, retryable: true }, visualCue: null });
   return { ok: true, escaped: false, approach: skill, untilTurn: j.untilTurn, eventId: ev.id, text: msg, check: check ? { roll: check.roll, chance: check.chance, skill } : null };
 }
 

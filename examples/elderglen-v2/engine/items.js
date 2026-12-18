@@ -65,6 +65,15 @@ function applyEffect(state, actorId, targetId, effect, ctx) {
     if (effect.targetConditionAdd !== undefined) addConditions(other, effect.targetConditionAdd, true);
     if (effect.targetConditionRemove !== undefined) addConditions(other, effect.targetConditionRemove, false);
   }
+  // working magic: "warded" raises a real ward over the caster's location; well_tainted poisons the well there
+  const condAdd = Array.isArray(effect.conditionAdd) ? effect.conditionAdd : (effect.conditionAdd !== undefined ? [effect.conditionAdd] : []);
+  const condTarget = Array.isArray(effect.targetConditionAdd) ? effect.targetConditionAdd : (effect.targetConditionAdd !== undefined ? [effect.targetConditionAdd] : []);
+  if (condAdd.includes('warded') || condTarget.includes('warded')) {
+    try { require('./magic.js').raiseWard(state, { ownerId: actorId, location: actor.location, turn: state.meta.turn, label: actorId === 'player' ? 'Your ward' : ((actor.name || actorId) + "'s ward") }); } catch { /* ignore */ }
+  }
+  if (effect.flag === 'well_tainted') {
+    try { require('./magic.js').taintWell(state, { by: actorId, location: actor.location, turn: state.meta.turn }); } catch { /* ignore */ }
+  }
   if (effect.affect !== undefined) {
     const tgt = other ? targetId : (actorId !== 'player' ? actorId : null);
     if (tgt) { const res = R.addAffect(state, tgt, effect.affect); if (res && Object.keys(res).length) outcomeBits.push('affect'); }

@@ -58,6 +58,8 @@ Rules:
 - STORY_ERRAND when the player gathers herbs or rowan, gets a spy cloak, works a shift for coin, files a report lead, or waits for day/night (kind: forest_herb|rowan_twig|spy_cloak|coin|report|wait). STORY_SOCIAL for a deliberate social approach with a target (act: socialize|favor|pay|threaten|present|ask). READ_OMEN when the player reads an omen.
 - If the context says the keep gate is SHUT, Lord and Lady Harmon are inside and NOT present: speaking to them from the gate is SAY without target (the gate guard hears it). When the gate is open they are present normally.
 - EPIC_ACT is ONLY for an active epic boss confrontation (EG_EPICS); otherwise epic stunts/performances go to IMPROVISE.
+- Breaking, tearing, scratching out or dispelling a magical ward/circle is IMPROVISE{intent:'break the ward'} (the improviser adds the dispel primitive). Watchmen are valid ATTACK targets by their ids from 'Watchmen here' (watch_1, watch_2).
+- The Lord stays in his keep; never emit MOVE for lord_harmon.
 - IMPROVISE{intent, target?, location?}: use when the player tries to create, set, build, rig, perform or improvise something not covered by the other tools — a trap, snare, lure, ward, charm, ritual, barricade, distraction, spectacle, acrobatic stunt, trick, a clever device. Put the player's own intent in one concrete sentence ("set a hidden trap on the square for the guards", "perform a triple backflip to impress the room"). The kernel's improviser will compose the actual object/effect from generic primitives and it will exist in the world and react to others. Never drop a wild idea — pass it to IMPROVISE.
 - If the player is JAILED (cells under the keep): the kernel reads escape/wait/talk/bribe itself; return WAIT{reason:"in the cells"} for any non-escape action.
 - SHARE_RUMOR/LIE only when the player deliberately spreads a rumour or a lie.
@@ -111,6 +113,7 @@ function finalizeIntents(rawList, state, rawAction = '') {
   return out;
 }
 
+function isWatchHunterId(state, id) { return !!((state.watch && state.watch.hunters) || []).some(h => h.id === id); }
 function validateIntents(list, state) {
   const valid = [], errors = [];
   for (const it of list) {
@@ -118,7 +121,7 @@ function validateIntents(list, state) {
     if (!v.ok) { errors.push(it.tool + ' (' + v.reason + ')'); continue; }
     const args = v.args || {};
     if (TARGETED.includes(it.tool)) {
-      if (!args.target || (args.target !== 'player' && !state.characters[args.target])) { errors.push(it.tool + ' (target "' + String(args.target || '') + '" is not a roster character id)'); continue; }
+      if (!args.target || (args.target !== 'player' && !state.characters[args.target] && !isWatchHunterId(state, args.target))) { errors.push(it.tool + ' (target "' + String(args.target || '') + '" is not a roster character id or watchman id)'); continue; }
     }
     if (it.tool === 'ATTACK' && args.target === 'player') { errors.push('ATTACK (target must be another character, not yourself)'); continue; }
     valid.push({ tool: it.tool, args });
@@ -143,7 +146,9 @@ function intentContext(state, raw) {
   const gateNote = here === 'lord_castle' ? (atClosedGate ? 'SHUT (castle_in is closed: the player is on the gate step; Lord and Lady Harmon are inside and NOT present/reachable; a guard holds the step)' : 'OPEN (castle_in is open: you are admitted to the keep)') : 'n/a';
   const jailNote = jailed ? `JAILED in the cells under the keep; sentence: ${state.player.jailed.sentence === 'death' ? 'DEATH — execution on turn ' + state.player.jailed.untilTurn + ' unless you escape' : 'release on turn ' + state.player.jailed.untilTurn} (only escape/wait/talk/bribe matter)` : 'no';
   const improvised = (state.improvised || []).filter(o => !o.consumed && o.location === here).map(o => `${o.name} (${o.kind}${o.hidden ? ', hidden' : ''})`).join('; ') || 'none';
-  return `Player action: "${String(raw || '').slice(0, 600)}"\nLocation: ${here}\nKeep gate: ${gateNote}\nJailed: ${jailNote}\nPresent here: ${present.join('; ') || 'none'}\nRoster (all characters): ${roster.join('; ')}\nLocations: ${LOCATION_IDS.join(', ')}\nCarried: ${carried}\nHere items: ${itemsHere}\nImprovised here: ${improvised}\nFound clues: ${(state.clues || []).filter(c => c.found).map(c => c.id + ':' + c.category).join(', ') || 'none'}\nRecent narration: ${recent}`;
+  const watchmenHere = ((state.watch && state.watch.hunters) || []).filter(h => h.status === 'alive' && h.location === here).map(h => `${h.id} (${h.name})`).join('; ') || 'none';
+  const wardHere = ((state.wards || []).filter(w => w.status === 'active' && w.location === here && w.untilTurn > ((state.meta && state.meta.turn) || 0)).map(w => `${w.label} (owner ${w.ownerId})`).join('; ')) || 'none';
+  return `Player action: "${String(raw || '').slice(0, 600)}"\nLocation: ${here}\nKeep gate: ${gateNote}\nJailed: ${jailNote}\nWard here: ${wardHere}\nWatchmen here: ${watchmenHere}\nPresent here: ${present.join('; ') || 'none'}\nRoster (all characters): ${roster.join('; ')}\nLocations: ${LOCATION_IDS.join(', ')}\nCarried: ${carried}\nHere items: ${itemsHere}\nImprovised here: ${improvised}\nFound clues: ${(state.clues || []).filter(c => c.found).map(c => c.id + ':' + c.category).join(', ') || 'none'}\nRecent narration: ${recent}`;
 }
 
 // LLM intent classification: up to 3 rounds (initial + repair rounds driven by concrete validation errors).

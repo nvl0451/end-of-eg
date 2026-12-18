@@ -65,9 +65,9 @@ function chanceFor(state, actorId, skill, difficulty) {
   const lvl = (actor.skills && actor.skills[skill]) || 0;
   const cfgDiff = (state.config && state.config.difficulty) || 'standard';
   const diffMod = cfgDiff === 'forgiving' ? 0.08 : cfgDiff === 'hardboiled' ? -0.07 : 0;
-  const suspicion = actorId === 'player' ? (state.player.suspicion || 0) : 0;
   const mod = visualMods(state, actorId)[skill] || 0;
-  return clamp((DIFFICULTY_BASE[difficulty] ?? 0.65) + lvl * 0.07 + diffMod - suspicion * 0.2 + mod, 0.05, 0.97);
+  // a crime spree's notoriety does not make the player worse at everything: strategy beats stat penalties
+  return clamp((DIFFICULTY_BASE[difficulty] ?? 0.65) + lvl * 0.07 + diffMod + mod, actorId === 'player' ? 0.35 : 0.05, 0.97);
 }
 
 // Resolve a check using ONLY the pre-rolled value from this turn's RollPacket.

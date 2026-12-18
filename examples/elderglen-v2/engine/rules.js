@@ -75,6 +75,7 @@ function addCrime(state, actorId, type, location, witnesses = [], opts = {}) {
       appendEvent(state, { type: 'WARRANT', actor: 'system', location: state.player.location, payload: { text: 'A warrant is sworn against you for ' + warrant.reason + '. The watch will arrest you on sight.', warrantId: warrant.id, reason: warrant.reason, againstLord: !!warrant.againstLord } });
       const whoTold = crime.witnesses.length ? ' before witnesses (' + crime.witnesses.map(w => (state.characters[w] && state.characters[w].name) || w).slice(0, 4).join(', ') + ')' : '';
       tellTheWatch(state, 'Watch report: the stranger committed ' + type + ' at ' + location + whoTold + '. A warrant is sworn for their arrest.', { source: 'watch', aboutPlayer: true, location });
+      try { require('./watch.js').reportCrime(state, { location, reason: (opts.reason || (type + ' at ' + location)), severity: crime.severity, againstLord: !!opts.againstLord, turn: state.meta.turn }); } catch { /* ignore */ }
     }
     // guards who witness a crime get a search order with the player's current last-known location
     for (const w of crime.witnesses) {

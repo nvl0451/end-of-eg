@@ -11,6 +11,8 @@ const SR = require('../engine/showrunner.js');
 const Gates = require('../engine/gates.js');
 const R = require('../engine/rules.js');
 const IMP = require('../engine/improvised.js');
+const Magic = require('../engine/magic.js');
+const Watch = require('../engine/watch.js');
 const { callWithRetry } = require('./call.js');
 
 // Total budget per character agent this turn, and the timeout of one attempt (a stalled call is retried: 3 tries x 9 s).
@@ -52,6 +54,7 @@ HOW YOU WORK
 - If you are with the player (or the player's action brings them to you / you move to them), you may speak with SAY. Otherwise dialogue can address characters where you are, or remain silent.
 - The player's exact words and action for this turn are in scene.playerAction (verbatim), together with scene.playerPublicOutcomes (how the kernel resolved them). Treat scene.playerAction as what the player really said and did in the scene: answer those actual words and react to that actual act, even if a tool result looks different or rejected. Never tell the player they did not say or do what scene.playerAction says.
 - GATES: if observation.scene.gate exists and open is false, the keep gate is shut. When youAreInside is true you are in the hall/keep interior: the player is outside on the gate step and does NOT see or hear you (scene.playerAction is null, presentVisible has no player) — never answer them or act as if they are in the room. When youAreInside is false (a guard on the step) you deal with the player only at the shut gate.
+${ch.id === 'lord_harmon' ? '- You are the Lord of Elderglen. You rule from the keep and never go out personally after the stranger, whatever they shout about you: stay at lord_castle, sign writs and decrees, set bounties, and order the watch and your guards to do the work. Your watch is listed in observation.cityWatch.watch.\n' : ''}- Wards: observation.scene.wards lists active wards at your location (owner, label). Inside someone else's ward you cannot hide and cannot leave; break the circle (counter-ritual or the caster's fall) before you can move. observation.scene.taintedWell / WELL_* events mean the water there is poisoned.
 - Improvised things: observation.scene.improvised lists improvised objects/traps/wards currently at your location that you can perceive (hidden ones are not shown). They are real: if one is set for entrants, walking into that place can trigger it — the kernel applies its effects. If the player is jailed (scene.playerJailed true, no player in presentVisible) they are locked in the cells under the keep and out of your reach.
 - If observation.cityWatch is present (the Lord and his watch), it lists the open warrants and watch reports: detain a wanted stranger on sight (DETAIN {"target":"player"}) ONLY when cityWatch.openWarrants is non-empty or you witnessed their crime this turn — never for mere words, rudeness or a request. You know of their crimes from cityWatch and beliefs.rumorsHeard even if you did not see them yourself; the Lord likewise acts on watch reports (orders/DETAIN), not only on what he sees in his own hall.
 - Stay grounded: never invent characters, places, clues or powers that are not in your observation/history. If you attempt something risky or impossible, the deterministic engine will apply the check/result.
@@ -109,7 +112,7 @@ function buildObservation(state, ch, rollPacket, turn, ctx = {}) {
   const watchLike = ch.id === 'lord_harmon' || R.isWatchAuthority(state, ch);
   const cityWatch = watchLike ? {
     openWarrants: ((state.legal && state.legal.warrants) || []).filter(w => w.status === 'open').map(w => ({ reason: w.reason, turn: w.turn, crimeId: w.crimeId })),
-    wantedLevel: state.player.wantedLevel || 0, heat: state.player.heat || 0
+    wantedLevel: state.player.wantedLevel || 0, heat: state.player.heat || 0, watch: Watch.watchSummary ? Watch.watchSummary(state) : []
   } : undefined;
   return {
     self: { id: ch.id, name: ch.name, location: ch.location, status: ch.status, hp: ch.hp, affect: { ...ch.affect }, mode: ch.mode, strikes: ch.strikes, inventory: [...ch.inventory], hidden: ch.hidden },
@@ -131,6 +134,8 @@ function buildObservation(state, ch, rollPacket, turn, ctx = {}) {
       playerAction: maybePlayerHere ? String(ctx.playerAction || '') : null,
       ...(ch.location === 'lord_castle' ? { gate: { space: 'castle_in', open: Gates.castleGateOpen(state), youAreInside: inside } } : {}),
       ...(improvisedHere.length ? { improvised: improvisedHere } : {}),
+      ...(Magic.wardsAt(state, ch.location).length ? { wards: Magic.wardsAt(state, ch.location) } : {}),
+      ...((state.watch && state.watch.hunters || []).some(h => h.status === 'alive' && h.location === ch.location && !(Number(h.incapacitatedUntil) > ((state.meta && state.meta.turn) || 0))) ? { watchmen: (state.watch.hunters || []).filter(h => h.status === 'alive' && h.location === ch.location).map(h => ({ id: h.id, name: h.name, hp: h.hp })) } : {}),
       playerJailed: !!(state.player && state.player.jailed)
     },
     ...(cityWatch ? { cityWatch } : {}),

@@ -23,6 +23,8 @@ const CON = require('./consequences.js');
 const Gates = require('./gates.js');
 const IMP = require('./improvised.js');
 const Jail = require('./jail.js');
+const Magic = require('./magic.js');
+const Watch = require('./watch.js');
 const { analyzeRead, neutralRead } = require('../agents/read.js');
 
 function eventText(e) {
@@ -53,6 +55,15 @@ function eventText(e) {
     case 'IMPROVISED': return p.text || `${p.name || 'An improvised act'} happens.`;
     case 'IMPROVISED_TRIGGERED': return p.text || `The improvised ${p.name || 'thing'} goes off.`;
     case 'LORD_COMES': return p.text || 'Lord Harmon comes at once with the watch.';
+    case 'LORD_DECREES': return p.text || 'Lord Harmon signs a decree against you and sends the watch.';
+    case 'WATCH_MOVES': return p.text || 'A watchman follows the watch report.';
+    case 'WATCH_CHALLENGE': return p.text || 'A watchman spots you and orders you to stand still.';
+    case 'WATCH_FINDS_YOU': return p.text || 'A watchman finds your hiding place.';
+    case 'WARD_RAISED': return p.text || 'A ward closes over the room.';
+    case 'WARD_BROKEN': return p.text || 'A ward breaks.';
+    case 'WARD_REVEALS': return p.text || 'The ward strips your hiding place away.';
+    case 'WELL_TAINTED': return p.text || 'The well is poisoned.';
+    case 'WELL_POISONED': return p.text || 'Someone drinks from the poisoned well.';
     case 'JAILED': return p.text || 'You are locked in the cells under the keep.';
     case 'RELEASED': return p.text || 'You are released from the cells.';
     case 'JAIL_ESCAPE': return p.text || 'You escape from the cells.';
@@ -331,7 +342,12 @@ async function finalizeTurnWithDirector(state, pending, client) {
     const ev = appendEvent(state, evt);
     if (ev.visualCue) pending.cues.push(ev.visualCue);
   }
-  // improvised objects (traps, wards, rigged devices) fire after all moves/commands of this turn
+  // working magic: wards reveal/expire, poisoned wells sicken, then improvised objects fire
+  const magicFx = Magic.tick(state, pending.turn);
+  for (const evt of (magicFx.events || [])) {
+    const ev = appendEvent(state, evt);
+    if (ev && ev.visualCue) pending.cues.push(ev.visualCue);
+  }
   const impFx = IMP.tick(state, pending.turn);
   for (const evt of (impFx.events || [])) {
     const ev = appendEvent(state, evt);

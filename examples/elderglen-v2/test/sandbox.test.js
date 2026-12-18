@@ -147,14 +147,15 @@ test('improviser "now" stunt happens immediately with bounded social effects (no
   assert.equal(rStunt.ok, true);
   assert.equal(rStunt.result.triggered, true);
   assert.ok(sStunt.eventLog.some(e => e.type === 'IMPROVISED'));
-  // a charm/ritual DOES roll (charm skill): a failed roll produces IMPROVISE_FAILED and no effects
-  const failClient = { async call() { return { json: { ok: true, object: { name: 'Lucky charm', description: 'A knotted charm.', setupText: 'You knot a charm and speak over it.', triggerText: 'The charm glows and warms the room toward you.', kind: 'charm', location: 'village_square', hidden: false, trigger: { on: 'now' }, effects: [{ type: 'affect', target: 'witnesses', deltas: { trust: 0.1 } }] } }, entry: { ok: true } }; } };
+  // a charm/ritual is ALSO reliable for the player: no dice gate on clever preparation
+  const charmClient = { async call() { return { json: { ok: true, object: { name: 'Lucky charm', description: 'A knotted charm.', setupText: 'You knot a charm and speak over it.', triggerText: 'The charm glows and warms the room toward you.', kind: 'charm', location: 'village_square', hidden: false, trigger: { on: 'now' }, effects: [{ type: 'affect', target: 'witnesses', deltas: { trust: 0.1 } }] } }, entry: { ok: true } }; } };
   const s2 = mk(41001, 4); s2.player.location = 'village_square';
   s2.rolls = rp(s2, 4, { player: 100 });
-  const r2 = await IMP.improvise(s2, { intent: 'make a lucky charm', action: 'I knot a lucky charm.', client: failClient, turn: 4, rollPacket: s2.rolls });
-  assert.equal(r2.ok, false);
-  assert.ok(s2.eventLog.some(e => e.type === 'IMPROVISE_FAILED'));
-  assert.ok(!s2.eventLog.some(e => e.type === 'IMPROVISED'));
+  const r2 = await IMP.improvise(s2, { intent: 'make a lucky charm', action: 'I knot a lucky charm.', client: charmClient, turn: 4, rollPacket: s2.rolls });
+  assert.equal(r2.ok, true);
+  assert.equal(r2.result.triggered, true);
+  assert.ok(s2.eventLog.some(e => e.type === 'IMPROVISED'));
+  assert.ok(!s2.eventLog.some(e => e.type === 'IMPROVISE_FAILED'));
 });
 
 test('playTurn end-to-end: classifier hint IMPROVISE → improviser builds the trap → guard arrives → the trap goes off in the same turn', async () => {
