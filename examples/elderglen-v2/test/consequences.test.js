@@ -262,6 +262,29 @@ test('death row escape: getting out before the deadline avoids the execution ent
   assert.equal(s.pendingEnding, undefined);
 });
 
+test('execution ends the run through playTurn/ending: death row past the deadline -> phase over, verdict slain, title Hanged in the Square', async () => {
+  const s = mk(41001, 4);
+  Jail.jailPlayer(s, { by: 'the watch', byId: guardOf(s), reason: 'assault', turn: 2, nights: 3, capital: true });
+  assert.equal(s.player.jailed.untilTurn, 5);
+  const client = {
+    async call(req) {
+      if (req.kind === 'intent') return { json: { intents: [{ tool: 'WAIT', args: { reason: 'in the cells' } }] }, entry: { ok: true } };
+      if (req.kind === 'read') return { json: { hostile: false, approach: 'ask', defamesLord: false, targets: {}, jail: { action: 'wait', approach: 'stealth' } }, entry: { ok: true } };
+      if (req.kind === 'character') return { json: { commands: [{ tool: 'WAIT', args: {} }], affect_deltas: {} }, entry: { ok: true } };
+      if (req.kind === 'director') return { json: { narration: 'At dawn the guards come for you; the square is waiting.', commands: [] }, entry: { ok: true } };
+      if (req.kind === 'ending') return { json: { commands: [] }, entry: { ok: true } };
+      return { json: {}, entry: { ok: true } };
+    }
+  };
+  const res = await playTurn(s, { action: 'I wait in the cell.', client });
+  assert.equal(res.ok, true);
+  assert.equal(s.meta.phase, 'over');
+  assert.ok(res.ending && res.ending.verdict === 'slain', JSON.stringify(res.ending && { v: res.ending.verdict, t: res.ending.title }));
+  assert.equal(res.ending.title, 'Hanged in the Square');
+  assert.ok((res.events || []).some(e => e.type === 'EXECUTED'));
+  assert.equal(res.ending.epilogue.includes('hang') || res.ending.epilogue.length > 20, true);
+});
+
 test('buildHistory returns the whole saved transcript (action, narration, dialogue, key events)', () => {
   const s = mk(41001, 2);
   s.runLog = [];
