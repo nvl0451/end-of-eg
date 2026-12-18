@@ -385,10 +385,9 @@ function executeTool(state, actorId, toolName, rawArgs, ctx = {}) {
       if (check.success) {
         if (targetId === 'player') {
           const byName = actorId !== 'player' ? titleNameSafe(state, actorId) : 'the watch';
-          const text = 'You are taken by ' + byName + ' for ' + reason + ' and locked in the cells under the keep.';
-          const jr = Jail.jailPlayer(state, { by: byName, byId: actorId, reason, turn, nights: 3, text });
-          pushEvent(state, res, { type: 'ARREST', actor: actorId, targets: ['player'], location: loc, payload: { target: 'player', reason, text }, visualCue: { type: 'ARREST', target: 'player' } });
-          res.result = { target: 'player', jailed: true, arrested: true, untilTurn: jr.untilTurn, reason };
+          const jr = Jail.jailPlayer(state, { by: byName, byId: actorId, reason, turn, nights: 3 });
+          pushEvent(state, res, { type: 'ARREST', actor: actorId, targets: ['player'], location: loc, payload: { target: 'player', reason, text: 'You are taken by ' + byName + ' for ' + reason + ' and locked in the cells under the keep.' }, visualCue: { type: 'ARREST', target: 'player' } });
+          res.result = { target: 'player', jailed: true, arrested: true, sentence: jr.sentence, untilTurn: jr.untilTurn, reason };
         } else {
           target.status = 'arrested'; target.mode = 'calm'; target.hidden = false; target.strikes = 0;
           if (actorId !== 'player') R.rewardGoal(state, actorId, 'arrest', { reason: 'made an arrest' });

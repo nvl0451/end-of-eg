@@ -6,20 +6,30 @@ const { resolveCheck } = require('./rng.js');
 const { appendEvent } = require('./world.js');
 
 function isJailed(state) { return !!(state.player && state.player.jailed); }
+// A serious (capital) charge means the rope: assault, slander against the Lord, jail-break, murder/sedition.
+function isCapitalCharge(state) {
+  const openW = ((state.legal && state.legal.warrants) || []).some(w => w.status === 'open' && (w.againstLord || w.severity === 'capital'));
+  const t = (state.meta && state.meta.turn) || 0;
+  const freshCapital = ((state.legal && state.legal.crimes) || []).some(c => c.actor === 'player' && (c.againstLord || c.severity === 'capital') && c.turn === t);
+  return openW || freshCapital;
+}
 
-function jailPlayer(state, { by = 'the watch', byId = null, reason = 'your crimes', turn = null, nights = 3, text = null } = {}) {
+function jailPlayer(state, { by = 'the watch', byId = null, reason = 'your crimes', turn = null, nights = 3, text = null, capital = undefined } = {}) {
   const t = turn == null ? ((state.meta && state.meta.turn) || 0) : turn;
   const n = Math.max(1, Math.min(8, Number(nights) || 3));
-  state.player.jailed = { sinceTurn: t, untilTurn: t + n, by: byId || by, byName: by, reason: String(reason || '').slice(0, 120), nights: n };
+  const death = capital === undefined ? isCapitalCharge(state) : !!capital;
+  state.player.jailed = { sinceTurn: t, untilTurn: t + n, by: byId || by, byName: by, reason: String(reason || '').slice(0, 120), nights: n, sentence: death ? 'death' : 'release', executionTurn: death ? t + n : null };
   state.player.arrested = true;
   state.flags.playerArrested = true;
   state.player.location = 'lord_castle';
   // the cell clears the open warrants for the offences already judged
   for (const w of ((state.legal && state.legal.warrants) || [])) if (w.status === 'open') { w.status = 'served'; w.servedTurn = t; }
-  const msg = text || ('You are taken by ' + by + ' for ' + state.player.jailed.reason + ' and locked in the cells under the keep. The cell door opens on turn ' + (t + n) + ' unless you get out sooner.');
-  appendEvent(state, { type: 'JAILED', actor: byId || 'system', targets: ['player'], location: state.player.location, payload: { text: msg, untilTurn: t + n, reason: state.player.jailed.reason, by: byId, byName: by }, visualCue: { type: 'ARREST', target: 'player' } });
+  const msg = text || (death
+    ? ('You are taken by ' + by + ' for ' + state.player.jailed.reason + ' and locked in the cells under the keep. The Lord\'s court has sentenced you to hang: on turn ' + (t + n) + ' you will be taken to the square and executed, unless you get out before then.')
+    : ('You are taken by ' + by + ' for ' + state.player.jailed.reason + ' and locked in the cells under the keep. The cell door opens on turn ' + (t + n) + '; the sentence is ' + n + ' nights.'));
+  appendEvent(state, { type: 'JAILED', actor: byId || 'system', targets: ['player'], location: state.player.location, payload: { text: msg, untilTurn: t + n, reason: state.player.jailed.reason, by: byId, byName: by, sentence: state.player.jailed.sentence, executionTurn: state.player.jailed.executionTurn }, visualCue: { type: 'ARREST', target: 'player' } });
   try { state.journal.push(msg); } catch { /* ignore */ }
-  return { ok: true, jailed: true, untilTurn: t + n };
+  return { ok: true, jailed: true, untilTurn: t + n, sentence: state.player.jailed.sentence }; 
 }
 
 function attemptEscape(state, { approach = 'stealth', rollPacket = null, turn = null } = {}) {
@@ -35,9 +45,7 @@ function attemptEscape(state, { approach = 'stealth', rollPacket = null, turn = 
     const msg = 'You get out of the cells under the keep (' + skill + ') and slip into the square before ' + by + ' notices.';
     const ev = appendEvent(state, { type: 'JAIL_ESCAPE', actor: 'player', targets: [], location: 'village_square', payload: { text: msg, approach: skill, by, from: 'lord_castle', roll: check.roll, chance: check.chance }, visualCue: { type: 'RUN', actor: 'player' } });
     try { state.journal.push(msg); } catch { /* ignore */ }
-    if (!Array.isArray(state.legal.warrants)) state.legal.warrants = [];
-    state.legal.warrants.push({ id: 'warrant_' + (state.legal.warrants.length + 1), crimeId: null, type: 'jail_escape', turn: t, status: 'open', reason: 'escaping the cells under the keep' });
-    appendEvent(state, { type: 'WARRANT', actor: 'system', location: 'village_square', payload: { text: 'A warrant is sworn against you for escaping the cells under the keep.', reason: 'jail_escape', turn: t } });
+    try { R.addCrime(state, 'player', 'jail_escape', 'lord_castle', [], { warrant: true, severity: 'capital', reason: 'escaping the cells under the keep' }); } catch { /* ignore */ }
     try { R.tellTheWatch(state, 'Watch report: the stranger escaped the cells under the keep (' + skill + ') and is in the square.', { source: 'watch', aboutPlayer: true, location: 'village_square' }); } catch { /* ignore */ }
     return { ok: true, escaped: true, approach: skill, eventId: ev.id, text: msg, check: { roll: check.roll, chance: check.chance, skill } };
   }
@@ -48,10 +56,21 @@ function attemptEscape(state, { approach = 'stealth', rollPacket = null, turn = 
 }
 
 function tickJail(state, turn) {
-  const out = { events: [], released: false };
+  const out = { events: [], released: false, executed: false };
   if (!isJailed(state)) return out;
   const j = state.player.jailed;
   const t = turn == null ? ((state.meta && state.meta.turn) || 0) : turn;
+  if (t >= j.untilTurn && j.sentence === 'death') {
+    // the sentence is carried out at dawn: the story ends with the player's execution
+    const msg = 'At dawn the guards drag you from the cells to the square and hang you for ' + j.reason + '. The rope does what the Lord\'s court ordered; the village watches in silence.';
+    state.player.jailed = null; state.player.arrested = true; state.flags.playerArrested = true; state.player.location = 'village_square';
+    state.pendingEnding = { reason: 'executed', text: msg, npc: j.byId || null };
+    state.endingReason = state.pendingEnding;
+    out.executed = true;
+    out.events.push({ type: 'EXECUTED', actor: 'system', targets: ['player'], location: 'village_square', payload: { text: msg, reason: j.reason, sentence: 'death', executionTurn: j.untilTurn, by: j.byId || null }, visualCue: { type: 'ENDING', verdict: 'slain', title: 'Hanged in the Square' } });
+    try { state.journal.push(msg); } catch { /* ignore */ }
+    return out;
+  }
   if (t >= j.untilTurn) {
     const msg = 'The cell door opens after ' + j.nights + ' nights. The watch lets you out into the square; the sentence is served.';
     state.player.jailed = null; state.player.arrested = false; state.flags.playerArrested = false;
@@ -65,4 +84,4 @@ function tickJail(state, turn) {
   return out;
 }
 
-module.exports = { isJailed, jailPlayer, attemptEscape, tickJail };
+module.exports = { isJailed, isCapitalCharge, jailPlayer, attemptEscape, tickJail };

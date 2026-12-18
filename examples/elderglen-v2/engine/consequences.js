@@ -193,8 +193,7 @@ function tick(state, turn) {
       c.arrest.lastAttemptTurn = t;
       c.arrest.attempts += 1;
       const reason = warrant.reason || warrant.type || 'your crimes';
-      const text = 'The gate guard at the Black Keep recognizes you from the watch report and seizes you for ' + reason + '. You are locked in the cells under the keep.';
-      const jr = Jail.jailPlayer(state, { by: 'the keep gate guard', byId: 'gate_guard', reason, turn: t, nights: 3, text });
+      const jr = Jail.jailPlayer(state, { by: 'the keep gate guard', byId: 'gate_guard', reason, turn: t, nights: 3 });
       out.events.push(mkEvent('ARREST', 'gate_guard', ['player'], 'lord_castle', { target: 'player', reason, text: 'The gate guard seizes you on the keep step.' }));
       out.ending = null;
       return out;

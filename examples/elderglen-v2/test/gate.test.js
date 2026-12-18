@@ -118,25 +118,29 @@ test('lingering at the shut gate: the guard walks the player back to the square;
   assert.equal(say.result.target, 'lord_harmon');
 });
 
-test('a wanted player at the shut gate is seized by the gate guard and jailed (not game over), then released', () => {
+test('a wanted player at the shut gate is seized by the gate guard, jailed with a death sentence, and executed after 3 nights', () => {
   const s = mk(41001, 7);
   const gid = guardOf(s);
-  // witnessed assault by the player in the tavern on turn 7 -> open warrant
+  // witnessed assault by the player in the tavern on turn 7 -> open capital warrant
   R.addCrime(s, 'player', 'assault', 'tavern', ['bram', 'mira', 'local_heckler'].filter(id => s.characters[id]));
   assert.equal(s.legal.warrants.length, 1);
+  assert.ok(s.legal.warrants[0].severity === 'capital');
   s.meta.turn = 8; s.player.location = 'lord_castle';
   s.rolls = rp(s, 8, { [gid]: 1 }); // forced successful combat roll for the guard
   const fx = CON.tick(s, 8);
   assert.ok(s.player.jailed, 'gate guard jails the wanted player: ' + JSON.stringify(s.player.jailed));
+  assert.equal(s.player.jailed.sentence, 'death');
   assert.equal(s.pendingEnding, undefined, 'arrest does not end the story on the spot');
   assert.equal(s.player.arrested, true);
   assert.ok(s.eventLog.some(e => e.turn === 8 && e.type === 'ARREST' && e.payload.target === 'player'));
   assert.ok(fx.events.some(e => e.type === 'GATE_BLOCKED'));
   const until = s.player.jailed.untilTurn;
-  s.meta.turn = until; const rel = CON.tick(s, until);
+  s.meta.turn = until; const ex = CON.tick(s, until);
   assert.equal(s.player.jailed, null);
-  assert.equal(s.player.location, 'village_square');
-  assert.ok(rel.events.some(e => e.type === 'RELEASED'));
+  assert.ok(ex.events.some(e => e.type === 'EXECUTED'));
+  assert.ok(s.pendingEnding && s.pendingEnding.reason === 'executed');
+  assert.equal(defaultVerdict(s), 'slain');
+  assert.equal(fallbackEnding(s).title, 'Hanged in the Square');
 });
 
 test('word of tavern chaos reaches the Lord and the watch: reports, insults and rumours update their beliefs and cityWatch', () => {

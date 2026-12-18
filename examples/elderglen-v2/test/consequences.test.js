@@ -5,6 +5,8 @@ const assert = require('node:assert/strict');
 const W = require('../engine/world.js');
 const { executeTool, executeDirectorTool } = require('../engine/commit.js');
 const CON = require('../engine/consequences.js');
+const Jail = require('../engine/jail.js');
+const R = require('../engine/rules.js');
 const Social = require('../engine/social.js');
 const { buildHistory, playTurn } = require('../engine/turn.js');
 const { fallbackEnding, defaultVerdict } = require('../agents/ending.js');
@@ -89,40 +91,63 @@ test('addressing an absent character falls back to speech to the room (and still
   assert.ok(s.player.heat >= 1);
 });
 
-test('punching the guard records a crime and an open warrant; next turn the watch detains the player -> jailed (not game over), then released', () => {
+test('punching the guard records a serious crime and an open warrant; next turn the watch jails the player; after 3 nights the hangman takes them (executed ending)', () => {
   const s = mk(41001, 7);
   const gid = guardOf(s); const guard = s.characters[gid];
   guard.location = 'tavern';
   // player punches the guard in the tavern with witnesses present
   const atk = executeTool(s, 'player', 'ATTACK', { target: gid }, ctx(s, 7, { player: 5 }));
   assert.equal(atk.ok, true, JSON.stringify(atk.rejected));
-  assert.equal(s.legal.crimes.filter(c => c.actor === 'player' && c.type === 'assault').length, 1);
-  const warrant = s.legal.warrants.find(w => w.crimeId === s.legal.crimes[0].id);
-  assert.ok(warrant && warrant.status === 'open', 'a warrant is opened for the witnessed assault');
+  const crime = s.legal.crimes.find(c => c.actor === 'player' && c.type === 'assault');
+  assert.ok(crime && crime.severity === 'capital', 'assault is a capital crime');
+  const warrant = s.legal.warrants.find(w => w.crimeId === crime.id);
+  assert.ok(warrant && warrant.status === 'open' && warrant.severity === 'capital', 'a require-witness warrant opens for the assault');
   assert.equal(s.player.wantedLevel, 1);
   assert.ok(s.eventLog.some(e => e.turn === 7 && e.type === 'WARRANT'));
   // same turn: no arrest yet (the hint executes first, the watch moves after)
   let fx = CON.tick(s, 7);
   assert.equal(fx.events.some(e => e.type === 'EJECTED'), false);
-  // next turn: guard is face to face with the player and the roll succeeds -> DETAIN(player) jails the player
+  // next turn: guard is face to face with the player and the roll succeeds -> DETAIN(player) jails the player with a death sentence
   s.meta.turn = 8;
   s.rolls = rp(s, 8, { [gid]: 1 });
   fx = CON.tick(s, 8);
   assert.equal(s.player.arrested, true);
   assert.ok(s.player.jailed && s.player.jailed.untilTurn === 11, 'detention puts the player in the cells for 3 nights: ' + JSON.stringify(s.player.jailed));
+  assert.equal(s.player.jailed.sentence, 'death', 'a serious crime carries a death sentence');
   assert.equal(s.pendingEnding, undefined, 'arrest no longer ends the story on the spot');
   assert.equal(warrant.status, 'served');
-  assert.ok(s.eventLog.some(e => e.turn === 8 && e.type === 'ARREST' && e.payload.target === 'player'));
   const arrestEv = s.eventLog.find(e => e.turn === 8 && e.type === 'ARREST');
   assert.match(arrestEv.payload.reason, /assault/);
-  // serving time: still jailed on 9 and 10, released to the square on 11
+  const jailedEv = s.eventLog.find(e => e.turn === 8 && e.type === 'JAILED');
+  assert.equal(jailedEv.payload.sentence, 'death');
+  assert.match(jailedEv.payload.text, /hang|executed/i);
+  // doing nothing: still jailed on 9 and 10, executed at dawn on 11 (ending, game over)
   s.meta.turn = 9; CON.tick(s, 9); assert.ok(s.player.jailed, 'still in the cell on turn 9');
   s.meta.turn = 10; CON.tick(s, 10); assert.ok(s.player.jailed, 'still in the cell on turn 10');
-  s.meta.turn = 11; const rel = CON.tick(s, 11);
-  assert.equal(s.player.jailed, null, 'released on turn 11');
+  s.meta.turn = 11; const ex = CON.tick(s, 11);
+  assert.equal(s.player.jailed, null, 'taken out of the cell on turn 11');
+  assert.ok(ex.events.some(e => e.type === 'EXECUTED' && /hang/i.test(e.payload.text)), 'execution event: ' + JSON.stringify(ex.events.map(e => e.type)));
+  assert.ok(s.pendingEnding && s.pendingEnding.reason === 'executed', 'execution is the ending: ' + JSON.stringify(s.pendingEnding));
+  assert.equal(s.endingReason.reason, 'executed');
+  assert.equal(defaultVerdict(s), 'slain');
+  assert.equal(fallbackEnding(s).title, 'Hanged in the Square');
+});
+
+test('a minor crime (theft) is served: release after 3 nights with no execution', () => {
+  const s = mk(41001, 9);
+  R.addCrime(s, 'player', 'theft', 'tavern', ['bram']);
+  const w = s.legal.warrants.find(x => x.status === 'open');
+  assert.ok(w && w.severity === 'minor');
+  const jr = Jail.jailPlayer(s, { by: 'the watch', byId: guardOf(s), reason: 'theft at the tavern', turn: 9, nights: 3 });
+  assert.equal(jr.sentence, 'release');
+  assert.equal(s.player.jailed.sentence, 'release');
+  s.meta.turn = 10; CON.tick(s, 10); assert.ok(s.player.jailed);
+  s.meta.turn = 11; CON.tick(s, 11); assert.ok(s.player.jailed);
+  s.meta.turn = 12; const rel = CON.tick(s, 12);
+  assert.equal(s.player.jailed, null);
   assert.equal(s.player.location, 'village_square');
   assert.ok(rel.events.some(e => e.type === 'RELEASED'));
-  assert.equal(s.meta.phase, 'playing');
+  assert.equal(s.pendingEnding, undefined);
 });
 
 test('NPC DETAIN(player) / THREATEN(player) work directly; a failed detention raises heat and keeps the warrant open', () => {
@@ -195,7 +220,13 @@ test('slander against the Lord is a crime: the referee read opens a warrant, the
   s.meta.turn = 2; s.rolls = rp(s, 2, { [gid]: 1 });
   CON.tick(s, 2);
   assert.ok(s.player.jailed, 'jailed after the slander warrant is enforced: ' + JSON.stringify(s.player.jailed));
+  assert.equal(s.player.jailed.sentence, 'death', 'slander against the Lord is a capital charge');
   assert.equal(s.meta.phase, 'playing');
+  // no escape: the execution falls on the deadline turn
+  const due = s.player.jailed.untilTurn;
+  s.meta.turn = due; const fx3 = CON.tick(s, due);
+  assert.ok(fx3.events.some(e => e.type === 'EXECUTED'));
+  assert.ok(s.pendingEnding && s.pendingEnding.reason === 'executed');
 });
 
 test('jail: serving time releases the player; a successful stealth/combat/charm escape breaks out, a failed attempt adds a night', () => {
@@ -218,6 +249,17 @@ test('jail: serving time releases the player; a successful stealth/combat/charm 
   assert.equal(s2.player.location, 'village_square');
   assert.ok(s2.eventLog.some(e => e.type === 'JAIL_ESCAPE'));
   assert.ok(s2.legal.warrants.some(w => w.type === 'jail_escape' && w.status === 'open'));
+});
+
+test('death row escape: getting out before the deadline avoids the execution entirely', () => {
+  const s = mk(41001, 20);
+  const jr = Jail.jailPlayer(s, { by: 'the watch', byId: guardOf(s), reason: 'assault', turn: 20, nights: 3, capital: true });
+  assert.equal(jr.sentence, 'death'); assert.equal(s.player.jailed.untilTurn, 23);
+  const ok = Jail.attemptEscape(s, { approach: 'combat', rollPacket: rp(s, 20, { player: 1 }), turn: 20 });
+  assert.equal(ok.escaped, true); assert.equal(s.player.jailed, null); assert.equal(s.player.location, 'village_square');
+  const fx = CON.tick(s, 23);
+  assert.equal(fx.events.some(e => e.type === 'EXECUTED'), false, 'an escaped player is not executed at the old deadline');
+  assert.equal(s.pendingEnding, undefined);
 });
 
 test('buildHistory returns the whole saved transcript (action, narration, dialogue, key events)', () => {

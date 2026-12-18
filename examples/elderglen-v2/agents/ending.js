@@ -48,6 +48,7 @@ function defaultVerdict(state) {
   if (reason === 'crushed_by_lord') return 'retaliated';
   if (reason === 'insta_kill') return 'retaliated';
   if (reason === 'arrested' || reason === 'jailed') return 'retaliated';
+  if (reason === 'executed') return 'slain';
   if (reason === 'deathmatch') return 'slain';
   if (reason && reason.startsWith('blast_')) {
     const outcome = reason.slice(6);
@@ -102,6 +103,7 @@ function fallbackEnding(state) {
   let title = titles[verdict] || titles.other;
   if (reason.reason === 'crushed_by_lord') title = 'The Lord\'s Justice';
   else if (reason.reason === 'arrested' || reason.reason === 'jailed') title = 'The Cells Under the Keep';
+  else if (reason.reason === 'executed') title = 'Hanged in the Square';
   else if (reason.reason === 'blast_rode_out') title = 'The Road South';
   else if (reason.reason === 'blast_ruled') title = 'What the Village Became';
   else if (reason.reason === 'blast_pact') title = 'The Old Bargain';

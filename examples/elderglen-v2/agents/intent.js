@@ -140,7 +140,7 @@ function intentContext(state, raw) {
   const last = (state.recent || []).slice(-1)[0];
   const recent = last ? `T${last.turn}: ${String(last.narration || '').slice(0, 240)}` : 'none';
   const gateNote = here === 'lord_castle' ? (atClosedGate ? 'SHUT (castle_in is closed: the player is on the gate step; Lord and Lady Harmon are inside and NOT present/reachable; a guard holds the step)' : 'OPEN (castle_in is open: you are admitted to the keep)') : 'n/a';
-  const jailNote = jailed ? `JAILED in the cells under the keep until turn ${state.player.jailed.untilTurn} (only escape/wait/talk/bribe matter)` : 'no';
+  const jailNote = jailed ? `JAILED in the cells under the keep; sentence: ${state.player.jailed.sentence === 'death' ? 'DEATH — execution on turn ' + state.player.jailed.untilTurn + ' unless you escape' : 'release on turn ' + state.player.jailed.untilTurn} (only escape/wait/talk/bribe matter)` : 'no';
   const improvised = (state.improvised || []).filter(o => !o.consumed && o.location === here).map(o => `${o.name} (${o.kind}${o.hidden ? ', hidden' : ''})`).join('; ') || 'none';
   return `Player action: "${String(raw || '').slice(0, 600)}"\nLocation: ${here}\nKeep gate: ${gateNote}\nJailed: ${jailNote}\nPresent here: ${present.join('; ') || 'none'}\nRoster (all characters): ${roster.join('; ')}\nLocations: ${LOCATION_IDS.join(', ')}\nCarried: ${carried}\nHere items: ${itemsHere}\nImprovised here: ${improvised}\nFound clues: ${(state.clues || []).filter(c => c.found).map(c => c.id + ':' + c.category).join(', ') || 'none'}\nRecent narration: ${recent}`;
 }

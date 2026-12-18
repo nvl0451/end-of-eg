@@ -58,6 +58,7 @@ function eventText(e) {
     case 'JAIL_ESCAPE': return p.text || 'You escape from the cells.';
     case 'JAIL_ESCAPE_FAILED': return p.text || 'The escape attempt fails.';
     case 'JAIL_WAIT': return p.text || 'You stay in the cell.';
+    case 'EXECUTED': return p.text || 'Your sentence is carried out in the square.';
     case 'DETAIN_FAILED': return p.text || `${e.actor} fails to detain ${(e.targets || [])[0]}.`;
     case 'ROOM_REACTS': return p.text || 'The room reacts to your words.';
     case 'WARNING': return p.text || `${e.actor} warns you.`;
@@ -445,7 +446,9 @@ async function playTurn(state, { action = '', intents = null, client = null, tur
       const esc = Jail.attemptEscape(state, { approach: read.jail.approach, rollPacket, turn });
       playerResults.push({ ok: true, actor: 'player', tool: 'JAIL_ESCAPE', events: esc.eventId ? [esc.eventId] : [], visualCues: [], result: esc, rejected: esc.ok ? null : esc.why });
     } else {
-      const ev = appendEvent(state, { type: 'JAIL_WAIT', actor: 'player', targets: [], location: state.player.location, payload: { text: 'You stay in the cell under the keep. The door opens on turn ' + (state.player.jailed ? state.player.jailed.untilTurn : '?') + '.' } });
+      const jj = state.player.jailed || {};
+      const waitText = jj.sentence === 'death' ? ('You wait in the cell under the keep. The hangman comes on turn ' + jj.untilTurn + ' unless you escape before then.') : ('You stay in the cell under the keep. The door opens on turn ' + (jj.untilTurn || '?') + '.');
+      const ev = appendEvent(state, { type: 'JAIL_WAIT', actor: 'player', targets: [], location: state.player.location, payload: { text: waitText, sentence: jj.sentence || 'release', untilTurn: jj.untilTurn || null } });
       playerResults.push({ ok: true, actor: 'player', tool: 'WAIT', events: [ev.id], visualCues: [], result: { jailed: true, untilTurn: state.player.jailed ? state.player.jailed.untilTurn : null } });
     }
   } else {
