@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 // Elderglen v2 server: deterministic kernel + parallel character agents + bounded director.
 'use strict';
-// Node's fetch ignores the Windows system proxy by default. When the LLM gateway is only reachable through a local
-// system proxy (ProxyEnable=1 in the registry), re-exec the server once with NODE_USE_ENV_PROXY + proxy env so the real
-// LLM agents (Start/Character/Director/Chapter/Ending/mind) work out of the box. Hidden tests that require() this module are unaffected.
+// Node's fetch ignores the Windows system proxy by default, so it connects directly to the LLM gateway.
+// A local system proxy (VPN client) can stall bursts of LLM calls, so the registry proxy is NOT used
+// automatically. If direct access is impossible and a proxy is required, set EG_USE_SYSTEM_PROXY=1 to
+// re-exec once with NODE_USE_ENV_PROXY + the registry proxy, or set HTTPS_PROXY yourself.
 (function autoProxyBoot() {
   if (!require.main || require.main.filename !== __filename) return;
+  if (process.env.EG_USE_SYSTEM_PROXY !== '1') return;
   if (process.env.NODE_USE_ENV_PROXY === '1' || process.env.EG_NO_PROXY_AUTODETECT === '1') return;
   if (process.env.HTTPS_PROXY || process.env.https_proxy || process.env.HTTP_PROXY || process.env.http_proxy) return;
   let proxy = '';

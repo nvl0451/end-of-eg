@@ -179,7 +179,7 @@ async function parseIntent(text, state, { client = null } = {}) {
   try {
     const model = envModel && String(envModel).trim() ? String(envModel).trim() : undefined;
     const user = intentContext(state, raw);
-    const res = await callWithRetry(client, { kind: 'intent', agent: 'intent', system: SYSTEM_INTENT, user, maxTokens: 300, temperature: 0, sessionKey: state.meta.sessionId + ':intent', reasoningEffort: 'none', ...(model ? { model } : {}) }, { totalMs: Math.max(800, Number(process.env.EG_INTENT_TIMEOUT_MS) || 9000), attemptMs: Math.max(500, Number(process.env.EG_INTENT_ATTEMPT_MS) || 4000), attempts: 2 });
+    const res = await callWithRetry(client, { kind: 'intent', agent: 'intent', system: SYSTEM_INTENT, user, maxTokens: 300, temperature: 0, sessionKey: state.meta.sessionId + ':intent', reasoningEffort: 'none', ...(model ? { model } : {}) }, { totalMs: Math.max(800, Number(process.env.EG_INTENT_TIMEOUT_MS) || 12000), attemptMs: Math.max(500, Number(process.env.EG_INTENT_ATTEMPT_MS) || 4000), attempts: Math.max(1, Math.min(5, Number(process.env.EG_INTENT_ATTEMPTS) || 3)) });
     const body = res && res.json;
     const rawList = Array.isArray(body) ? body : (body && Array.isArray(body.intents) ? body.intents : (body && body.tool ? [body] : []));
     const valid = normalizeIntents(rawList, state, raw);

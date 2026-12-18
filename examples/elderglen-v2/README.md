@@ -205,16 +205,20 @@ Config: `{ godEntity, persona, difficulty, maxChars (6..8), seed, language, bloo
 - Intent parser: **LLM only** — one quick classification call (same working model as the rest of
   the game by default; `EG_INTENT_MODEL` overrides it, `off` skips the call; <=4 hints). The hints are
   advisory: the player's raw action is passed verbatim to the Character and Director agents and is
-  always the action that happens. One automatic retry on a timeout (4 s per attempt, 9 s total); if
-  all attempts fail, the raw words become a public `SAY` fallback. There is no keyword parser.
-- Slow/flaky gateway resilience (`agents/call.js` `callWithRetry`): a stalled attempt is retried once
-  with a fresh per-attempt timeout before it can fail the turn.
-- Characters run fully in parallel; per-character total budget 22 s = up to two attempts of 9 s
-  (`EG_CHAR_TIMEOUT_MS`, `EG_CHAR_ATTEMPT_MS`). Transient stalls no longer fail the whole turn for all
-  NPCs. Only persistent failures leave those agents pending for "Try again".
-- Dialogue re-voicing (up to 3 sequential speakers): 12 s per speaker / 6 s per attempt, whole pass
-  capped at 16 s (`EG_DIALOGUE_TIMEOUT_MS`, `EG_DIALOGUE_TOTAL_MS`); a slow pass keeps remaining drafts.
-- Director total budget 22 s = two attempts of 9 s (`EG_DIRECTOR_TIMEOUT_MS`, `EG_DIRECTOR_ATTEMPT_MS`).
+  always the action that happens. Automatic retry on timeout (4 s per attempt, 3 attempts, 12 s total);
+  if all attempts fail, the raw words become a public `SAY` fallback. There is no keyword parser.
+- **Direct gateway connection by default:** the server does not force LLM traffic through the Windows
+  system proxy. A local VPN/proxy client (e.g. 127.0.0.1:10809) stalled whole bursts of character calls
+  for 20–30 s while direct connections answered in 2–4 s. Set `EG_USE_SYSTEM_PROXY=1` only if direct
+  access is impossible.
+- Slow/flaky gateway resilience (`agents/call.js` `callWithRetry`): a stalled attempt is retried with a
+  fresh per-attempt timeout before it can fail the turn.
+- Characters run fully in parallel; per-character total budget 30 s = up to three attempts of 9 s
+  (`EG_CHAR_TIMEOUT_MS`, `EG_CHAR_ATTEMPT_MS`, `EG_CHAR_ATTEMPTS`). Transient stalls no longer fail the
+  whole turn for all NPCs.
+- Dialogue re-voicing (up to 3 sequential speakers): 10 s per speaker / 6 s per attempt, whole pass
+  capped at 20 s (`EG_DIALOGUE_TIMEOUT_MS`, `EG_DIALOGUE_TOTAL_MS`); a slow pass keeps remaining drafts.
+- Director total budget 30 s = three attempts of 9 s (`EG_DIRECTOR_TIMEOUT_MS`, `EG_DIRECTOR_ATTEMPT_MS`).
 - Start call budget 18 s; Chapter 15 s x2; Ending 30 s x2.
 - `lib/llm.js` timeout is a total call budget (including body read and retries) — a stalled gateway
   can no longer multiply latency by retry count.

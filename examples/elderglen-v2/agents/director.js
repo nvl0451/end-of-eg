@@ -11,7 +11,8 @@ const SR = require('../engine/showrunner.js');
 const Blast = require('../engine/blast.js');
 
 const { callWithRetry } = require('./call.js');
-const DIRECTOR_TIMEOUT_MS = Math.max(1000, Number(process.env.EG_DIRECTOR_TIMEOUT_MS) || 22000);
+const DIRECTOR_TIMEOUT_MS = Math.max(1000, Number(process.env.EG_DIRECTOR_TIMEOUT_MS) || 30000);
+const DIRECTOR_ATTEMPTS = Math.max(1, Math.min(5, Number(process.env.EG_DIRECTOR_ATTEMPTS) || 3));
 const DIRECTOR_ATTEMPT_MS = Math.max(1000, Number(process.env.EG_DIRECTOR_ATTEMPT_MS) || 9000);
 const VALID_ORDERS = ['search', 'arrest', 'guard', 'report', 'summon', 'patrol', 'none'];
 const SYSTEM_DIRECTOR = (state) => {
@@ -104,7 +105,7 @@ async function runDirector({ state, report, client, bodyDigest = null }) {
   let narration = '', rawCommands = [];
   let res;
   try {
-    res = await callWithRetry(client, { kind: 'director', agent: 'director', system: SYSTEM_DIRECTOR(state), user: JSON.stringify(context), maxTokens: 360, temperature: 0.72, sessionKey: state.meta.sessionId + ':director', reasoningEffort: 'none' }, { totalMs: DIRECTOR_TIMEOUT_MS, attemptMs: DIRECTOR_ATTEMPT_MS, attempts: 2 });
+    res = await callWithRetry(client, { kind: 'director', agent: 'director', system: SYSTEM_DIRECTOR(state), user: JSON.stringify(context), maxTokens: 360, temperature: 0.72, sessionKey: state.meta.sessionId + ':director', reasoningEffort: 'none' }, { totalMs: DIRECTOR_TIMEOUT_MS, attemptMs: DIRECTOR_ATTEMPT_MS, attempts: DIRECTOR_ATTEMPTS });
   } catch (e) { throw new Error('Director call failed (no fallback): ' + str(e && e.message ? e.message : String(e), 300)); }
   const raw = res && res.json && typeof res.json === 'object' ? res.json : null;
   if (!raw) throw new Error('Director call failed (no fallback): empty response');

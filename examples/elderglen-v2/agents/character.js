@@ -10,8 +10,9 @@ const CP = require('../engine/counterplay.js');
 const SR = require('../engine/showrunner.js');
 const { callWithRetry } = require('./call.js');
 
-// Total budget per character agent this turn, and the timeout of one attempt (a stalled call is retried once).
-const CHAR_TIMEOUT_MS = Math.max(1000, Number(process.env.EG_CHAR_TIMEOUT_MS) || 22000);
+// Total budget per character agent this turn, and the timeout of one attempt (a stalled call is retried: 3 tries x 9 s).
+const CHAR_TIMEOUT_MS = Math.max(1000, Number(process.env.EG_CHAR_TIMEOUT_MS) || 30000);
+const CHAR_ATTEMPTS = Math.max(1, Math.min(5, Number(process.env.EG_CHAR_ATTEMPTS) || 3));
 const CHAR_ATTEMPT_MS = Math.max(1000, Number(process.env.EG_CHAR_ATTEMPT_MS) || 9000);
 const RECENT_TURNS = Math.max(1, Math.min(8, Number(process.env.EG_CHAR_RECENT_TURNS) || 3));
 const SYSTEM_CHARACTER = (state, ch) => {
@@ -177,7 +178,7 @@ function buildContextFromObservation(state, ch, obs) {
 }
 async function callCharacterContext({ state, client, ctx, turn }) {
   if (!client) throw new Error('Character agents require an LLM client (no deterministic fallback).');
-  const res = await callWithRetry(client, { kind: 'character', agent: ctx.ch.id, system: ctx.system, user: ctx.user, maxTokens: 380, temperature: 0.78, sessionKey: state.meta.sessionId + ':char:' + ctx.ch.id, reasoningEffort: 'none' }, { totalMs: CHAR_TIMEOUT_MS, attemptMs: CHAR_ATTEMPT_MS, attempts: 2 });
+  const res = await callWithRetry(client, { kind: 'character', agent: ctx.ch.id, system: ctx.system, user: ctx.user, maxTokens: 380, temperature: 0.78, sessionKey: state.meta.sessionId + ':char:' + ctx.ch.id, reasoningEffort: 'none' }, { totalMs: CHAR_TIMEOUT_MS, attemptMs: CHAR_ATTEMPT_MS, attempts: CHAR_ATTEMPTS });
   const raw = res && res.json && typeof res.json === 'object' ? res.json : null;
   if (!raw) throw new Error('empty response');
   const cmds = Array.isArray(raw.commands) ? raw.commands.slice(0, 2) : [];

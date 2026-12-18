@@ -6,9 +6,9 @@ const SR = require('../engine/showrunner.js');
 const { callWithRetry } = require('./call.js');
 const str = (v, n = 240) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n);
 // One dialogue re-voicing call: total budget, per-attempt timeout; the whole refinement pass has its own cap.
-const DLG_TIMEOUT_MS = Math.max(1000, Number(process.env.EG_DIALOGUE_TIMEOUT_MS) || 12000);
+const DLG_TIMEOUT_MS = Math.max(1000, Number(process.env.EG_DIALOGUE_TIMEOUT_MS) || 10000);
 const DLG_ATTEMPT_MS = Math.max(1000, Number(process.env.EG_DIALOGUE_ATTEMPT_MS) || 6000);
-const DLG_TOTAL_MS = Math.max(2000, Number(process.env.EG_DIALOGUE_TOTAL_MS) || 16000);
+const DLG_TOTAL_MS = Math.max(2000, Number(process.env.EG_DIALOGUE_TOTAL_MS) || 20000);
 
 function sayDraftOf(success) {
   if (!success || !Array.isArray(success.commands)) return null;
