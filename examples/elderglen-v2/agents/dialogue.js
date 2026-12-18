@@ -3,8 +3,12 @@
 'use strict';
 const ST = require('../engine/story.js');
 const SR = require('../engine/showrunner.js');
+const { callWithRetry } = require('./call.js');
 const str = (v, n = 240) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n);
-const CHAR_TIMEOUT_MS = Math.max(1000, Number(process.env.EG_CHAR_TIMEOUT_MS) || 9000);
+// One dialogue re-voicing call: total budget, per-attempt timeout; the whole refinement pass has its own cap.
+const DLG_TIMEOUT_MS = Math.max(1000, Number(process.env.EG_DIALOGUE_TIMEOUT_MS) || 12000);
+const DLG_ATTEMPT_MS = Math.max(1000, Number(process.env.EG_DIALOGUE_ATTEMPT_MS) || 6000);
+const DLG_TOTAL_MS = Math.max(2000, Number(process.env.EG_DIALOGUE_TOTAL_MS) || 16000);
 
 function sayDraftOf(success) {
   if (!success || !Array.isArray(success.commands)) return null;
@@ -36,15 +40,19 @@ async function refineSceneDialogue({ state, client, successes, turn }) {
   const transcript = [];
   if (plan.playerSay) transcript.push({ speaker: 'player', name: 'You (the stranger)', text: plan.playerSay });
   const lang = (state.config && state.config.language) || 'English';
+  const deadline = Date.now() + DLG_TOTAL_MS;
   for (const id of plan.order) {
+    const stageLeft = deadline - Date.now();
+    if (stageLeft < 800) break; // out of refinement time: keep the remaining drafts as they are
     const s = successes.find(x => x.id === id); const ch = state.characters[id]; const draft = sayDraftOf(s);
     if (!ch || !draft) continue;
     const present = (state.roster || []).filter(x => { const c = state.characters[x]; return c && c.status === 'alive' && c.location === state.player.location && !c.hidden; }).map(x => state.characters[x].name + ' (' + x + ')');
     let storyBits = {}; try { storyBits = ST.observationForNpc(state, ch); } catch { storyBits = {}; }
     const system = 'You are ' + ch.name + ' (' + (ch.station || ch.archetype) + ') in Elderglen — a paranoid village where everyone schemes. You are in a live conversation and you speak IN TURN. Speak plainly and directly: answer the question, state the fact, or refuse in clear words. No riddles, no aphorisms, no ornate metaphors or similes; use short concrete sentences.\n' + SR.characterVoiceFor(state, ch) + '\nRULES: Reply to the last line spoken, not to the air. If you were addressed or have a real reason to answer, speak (<= 35 words, ' + lang + '); if someone else already answered for you or you would only repeat yourself, return speak:false. Never quote or describe game mechanics, never write another character\'s line, never reveal a secret you would not reveal here. Your line replaces the draft below. Return ONLY JSON: {"speak":true|false,"text":"..."}';
     const user = JSON.stringify({ scene: state.player && state.player.location, present, transcript, yourDraft: draft.text, youAreAddressed: plan.targetId === id, yourPast: SR.preludeFor(state, id).slice(-3), whatYouKnow: { cluesKnown: storyBits.whatYouKnow || [], youSaw: storyBits.youSaw || null, yourLeverage: storyBits.yourLeverage || null } });
+    const left = deadline - Date.now();
     try {
-      const res = await client.call({ kind: 'dialogue', agent: 'voice:' + id, system, user, maxTokens: 130, temperature: 0.8, timeoutMs: CHAR_TIMEOUT_MS, maxRetries: 0, sessionKey: (state.meta.sessionId || 'eg') + ':voice:' + id, reasoningEffort: 'none' });
+      const res = await callWithRetry(client, { kind: 'dialogue', agent: 'voice:' + id, system, user, maxTokens: 130, temperature: 0.8, sessionKey: (state.meta.sessionId || 'eg') + ':voice:' + id, reasoningEffort: 'none' }, { totalMs: Math.min(DLG_TIMEOUT_MS, left), attemptMs: Math.min(DLG_ATTEMPT_MS, left), attempts: 2 });
       const raw = res && res.json && typeof res.json === 'object' ? res.json : null;
       if (raw && raw.speak === false) {
         s.commands = s.commands.filter(c => c.tool !== 'SAY');

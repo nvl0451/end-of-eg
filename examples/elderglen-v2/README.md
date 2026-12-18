@@ -203,15 +203,19 @@ Config: `{ godEntity, persona, difficulty, maxChars (6..8), seed, language, bloo
 
 - Pre-rolls <1 ms.
 - Intent parser: **LLM only** — one quick classification call (same working model as the rest of
-  the game by default; `EG_INTENT_MODEL` overrides it, `off` skips the call; budget 6 s, <=4 hints).
-  The hints are advisory: the player's raw action is passed verbatim to the Character and Director
-  agents and is always the action that happens. If the call fails, the raw words become a public
-  `SAY` fallback. There is no keyword parser to get out of sync with what the player wrote.
-- Characters run fully in parallel; per-call total budget 7 s by default. Failure leaves only that
-  agent pending for retry. Optional env `EG_CHAR_TIMEOUT_MS` for slow provider routes.
-- Director total budget 4.5 s by default; optional env `EG_DIRECTOR_TIMEOUT_MS`.
-- Start call budget 9 s → boot wall ≤10 s (max output 800 tokens so a full command pack is not truncated).
-- Chapter 3.5 s, Ending 7 s.
+  the game by default; `EG_INTENT_MODEL` overrides it, `off` skips the call; <=4 hints). The hints are
+  advisory: the player's raw action is passed verbatim to the Character and Director agents and is
+  always the action that happens. One automatic retry on a timeout (4 s per attempt, 9 s total); if
+  all attempts fail, the raw words become a public `SAY` fallback. There is no keyword parser.
+- Slow/flaky gateway resilience (`agents/call.js` `callWithRetry`): a stalled attempt is retried once
+  with a fresh per-attempt timeout before it can fail the turn.
+- Characters run fully in parallel; per-character total budget 22 s = up to two attempts of 9 s
+  (`EG_CHAR_TIMEOUT_MS`, `EG_CHAR_ATTEMPT_MS`). Transient stalls no longer fail the whole turn for all
+  NPCs. Only persistent failures leave those agents pending for "Try again".
+- Dialogue re-voicing (up to 3 sequential speakers): 12 s per speaker / 6 s per attempt, whole pass
+  capped at 16 s (`EG_DIALOGUE_TIMEOUT_MS`, `EG_DIALOGUE_TOTAL_MS`); a slow pass keeps remaining drafts.
+- Director total budget 22 s = two attempts of 9 s (`EG_DIRECTOR_TIMEOUT_MS`, `EG_DIRECTOR_ATTEMPT_MS`).
+- Start call budget 18 s; Chapter 15 s x2; Ending 30 s x2.
 - `lib/llm.js` timeout is a total call budget (including body read and retries) — a stalled gateway
   can no longer multiply latency by retry count.
 - The env overrides below do not add fallbacks; they only change how long a call waits before it is

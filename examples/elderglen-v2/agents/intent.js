@@ -6,6 +6,7 @@
 const { LOCATION_IDS, normalizeLocation } = require('../engine/world.js');
 const { catalogFor } = require('../engine/registry.js');
 const C = require('../engine/item-catalog.js');
+const { callWithRetry } = require('./call.js');
 
 const PLAYER_TOOLS = catalogFor('character').filter(t => ['GATE', 'STORY_ERRAND', 'STORY_SOCIAL', 'READ_OMEN', 'MOVE', 'LOOK', 'SEARCH', 'SAY', 'INTERACT', 'USE_ITEM', 'TAKE_ITEM', 'GIVE_CLUE', 'SHARE_RUMOR', 'LIE', 'DROP_PROP', 'FOLLOW', 'HIDE', 'REPORT', 'DETAIN', 'ATTACK', 'DEFEND', 'CHALLENGE_DUEL', 'FLEE', 'STEAL', 'OFFER', 'SEDUCE', 'HELP', 'THREATEN', 'ACCUSE', 'CONFESS', 'WAIT', 'EPIC_ACT', 'VERIFY_CLUE', 'SECURE_WITNESS', 'WATCH_SCENE', 'DEDUCE', 'BLAST_ACT'].includes(t.name)).map(t => t.name);
 
@@ -178,7 +179,7 @@ async function parseIntent(text, state, { client = null } = {}) {
   try {
     const model = envModel && String(envModel).trim() ? String(envModel).trim() : undefined;
     const user = intentContext(state, raw);
-    const res = await client.call({ kind: 'intent', agent: 'intent', system: SYSTEM_INTENT, user, maxTokens: 300, temperature: 0, timeoutMs: Math.max(800, Number(process.env.EG_INTENT_TIMEOUT_MS) || 6000), sessionKey: state.meta.sessionId + ':intent', reasoningEffort: 'none', maxRetries: 1, ...(model ? { model } : {}) });
+    const res = await callWithRetry(client, { kind: 'intent', agent: 'intent', system: SYSTEM_INTENT, user, maxTokens: 300, temperature: 0, sessionKey: state.meta.sessionId + ':intent', reasoningEffort: 'none', ...(model ? { model } : {}) }, { totalMs: Math.max(800, Number(process.env.EG_INTENT_TIMEOUT_MS) || 9000), attemptMs: Math.max(500, Number(process.env.EG_INTENT_ATTEMPT_MS) || 4000), attempts: 2 });
     const body = res && res.json;
     const rawList = Array.isArray(body) ? body : (body && Array.isArray(body.intents) ? body.intents : (body && body.tool ? [body] : []));
     const valid = normalizeIntents(rawList, state, raw);
