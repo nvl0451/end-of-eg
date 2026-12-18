@@ -205,14 +205,21 @@
         });
       }
       // The centre aisle has deep joints and broken reflections from the high glass.
-      face([-19,.012,10],[38,0,0],[0,0,-36],768,720,(u,v)=>{
+      function paving(u,v){
+        if(dynasty){
+          // Match the UV breaks below. Keep the original pattern in world units.
+          const q=u-384;
+          u=384+Math.sign(q)*(abs(q)<=320?abs(q)*.5:160+(abs(q)-320)*3.5);
+          v=v<32?v*11.75:376+(v-32)*.5;
+        }
         const x=abs(u-384), a=floor(v/28), b=floor((x+28*(a%2))/56);
         if(dynasty&&x<33&&v>365){
           const y=abs(v%48-24),fold=.22*sin(x*.58)+.11*cos(v*.43)+.11*hs(floor(x/2),floor(v/5));
-          if(x===31||x===25||x>25&&abs(v%10-5)===x-26)return shade(bronze,3.2+fold);
+          if(abs(x-31)<.6||abs(x-25)<.6||x>25&&abs(abs(v%10-5)-x+26)<.4)return shade(bronze,3.2+fold);
           if(x>24)return 0x111a14;
           const knot=abs(x+y-18)<1.15||abs(x+abs(y-12)-9)<.9;
-          return shade(jade,1.14+fold+(knot?.85:0)+.36*cos(v*.13));
+          const weave=.105*cos((x+v)*PI);
+          return shade(jade,1.14+fold+weave+(knot?.85:0)+.36*cos(v*.13));
         }
         if(x<33&&v>365){
           if(x===31||x===26||x>26&&abs(v%14-7)===x-26)return 0x784736;
@@ -230,11 +237,27 @@
         const ref=beam*(.9+.3*cos(axis*.21)+.16*sin(v*.27));
         if(dynasty){
           const pool=Math.exp(-((axis-103)**2)/360);
-          return marble(u+hs(a,b)*38,v,1.03+hs(a,b)*.62+pool*1.35+ref*2.7-(edge?1.25:0));
+          const bevel=joint===.5||v%28===.5?.52:joint===55.5||v%28===27.5?-.31:0;
+          const glint=pool*(.23*cos(v*.41)+.14*sin(v*1.58+x*.07));
+          const contact=Math.max(0,1-abs(x-108)/18)*Math.max(0,1-abs(v-480)/62);
+          return marble(u+hs(a,b)*38,v,1.03+hs(a,b)*.62+pool*1.35+ref*2.7
+            +glint+bevel-contact*1.27-(edge?1.25:0));
         }
         return shade([0x06090e,0x0e151e,0x192431,0x2d3944,0x495258,0x65584d],
           .58+hs(a,b)*.34+ref*2.7+.23*sin(v*.43+x*.048)+.18*hs(floor(u/9),floor(v/3))+Math.exp(-((axis-106)**2)/440)*.96-(edge?.79:0));
-      });
+      }
+      if(dynasty){
+        // Spend the same atlas area on twice the linear resolution in the nave.
+        const points=[],uvs=[],triangles=[];
+        for(const [z,v] of [[-26,0],[-7.2,32],[10,720]]){
+          for(const [x,u] of [[-19,0],[-19*160/384,64],[19*160/384,704],[19,768]]){
+            const k=points.length/3;
+            points.push(x,.012,z);uvs.push(u/768,v/720);
+            if(v&&u)triangles.push(k-5,k-1,k,k-5,k,k-4);
+          }
+        }
+        atlas?.mesh({points,uvs,triangles},768,720,paving,{id:'nave-paving'});
+      }else face([-19,.012,10],[38,0,0],[0,0,-36],768,720,paving);
       // Recessed east end and the clerestory. Individual leaded lancets sit between structural ribs.
       pane(0,0,-24,40,30,4,4,()=>0x04070c);
       function glass(x,y,z,w,d){
@@ -391,6 +414,11 @@
             const q=v+u*.46+2*sin(u*.23+id);
             return shade(jade,.45+light*1.72+age+(ridge?.66:0)+(q%13<1?.52:0)-t*.7);
           }
+          if(kind==='armrest'){
+            const band=abs(t-.27)<.024||abs(t-.79)<.024;
+            return shade(steel,.45+light*1.63+age+.49*cos(a*5)
+              +(band?1.84:0)+(ridge?.54:0)+1.62*Math.exp(-t*9));
+          }
           if(kind==='mantle')return shade(steel,.32+light*1.66+.8*cos(a*10)+age);
           if(kind==='helm'&&abs(a)<1.32){
             const h=t-.053*abs(a);
@@ -488,10 +516,17 @@
         L([x-s*1.7,5.86,z+1.23],4.5,.94);
       }
       // Dais: each tread has a bevel and a separate riser.
+      const tread=dynasty&&atlas?.reserve(256,16,(u,v)=>{
+        const seam=u%43;
+        return marble(u,v,.73+.49*cos(u*.23)+.22*sin(u*.44)+
+          (seam===0?-.64:v===15?2.16:v===14?.91:v<3?-.52:0));
+      });
       for(let j=0;j<14;j++){
         const z=-7.55-j*.59,y=j*.205,w=12.4-j*.48;
-        box(0,y,z,w,.21,.65,slate,.27);
-        pane(0,y,z+.49,w,.205,164,5,(i,k)=>shade(rock,(k===0?3.6:1.04)+hs(floor(i/28),j)*.34));
+        if(tread){
+          atlas.faceRegion([-w/2,y+.205,z+.49],[w,0,0],[0,0,-.61],tread,{id:'tread-'+j});
+        }else box(0,y,z,w,.21,.65,slate,.27);
+        pane(0,y,z+.49,w,.205,164,5,(i,k)=>dynasty?shade(steel,(k===0?2.45:.73)+.35*cos(i*.14)+.26*hs(floor(i/28),j)):shade(rock,(k===0?3.6:1.04)+hs(floor(i/28),j)*.34));
         for(const s of sides)if(j%3===0){
           box(s*w*.5,y,z,.54,.73,.68,stone,.22);
           tube([s*w*.5,y+.7,z],[s*w*.5,y+1.76,z],.24,.012,slate,.17);
@@ -506,7 +541,7 @@
         tube([i*.23,3.4,-17],[i*.33,y,-17],.19,.018,rim,.15);
       }
       for(const s of sides){
-        box(s*1.04,3.56,-15.87,.26,.58,1.95,slate,.14);
+        if(!dynasty)box(s*1.04,3.56,-15.87,.26,.58,1.95,slate,.14);
         tube([s*1.12,3.22,-16.43],[s*1.12,6.72,-16.43],.2,.018,rim,.14);
       }
       // The assize throne. Each projecting finial breaks the silhouette of the moon.
@@ -592,7 +627,7 @@
         pane(x,2.91,z+.39,.43,y-2.91,17,192,(u,v)=>{
           const edge=abs(u-8);
           if(v<edge*5)return null;
-          if(v<edge*5+2||u===1||u===15||v===48||v===51)return shade(gilt,2.9+cos(v*.13));
+          if(v<edge*5+2||u===1||u===15||v===48||v===51)return shade(gilt,dynasty?2.18+1.94*Math.exp(-v*.019)+.44*cos(v*.13):2.9+cos(v*.13));
           if(v>60&&v<126&&edge<5&&v>60+edge*2)return 0x04070c;
           return shade(rock,.48+1.6*(u/17)+.45*sin(u*1.35));
         });
@@ -600,17 +635,31 @@
       }
       box(0,3.43,-15.86,2.23,.26,1.47,slate,.14);
       box(0,3.68,-15.92,1.78,.13,1.16,wine,.13);
-      pane(0,3.65,-16.22,2.05,3.55,63,109,(i,j)=>{
+      pane(0,3.65,-16.22,2.05,3.55,dynasty?126:63,dynasty?218:109,(i,j)=>{
+        if(dynasty){i=(i-.5)*.5;j*=.5;}
         const x=abs(i-31),edge=j-x*1.26;
         if(edge<0)return null;
         if(edge<4||x>27||j>103)return shade(gilt,2.7+sin(i*.28)+.7*cos(j*.4));
-        if(abs(edge-9)<1||x===24)return dynasty?0x49564d:0x905637;
+        if(dynasty&&edge<5)return shade(steel,edge<1?5.15:edge<2?2.1:3.3+.64*cos(i*.43));
+        if(abs(edge-9)<1||abs(x-24)<.5)return dynasty?0x49564d:0x905637;
         if(dynasty){
           const b=abs((i+floor(j/8)%2*5)%10-5),h=j%8;
-          return shade(jade,2.75-x*.061+.31*cos(i*.26)+(h>6-b*.72?-1.3:h===1?.49:0));
+          const lip=h+b*.72-6,shine=Math.max(0,1-abs(lip+.62)*1.6);
+          return shade(jade,2.96-x*.067+.28*cos(i*.26)-j*.004
+            +(lip>0?-1.26:shine*1.32)+.28*cos(b*.77));
         }
         return shade(velvet,3.6-x*.079+.38*cos(i*.53)-j*.008);
       });
+      if(dynasty){
+        // Catch the clerestory on the seat lip, leaving the recess below in shadow.
+        pane(0,3.4,-15.025,1.78,.41,96,24,(u,v)=>{
+          const center=1-abs(u-48)/48;
+          if(v<7)return shade(jade,1.73+center*1.01+.28*cos(u*.39)+(v===0?1.6:0));
+          return shade(steel,.53+center*.63+.28*sin(u*.28)+(v===8||v===20?2.51:0));
+        });
+        face([-.89,3.835,-15.025],[1.78,0,0],[0,0,-1.2],96,48,(u,v)=>
+          shade(jade,1.58+1.07*sin(u*PI/96)+.42*cos(u*.28+v*.035)+v*.014));
+      }
       // Inlaid imperial sunburst around the removable seal.
       if(dynasty)for(const side of sides){
         pane(side*1.22,2.93,-15.08,.46,1.96,19,78,(i,j)=>{
@@ -623,7 +672,8 @@
       // The mountain is swallowing the seat along the bedding planes.
       if(dynasty)for(const s of sides){
         // Narrow armrests emerge from the original seam of rock.
-        forge(s*.99,-15.86,[[3.22,.19,.61],[3.86,.19,.65],[4.12,.24,.77],[4.22,.17,.73]],'plate',s,10);
+        forge(s*.99,-15.86,[[3.22,.19,.65],[3.39,.21,.87],[3.47,.17,.84],
+          [3.84,.17,.9],[3.93,.23,.96],[4.12,.24,.96],[4.19,.18,.91],[4.22,.14,.87]],'armrest',s,16);
         for(let i=0;i<10;i++){
           const x=s*(1.71+i*.14),z=-15.43-.12*i;
           const y=3.92+hs(i,s)*2.14+(s<0?.29:0);
