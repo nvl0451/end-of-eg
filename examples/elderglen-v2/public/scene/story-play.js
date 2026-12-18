@@ -303,7 +303,7 @@
 
   // Free observations for scene inspection. No clue IDs or hidden case truth.
   const DETAILS={
-    hut_in:[['ward','Rowan window','The knots can be undone from this side.'],['hearth','Green still','The vapour falls towards the coals.'],['shelves','Drying press','Each poison has its antidote on the shelf below.'],['table','Herbarium','A pressed leaf has left the outline of a tiny hand.']],
+    hut_in:[['ward','Rowan window','The knots can be undone from this side.'],['hearth','Green still','The vapour falls towards the coals.'],['shelves','Drying press','Each poison has its antidote on the shelf below.'],['table','Herbarium','A pressed leaf has left the outline of a tiny hand.'],['pilings','Under the floor','The fingers under the boards are spread just like the leaf in the book.']],
     stables_in:[['middle_stall','Yard door','Raking light would pick out a trail through the straw.'],['horse','Black mare','A coin is stitched inside her bridle. The date is tomorrow.'],['trough','Trough','The water trembles before the mare moves.']],
     castle_in:[['throne','Royal seal','A fine seam circles the clasp.'],['banner_w','Standard','The serpent points towards the stairs.'],['solar','Solar','The steps are worn along one edge only.'],['table','Treaty table','One place has been set for someone left-handed.']],
     forest:[['bell','Bell','An old parish rhyme says to carry rowan when the old magic stirs.'],['rune_stone','Parish stone','The sign is a bell rope seen through its reflection.'],['mere','Boat','The boatman holds the rope as though listening to a pulse.']]
