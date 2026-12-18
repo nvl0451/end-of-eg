@@ -19,7 +19,7 @@ const readline = require('node:readline');
 const ROOT = path.resolve(__dirname, '..');
 const args = process.argv.slice(2);
 let BASE = process.env.EG_CLI_BASE || 'http://127.0.0.1:8790';
-const opt = { statePath: process.env.EG_CLI_STATE || path.join(os.tmpdir(), 'opencode', 'eg-cli-state.json'), seed: null, maxChars: 6, difficulty: 'standard', persona: null };
+const opt = { statePath: process.env.EG_CLI_STATE || path.join(os.tmpdir(), 'opencode', 'eg-cli-state.json'), seed: null, maxChars: 6, difficulty: 'standard', persona: null, god: process.env.EG_GOD || 'Hermes' };
 const words = [];
 for (const a of args) {
   if (a.startsWith('--base=')) BASE = a.slice(7);
@@ -28,6 +28,7 @@ for (const a of args) {
   else if (a.startsWith('--chars=')) opt.maxChars = Number(a.slice(8));
   else if (a.startsWith('--diff=')) opt.difficulty = a.slice(7);
   else if (a.startsWith('--persona=')) opt.persona = a.slice(10);
+  else if (a.startsWith('--god=')) opt.god = a.slice(6);
   else words.push(a);
 }
 const LOC_NAME = { tavern: 'The Gilded Ram (tavern)', village_square: 'The Village Square', stables: 'The Stables', forest: 'The Black Forest', herbalist_shack: "Elyra's Shack (herbalist)", lord_castle: 'The Black Keep (castle)' };
@@ -215,7 +216,7 @@ async function cmdNew(argv, st0) {
   const difficulty = ['forgiving', 'standard', 'hardboiled'].includes(argv[2]) ? argv[2] : (opt.difficulty || 'standard');
   const persona = argv.slice(3).join(' ') || opt.persona || 'a disgraced city detective with a sharp eye and a soft spot for lost causes';
   console.log(`Starting a new case: seed ${seed}, cast ${maxChars}, difficulty ${difficulty} ... (real Start Agent may take ~10s)`);
-  const r = await http('POST', '/api/start', { config: { seed, maxChars, difficulty, godEntity: 'Hermes', persona, language: 'English' } });
+  const r = await http('POST', '/api/start', { config: { seed, maxChars, difficulty, godEntity: opt.god || 'Hermes', persona, language: 'English' } });
   if (r.status !== 200 || !r.data.ok) { console.log('START FAILED:', r.status, safe(r.data && r.data.error, 300)); return null; }
   const st = { sessionId: r.data.sessionId, base: BASE, lastSnapshot: null };
   saveCliState(st);
@@ -292,7 +293,7 @@ function formatSection(view, cmd, argv) {
   return '';
 }
 const HELP = `Commands:
-  /new [seed] [maxChars=6] [forgiving|standard|hardboiled] [persona text...]   start a new case
+  /new [seed] [maxChars=6] [forgiving|standard|hardboiled] [persona text...]   start a new case (director via --god="Hideo Kojima")
   /state | /status        full text state (player, investigation, clues, gates, omen, witnesses, people, ending)
   /brief                  one-line status
   /clues                  clue passports + leads + omen + witnesses

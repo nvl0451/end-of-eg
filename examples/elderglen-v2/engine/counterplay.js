@@ -525,10 +525,10 @@ function tickKiller(state, turn, events) {
   if (pressure >= prof.flightAt) {
     if (!cw.flightWarnTurn) {
       cw.flightWarnTurn = turn;
-      cw.flightFleeTurn = turn + 2;
+      cw.flightFleeTurn = turn + 3; // three full turns of grace: e.g. two missing insights + the accusation itself
       events.push(mkEvent('FLIGHT_WARNING', 'system', [], k.location, { text: 'Word reaches you: someone is packing a bag and has been seen speaking to a carter / saddling a horse — the culprit means to bolt before dawn. Accuse them before they slip away.' }));
       acted = true;
-    } else if (turn >= (cw.flightFleeTurn || (cw.flightWarnTurn + 2))) {
+    } else if (turn >= (cw.flightFleeTurn || (cw.flightWarnTurn + 3))) {
       // flee
       k.status = 'fled'; k.location = 'forest'; k.hidden = true; cw.fled = true;
       if (state.flags) state.flags.killerFled = true;

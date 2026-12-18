@@ -125,7 +125,7 @@ async function runEndingAgent({ state, client }) {
   if (client) {
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        const res = await client.call({ kind: 'ending', agent: 'ending', system: SYSTEM_ENDING(state), user: JSON.stringify(facts), maxTokens: 1500, temperature: 0.8, timeoutMs: timeout, maxRetries: 0, sessionKey: state.meta.sessionId + ':ending', reasoningEffort: 'none' });
+        const res = await client.call({ kind: 'ending', agent: 'ending', system: SYSTEM_ENDING(state), user: JSON.stringify(facts), maxTokens: 1800, temperature: 0.8, timeoutMs: timeout, maxRetries: 0, sessionKey: state.meta.sessionId + ':ending', reasoningEffort: 'none' });
         if (res && res.entry) entry = res.entry;
         const raw = res && res.json && typeof res.json === 'object' ? res.json : {};
         commands = Array.isArray(raw.commands) ? raw.commands.slice(0, 24) : [];
@@ -164,7 +164,7 @@ async function runEndingAgent({ state, client }) {
   if (forced === 'retaliated' || forced === 'slain') verdict = forced; // kernel overrides for lethal / Lord / crushed endings
   const reason = (state.endingReason && state.endingReason.reason) || '';
   // blast and crushed-by-Lord endings are canon: the model cannot relabel a solved case as unsolved or a death as a victory
-  if (reason === 'crushed_by_lord' || reason.startsWith('blast_')) verdict = forced;
+  if (reason === 'crushed_by_lord' || reason === 'killer_fled' || reason.startsWith('blast_')) verdict = forced;
   if (state.story && state.story.verdict === 'unsolved' && verdict === 'solved' && !['retaliated', 'slain', 'fallen'].includes(forced)) { rejected.push({ tool: 'SET_VERDICT', reason: 'story referee verdict is unsolved; engine downgraded solved → unsolved' }); verdict = 'unsolved'; }
   if (!verdict) verdict = forced;
   if (verdict === 'solved' && !state.progress.murderSolved) { rejected.push({ tool: 'SET_VERDICT', reason: 'verdict solved requires progress.murderSolved; engine downgraded to unsolved' }); verdict = 'unsolved'; }

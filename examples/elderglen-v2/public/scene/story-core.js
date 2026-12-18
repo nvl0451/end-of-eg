@@ -105,7 +105,7 @@
     { visible_cause: 'Lips stained blue and eyes wide open', hidden_detail: 'A needle puncture behind one ear.' },
     { visible_cause: 'A swallowed tongue and a spilled ink pot', hidden_detail: 'A torn page hidden in the boot cuff.' },
     { visible_cause: 'A dark bruise at the throat and wet sleeves', hidden_detail: 'A fine grey powder under the fingernails.' },
-    { visible_cause: 'A broken neck at the foot of the keep stair', hidden_detail: 'A wax seal pressed into the palm.' },
+    { visible_cause: 'A broken neck from a heavy fall', hidden_detail: 'A wax seal pressed into the palm.' },
     { visible_cause: 'A small wound under the arm and no blood on the floor', hidden_detail: 'A thread of silk wound round the signet ring.' },
     { visible_cause: 'A cracked skull beside an overturned ale cup', hidden_detail: 'A bitter smell of almonds in the dregs.' }
   ];
