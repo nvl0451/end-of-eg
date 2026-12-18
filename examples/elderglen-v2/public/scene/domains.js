@@ -1697,56 +1697,83 @@
           return paint?.(a,t,f)??ink(ramp,f);
         },{id:tag+'-'+serial++});
       }
-      const hideLight=(a,t,f)=>mix(ink(coat,f+.74*fall((a-.85)/.22,t*2)),ink(oak,2.31+f*.68),.81*fall((a-1.33)/.29,t*.94));
-      form([[-4.15,.68,-1.42,.38,.77],[-4.1,1.31,-1.55,.68,1.38],[-4.14,1.83,-1.49,.75,1.56],[-4.12,2.12,-1.61,.67,1.47],[-4.15,2.37,-1.66,.45,1.19],[-4.15,2.45,-1.54,.06,.71]],coat,hideLight);
-      form([[-4.06,1.44,-.71,.51,.69],[-4.05,1.88,-.62,.59,.82],[-4.01,2.33,-.42,.51,.82],[-3.98,2.75,-.24,.43,.69],[-3.96,3.05,-.06,.34,.48],[-3.84,3.22,.15,.26,.33],[-3.78,3.28,.27,.08,.12]],coat,hideLight,'mare');
-      const skull=[[-3.22,1.83,1.03,.035,.074],[-3.23,1.86,1.06,.178,.2],[-3.23,1.96,1.08,.239,.253],[-3.24,2.11,1.07,.271,.277],[-3.27,2.21,1.01,.236,.26],[-3.36,2.35,.86,.263,.335],[-3.47,2.54,.68,.318,.424],[-3.61,2.7,.55,.365,.464],[-3.69,2.88,.45,.4,.479],[-3.72,3.01,.4,.389,.405],[-3.76,3.15,.33,.34,.33],[-3.8,3.24,.23,.219,.241],[-3.8,3.27,.23,.04,.081]];
-      form(skull,coat,(a,t,f)=>{
-        // Follow the turn of the nasal bone. Markings share the deforming skin.
-        const u=a-.39,side=abs(u),eye=(side-.87)/.23,lid=(t-.327-.012*eye)/.031;
-        const lock=u+.27*sin(t*9)+.065*sin(t*21);
-        if(t<.31&&abs(lock)<.64&&t<.29-.18*abs(lock)+.027*sin(lock*36))
-          return ink(coat,.85+.44*cos(lock*39)+.32*sin(lock*23));
-        const socket=hypot(eye,lid*(1+.38*abs(eye)));
-        if(socket<1.38){
-          if(socket>1)return ink(coat,2.4-lid*.82);
-          if(hypot(eye+.29,lid+.34)<.21)return 0xffe6bc;
-          return abs(lid)<.29||socket>.85?0x04040a:ink(oak,2.72+lid);
-        }
-        const nostril=hypot((side-.73+(t-.775)*2.6)/.28,(t-.775)/.053);
-        if(nostril<1.32)return nostril<1?0x050509:ink(coat,2.2+(t-.775)*14);
-        if(t>.886&&t<.908&&side<1.83)return 0x060509;
-        const medal=hypot((u-1.23)/.17,(t-.456)/.041);
-        if(medal<1)return ink(oak,medal>.8?3.3:4.7-1.53*(abs(u-1.23)<.033));
-        const strap=min(abs(t-.679)*4,abs(t-.211)*4, t<.69?abs(side-1.23):2);
-        if(strap<.085)return ink(oak,strap>.064?3.48:1.04+f*.79);
-        const blaze=abs(u+.036*sin(t*32)+.015*sin(t*137));
-        if(t>.22&&t<.64&&blaze<.055+.132*fall((t-.302)/.086,0))return ink(frost,4.54-f*.22+.28*sin(a*45));
-        const k=f+.85*fall((t-.42)/.121,(side-1.47)/.41)+.56*fall(u/.3,(t-.55)/.43)-1.4*fall(socket/1.94,0);
-        return hideLight(a,t,k);
-      },'mare',88);
-      for(const s of sides){
-        const x=-3.76+s*.218;
-        form([[x,3.1,.26,.062,.081],[x,3.24,.26,.102,.117],[x+s*.042,3.37,.24,.115,.074],[x+s*.092,3.53,.28,.063,.046],[x+s*.128,3.66,.29,.008,.012]],coat,
-          (a,t,f)=>abs(a)<.87&&t<.69?ink(oak,1.1+f*.52):ink(coat,f+.51),'ear',14);
-      }
-      for(let i=0;i<41;i++){
-        const x=-4.14+.38*hs(i,17),z=.12+.32*hs(i,48),d=.54+hs(i,3)*.84;
-        pane(x,3.24-d,z,.52,d,23,64,(u,v)=>{
-          const f=v/64,t=abs(u-16+f*12+1.72*sin(f*8+i));
-          return t<2.71*(1-f)?ink(coat,.37+1.48*hs(i,2)+.61*sin(i+f*5)):null;
-        },'mane');
-      }
-      for(const s of sides){
+      // The mare. Local coordinates are lateral, vertical and along the stall.
+      const marePoint=(x,y,z)=>[-3.87+.839*x+.544*z,y,.21+.839*z-.544*x];
+      const velvet=[0x03040a,0x0d0e18,0x1c1c2a,0x353544,0x575766,0x848692,0xbec5c8];
+      function rings(rows,N,W,H,shape,paint,tag='mare'){
         const points=[],uvs=[],triangles=[];
-        for(let i=0;i<=24;i++){
-          const t=i/24,x=-3.28+.245*sin(.39+s*1.23)-.84*t;
-          const y=2.24-.63*sin(t*PI)-.24*t,z=.992+.26*cos(.39+s*1.23)-.81*t;
-          points.push(x-.018,y,z,x+.018,y+.028,z);uvs.push(0,t,1,t);
-          const n=i*2;
-          if(i)triangles.push(n-2,n-1,n,n,n-1,n+1);
+        rows.forEach((row,i)=>{
+          for(let j=0;j<=N;j++){
+            const a=(j/N-.5)*2*PI,k=points.length/3;
+            points.push(...shape(row,sin(a),cos(a),i));
+            uvs.push(j/N,i/(rows.length-1));
+            if(i&&j)triangles.push(k-N-2,k-N-1,k,k-N-2,k,k-1);
+          }
+        });
+        atlas.mesh({points,uvs,triangles},W,H,(u,v)=>paint((u/W-.5)*2*PI,v/H,hs(u,v)),{id:tag+'-'+serial++});
+      }
+      function silk(a,t,n){
+        const f=1.28+.58*cos(3*a-t*5)+.39*cos(a*7+t*3)+.26*n;
+        return mix(ink(velvet,f+1.6*fall((a+.83)/.29,(t-.39)/.27)),ink(oak,3.8+.6*cos(9*a)),.88*fall((a-1.42)/.42,(t-.36)/.47));
+      }
+      // Barrel and sloping shoulder, then a curved crest and recessed throat.
+      rings([[-3.51,.03,.09],[-3.23,.54,.56],[-2.81,.69,.78],[-2.18,.61,.71],[-1.42,.71,.83],[-.83,.69,.82],[-.49,.53,.63],[-.29,.17,.34]],26,128,112,
+        ([z,w,h],s,c)=>[-4.22+w*s,1.58+c*h,z],silk);
+      rings([[1.12,-.97,.45,.43],[1.55,-.9,.61,.86],[1.96,-.84,.58,.84],[2.25,-.81,.475,.68],[2.51,-.72,.414,.55],[2.78,-.57,.356,.458],[3,-.36,.306,.407],[3.14,-.12,.27,.325],[3.19,.02,.17,.23],[3.15,.17,.04,.06]],32,176,154,
+        ([y,z,w,d],s,c)=>marePoint(s*w+max(0,-z-.31)*.23,y,z+d*c),silk);
+      // Sections perpendicular to the bridge. The underside swells at the
+      // mandible, recedes under the cheek and rounds out again at the lips.
+      const profile=[
+        [-.21,.06,.05,.06],[-.14,.245,.224,.19],[0,.315,.32,.334],
+        [.14,.358,.373,.442],[.27,.352,.387,.494],[.4,.32,.362,.49],
+        [.53,.28,.333,.397],[.66,.25,.307,.277],[.78,.224,.293,.19],
+        [.91,.221,.286,.148],[1.02,.246,.296,.166],[1.12,.261,.306,.186],
+        [1.194,.229,.285,.148],[1.246,.173,.249,.073],[1.285,.111,.202,-.025],[1.303,.005,.123,-.119]];
+      const skullPoint=([l,w,top,under],s,c)=> {
+        const d=c*(c>0?top:under);
+        return marePoint(w*s,2.973-.819*l+.574*d,.098+.574*l+.819*d);
+      };
+      rings(profile,56,384,256,skullPoint,(a,t,n)=>{
+        const u=abs(a),hair=.18*n+.12*sin(91*a+7*t);
+        const x=(u-1.089)/.224,y=(t-.256+.008*x)/.028;
+        const eye=hypot(x,y*(1+.62*abs(x)));
+        if(eye<1.38){
+          if(eye>1)return ink(velvet,y<0?3.76:2.31);
+          if(hypot(x+.29,y+.38)<.218)return 0xfff4cd;
+          if(abs(y)<.24||eye>.86)return 0x030207;
+          return ink(oak,2.95+y);
         }
-        atlas.mesh({points,uvs,triangles},6,48,(i,j)=>ink(oak,i===0?3:1.65+.26*sin(j*.26)),{id:'mare-rein'+s});
+        const nostril=hypot((u-.954+(t-.729)*2.1)/.267,(t-.729)/.064);
+        if(nostril<1.24)return nostril<.92?0x030309:ink(velvet,2.87+sin(a*7)+hair);
+        if(abs(t-.817+.041*cos(a))<.013&&u>1.52)return 0x050408;
+        const disc=hypot((u-1.723)/.212,(t-.357)/.041);
+        if(disc<1)return ink(oak,disc>.86?4.7:disc>.69?2.45:4.19+sin(a*34)*.86);
+        const bridle=min(abs(t-.619)*5,abs(t-.167)*6,t<.62?abs(u-1.775+.21*t):3);
+        if(bridle<.091)return ink(oak,bridle>.067?3.54:1.55+.47*n+.52*cos(a));
+        const blaze=abs(a+.046*sin(t*21)+.026*sin(t*59)+.028*n);
+        if(t>.137&&t<.77&&blaze<.079+.237*fall((t-.241)/.078,0)+.079*fall((t-.714)/.047,0))
+          return ink(frost,4.62+.51*n-.83*cos(11*t)-.61*blaze);
+        const rim=fall((u-1.5)/.43,(t-.42)/.24);
+        const value=1.73+.61*cos(5*a+.9)+.43*sin(18*t+u*2)+hair+1.15*rim
+          -1.6*fall(eye/1.76,0)+1.08*fall((u-.47)/.22,(t-.46)/.34);
+        return mix(ink(velvet,value),ink(oak,value+1.35),.86*fall((a-1.16)/.65,(t-.39)/.48));
+      });
+      for(const side of sides){
+        rings([[3.096,.18,.01,.083],[3.21,.203,.018,.1],[3.341,.224,.033,.104],[3.472,.263,.077,.068],[3.581,.298,.137,.009]],18,78,78,
+          ([y,x,z,r],s,c)=>marePoint(side*x+r*s,y,z+r*c*.68-side*.036), (a,t,n)=>
+            abs(a)<.89&&t>.13&&t<.86?ink(oak,1.26+.73*n+.54*cos(5*a)):silk(a,t,n),'ear');
+        const line=Array.from({length:23},(_,i)=>i/22);
+        rings(line,6,16,56,(t,s,c)=>marePoint(side*(.226+.19*sin(PI*t))+.016*s,2.22-.406*sin(PI*t)+.06*t+.022*c,.654-1.04*t),
+          (a,t,n)=>ink(oak,1.6+.81*cos(a)+.21*n));
+      }
+      // Tapered locks lie over the poll and along the arched neck.
+      for(let i=0;i<26;i++){
+        const fore=i<9,r=hs(i,44),b=hs(i,63),k=fore?i/9:(i-9)/17;
+        rings([0,.17,.32,.51,.73,.89,1],6,16,42,(t,s,c)=>{
+          const w=(1-t)*(.034+r*.053),curl=.044*sin(t*6+b*4);
+          if(fore)return marePoint(-.18+k*.34+w*s+curl+.116*t,3.179+.029*sin(PI*t)-t*t*(.184+.17*r),.072+.433*sin(1.63*t)+c*w);
+          return marePoint(-.14-.35*sin(t*2.39)+curl+w*s,3.21-.56*k*k-t*(.51+.65*b),-.097-.93*k-.22*t+c*w);
+        },(a,t,n)=>ink(velvet,.44+.72*r+.86*cos(a*3+4*t)+.24*n),'mane');
       }
       // The keep's travelling coach is still here, under a weather-stained hood.
       const lacquer=[0x03040a,0x070911,0x111624,0x222d3a,0x465365,0x80949b,0xb5c6bf];
